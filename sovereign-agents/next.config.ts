@@ -59,8 +59,9 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
-  cacheComponents: true,
-  partialPrefetching: true,
+  // NOTE: cacheComponents/partialPrefetching are intentionally disabled —
+  // the live data layer (in-memory db + force-dynamic API routes) is
+  // incompatible with them.
   devIndicators: false,
   poweredByHeader: false,
   reactStrictMode: true,

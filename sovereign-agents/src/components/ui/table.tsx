@@ -1,14 +1,14 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-export function DataTable({
+export function DataTable<T>({
   columns,
   rows,
   className,
   empty = "No records",
 }: {
-  columns: { key: string; label: string; className?: string; render: (row: any) => ReactNode }[];
-  rows: any[];
+  columns: { key: string; label: string; className?: string; render: (row: T) => ReactNode }[];
+  rows: T[];
   className?: string;
   empty?: string;
 }) {
@@ -19,7 +19,7 @@ export function DataTable({
           <thead>
             <tr className="border-b border-line bg-obsidian/70">
               {columns.map((c) => (
-                <th key={c.key} className={cn("micro px-5 py-3.5 font-medium", c.className)}>
+                <th key={c.key} scope="col" className={cn("micro px-5 py-3.5 font-medium", c.className)}>
                   {c.label}
                 </th>
               ))}
@@ -35,7 +35,7 @@ export function DataTable({
             ) : (
               rows.map((row, i) => (
                 <tr
-                  key={row.id ?? i}
+                  key={((row as { id?: string | number }).id as string | number | undefined) ?? i}
                   className="border-b border-line/60 transition-colors last:border-0 hover:bg-raised/40"
                 >
                   {columns.map((c) => (

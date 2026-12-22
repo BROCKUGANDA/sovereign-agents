@@ -1,12 +1,15 @@
 "use client";
 
-import type { ActivityEvent, ProvenanceEvent } from "@/lib/types";
+import type { ActivityEvent, ProvenanceEvent, Question, Review, VersionEntry } from "@/lib/types";
 import { formatDate, timeAgo, timeUntil } from "@/lib/format";
 import { Tabs } from "@/components/ui/tabs";
 import { Panel, EmptyState } from "@/components/ui/panel";
 import { Timeline, ActivityRow } from "@/components/ui/agent-card";
 import { Badge, StatusPill } from "@/components/ui/badge";
 import { AddressChip, EthPrice } from "@/components/ui/address";
+import { ReviewsPanel } from "@/components/discovery/reviews-panel";
+import { QAPanel } from "@/components/discovery/qa-panel";
+import { VersionsPanel } from "@/components/discovery/versions-panel";
 import { cn } from "@/lib/utils";
 
 export interface TabDeployment {
@@ -39,7 +42,7 @@ export interface TabLicenseTerms {
   exclusive: boolean;
 }
 
-/* ── flagship detail tabs: provenance / activity / deployments / licensing ── */
+/* ── flagship detail tabs: provenance / activity / deployments / licensing / reviews / Q&A / versions ── */
 
 export function AgentTabs({
   provenance,
@@ -47,16 +50,24 @@ export function AgentTabs({
   deployments,
   licenses,
   licenseTerms,
+  agentId,
   agentName,
   royaltyLabel,
+  reviews,
+  questions,
+  versions,
 }: {
   provenance: ProvenanceEvent[];
   activity: ActivityEvent[];
   deployments: TabDeployment[];
   licenses: TabLicense[];
   licenseTerms: TabLicenseTerms;
+  agentId: string;
   agentName: string;
   royaltyLabel: string;
+  reviews: Review[];
+  questions: Question[];
+  versions: VersionEntry[];
 }) {
   const activeLicenses = licenses.filter((l) => l.status === "active");
 
@@ -67,6 +78,9 @@ export function AgentTabs({
         { id: "activity", label: "Activity", count: activity.length },
         { id: "deployments", label: "Deployments", count: deployments.length },
         { id: "licensing", label: "Licensing", count: activeLicenses.length },
+        { id: "reviews", label: "Reviews", count: reviews.length },
+        { id: "questions", label: "Q&A", count: questions.length },
+        { id: "versions", label: "Versions", count: versions.length },
       ]}
     >
       {(active) => {
@@ -171,6 +185,18 @@ export function AgentTabs({
               ))}
             </div>
           );
+        }
+
+        if (active === "reviews") {
+          return <ReviewsPanel agentId={agentId} agentName={agentName} initialReviews={reviews} />;
+        }
+
+        if (active === "questions") {
+          return <QAPanel agentId={agentId} agentName={agentName} initialQuestions={questions} />;
+        }
+
+        if (active === "versions") {
+          return <VersionsPanel versions={versions} agentName={agentName} />;
         }
 
         /* licensing */

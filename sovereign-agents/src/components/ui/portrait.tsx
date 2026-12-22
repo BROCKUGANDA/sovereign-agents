@@ -39,7 +39,7 @@ export function AgentPortrait({
   const p = primary;
   const s = secondary;
 
-  const particles = Array.from({ length: 14 }, (_, i) => ({
+  const particles = Array.from({ length: 14 }, () => ({
     x: 20 + rnd() * 200,
     y: 20 + rnd() * 200,
     r: 0.8 + rnd() * 1.8,

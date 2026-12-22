@@ -6,7 +6,6 @@ import { PageHeader, Panel } from "@/components/ui/panel";
 import { AgentsBrowser, type BrowserListing } from "@/components/discovery/agents-browser";
 import { Reveal } from "@/components/discovery/reveal";
 
-export const instant = false;
 
 export const metadata: Metadata = {
   title: "Agent Index — Sovereign Agents",

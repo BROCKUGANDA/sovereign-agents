@@ -2,21 +2,32 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Search } from "lucide-react";
+import { ArrowRight, Flame, Search } from "lucide-react";
+import { usePrefs } from "@/stores/prefs";
 import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/input";
 import { Panel } from "@/components/ui/panel";
-import { cn } from "@/lib/utils";
 
 /* ── explore hero search — routes to /agents with a query ── */
 
+/** curated trending terms — clicking one filters the agent index browser */
+const TRENDING_SEARCHES = ["cartography", "warden", "oracle", "nomad", "diplomacy", "arbitration"];
+
 export function ExploreSearch({ agentCount, creatorCount }: { agentCount: number; creatorCount: number }) {
   const router = useRouter();
+  const pushSearch = usePrefs((s) => s.pushSearch);
   const [q, setQ] = useState("");
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const term = q.trim();
     router.push(term ? `/agents?q=${encodeURIComponent(term)}` : "/agents");
+  };
+
+  /* a trending chip applies itself straight to the index browser */
+  const runTrending = (term: string) => {
+    pushSearch(term);
+    router.push(`/agents?q=${encodeURIComponent(term)}`);
   };
 
   return (
@@ -31,10 +42,7 @@ export function ExploreSearch({ agentCount, creatorCount }: { agentCount: number
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search agents, capabilities, creators…"
             aria-label="Search agents"
-            className={cn(
-              "h-11 min-w-0 flex-1 bg-transparent text-[15px] text-ink",
-              "placeholder:text-faint focus:outline-none"
-            )}
+            className="h-11 min-w-0 flex-1 bg-transparent text-[15px] text-ink placeholder:text-faint focus:outline-none"
           />
           <span className="micro hidden shrink-0 !text-[9px] text-faint lg:inline">
             {agentCount} agents · {creatorCount} creators indexed
@@ -44,6 +52,19 @@ export function ExploreSearch({ agentCount, creatorCount }: { agentCount: number
           Search the index
         </Button>
       </form>
+
+      {/* trending searches — one tap pre-filters the browser */}
+      <div className="relative flex flex-wrap items-center gap-2 border-t border-line px-4 py-3 sm:px-5">
+        <span className="flex items-center gap-1.5 text-[11px] text-faint">
+          <Flame className="size-3.5 text-gold" aria-hidden />
+          <span className="micro !text-[9px]">trending</span>
+        </span>
+        {TRENDING_SEARCHES.map((term) => (
+          <Chip key={term} onClick={() => runTrending(term)}>
+            {term}
+          </Chip>
+        ))}
+      </div>
     </Panel>
   );
 }

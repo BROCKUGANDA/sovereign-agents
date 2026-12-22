@@ -1,6 +1,6 @@
 "use client";
 
-import { motion, AnimatePresence } from "framer-motion";
+
 import { Wallet, Globe, Mail, FlaskConical, ChevronRight, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { useWallet } from "@/stores/wallet";
@@ -43,7 +43,6 @@ const WALLETS = [
 
 export function ConnectModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const connect = useWallet((s) => s.connect);
-  const connecting = useWallet((s) => s.connecting);
   const [pending, setPending] = useState<string | null>(null);
   const { toast } = useToast();
 
@@ -105,8 +104,8 @@ export function ConnectModal({ open, onClose }: { open: boolean; onClose: () => 
 
 export function ConnectButton({ className }: { className?: string }) {
   const address = useWallet((s) => s.address);
-  const [open, setOpen] = useState(false);
   const connecting = useWallet((s) => s.connecting);
+  const [open, setOpen] = useState(false);
 
   return (
     <>

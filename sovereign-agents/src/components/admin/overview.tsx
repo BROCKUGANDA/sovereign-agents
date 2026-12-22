@@ -54,7 +54,9 @@ function SystemHealthPanel() {
   const hourly = useMemo(() => {
     const events = activity.data?.activity ?? [];
     if (events.length === 0) return [];
-    const now = Date.now();
+    const times = events.map((e) => +new Date(e.at)).filter((t) => !Number.isNaN(t));
+    if (times.length === 0) return [];
+    const now = Math.max(...times); // pure: derived from data, not wall clock
     const hour = 3_600_000;
     const end = Math.ceil(now / hour) * hour;
     const buckets = new Map<number, number>();

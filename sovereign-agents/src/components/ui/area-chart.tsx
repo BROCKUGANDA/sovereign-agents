@@ -9,6 +9,8 @@ export interface ChartPoint {
   v: number;
 }
 
+const PAD = { l: 8, r: 8, t: 14, b: 22 };
+
 /**
  * Themeable SVG area chart with hover crosshair + tooltip.
  * Fully client-side, no dependencies; keyboard users can arrow through points.
@@ -31,7 +33,6 @@ export function AreaChart({
   const [focusIdx, setFocusIdx] = useState<number | null>(null);
   const W = 640;
   const H = height;
-  const PAD = { l: 8, r: 8, t: 14, b: 22 };
 
   const geom = useMemo(() => {
     if (data.length < 2) return null;

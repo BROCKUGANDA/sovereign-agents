@@ -434,7 +434,6 @@ export function seedListings(): Listing[] {
 }
 
 export function seedLicenses(): License[] {
-  const D = DEMO_ADDRESS;
   return [
     { id: "lc-1", agentId: "ag-atlas", licensee: "0x5A9c1E4b8D2f6A03c7B1e9D4a8F2b6C0d3E7a1F5", type: "commercial", scope: "Cartography guild operations, 3 seats", issuedAt: iso(60 * 24 * 10), expiresAt: isoFuture(60 * 24 * 80), status: "active", revenueEth: 2.4 },
     { id: "lc-2", agentId: "ag-atlas", licensee: "0x3E8d2B6a1C9f4E07b5A2d8F1c6B4e9A0d3C7f2E5", type: "media", scope: "Documentary featuring ATLAS-7", issuedAt: iso(60 * 24 * 21), expiresAt: isoFuture(60 * 24 * 30), status: "active", revenueEth: 0.9 },

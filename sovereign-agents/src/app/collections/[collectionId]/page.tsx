@@ -11,7 +11,6 @@ import { AgentPortrait } from "@/components/ui/portrait";
 import { AgentCard, ActivityRow } from "@/components/ui/agent-card";
 import { Reveal } from "@/components/discovery/reveal";
 
-export const instant = false;
 
 type Params = Promise<{ collectionId: string }>;
 

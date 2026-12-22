@@ -10,11 +10,11 @@ import { ActivityRow } from "@/components/ui/agent-card";
 import { Badge } from "@/components/ui/badge";
 import { Identicon } from "@/components/ui/address";
 import { ExploreSearch } from "@/components/discovery/explore-search";
+import { RecentlyViewedRail } from "@/components/discovery/recently-viewed-rail";
 import { DiscoveryRails } from "@/components/discovery/discovery-rails";
 import type { RailItem } from "@/components/discovery/agent-rail";
 import { Reveal } from "@/components/discovery/reveal";
 
-export const instant = false;
 
 export const metadata: Metadata = {
   title: "Explore — Sovereign Agents",
@@ -79,6 +79,9 @@ export default function ExplorePage() {
       <Reveal delay={0.08} className="mt-8">
         <ExploreSearch agentCount={publicAgents.length} creatorCount={creators.length} />
       </Reveal>
+
+      {/* ── recently viewed (device-local history) ── */}
+      <RecentlyViewedRail />
 
       {/* ── platform stats ── */}
       <Reveal delay={0.12} className="mt-6">

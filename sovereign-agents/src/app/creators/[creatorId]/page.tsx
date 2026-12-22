@@ -14,7 +14,6 @@ import { AgentPortrait } from "@/components/ui/portrait";
 import { FollowButton } from "@/components/discovery/follow-button";
 import { Reveal } from "@/components/discovery/reveal";
 
-export const instant = false;
 
 type Params = Promise<{ creatorId: string }>;
 

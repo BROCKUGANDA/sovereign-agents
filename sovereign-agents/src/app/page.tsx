@@ -4,6 +4,7 @@ import { Showcase } from "@/components/landing/showcase";
 import { Journey } from "@/components/landing/journey";
 import { Destinations, ExchangeSpotlight } from "@/components/landing/destinations";
 import { Trust, FinalCta } from "@/components/landing/trust";
+import { AnnouncementsBanner } from "@/components/global/announcements-banner";
 import { db, platformStats } from "@/lib/db";
 
 export default function Home() {
@@ -23,6 +24,7 @@ export default function Home() {
 
   return (
     <>
+      <AnnouncementsBanner />
       <Hero stats={stats} />
       <Bento />
       <Showcase agents={agents} creators={creators} />

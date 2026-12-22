@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Menu, X, Sparkles, ChevronDown, Sun } from "lucide-react";
 import { LogoMark } from "./logo";
@@ -10,6 +10,7 @@ import { WalletControls } from "@/components/wallet/controls";
 import { ThemeToggle } from "@/components/global/theme-toggle";
 import { PaletteTrigger } from "@/components/global/command-palette";
 import { usePrefs } from "@/stores/prefs";
+import { useScrolledPast } from "@/lib/client-hooks";
 import { cn } from "@/lib/utils";
 
 interface NavItem {
@@ -89,26 +90,21 @@ const MOBILE_LINKS: { group: string; items: NavItem[] }[] = [
 
 export function Navbar() {
   const pathname = usePathname();
-  const [scrolled, setScrolled] = useState(false);
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const scrolled = useScrolledPast(24);
+  /* menus are anchored to the pathname they were opened on — navigating
+     away (via link) automatically closes them without a reset effect */
+  const [mobileNav, setMobileNav] = useState({ open: false, path: "" });
+  const mobileOpen = mobileNav.open && mobileNav.path === pathname;
+  const toggleMobile = () => setMobileNav({ open: !mobileOpen, path: pathname });
+  const [menuNav, setMenuNav] = useState<{ label: string | null; path: string }>({ label: null, path: "" });
+  const openMenu = menuNav.label && menuNav.path === pathname ? menuNav.label : null;
+  const setOpenMenu = useCallback((label: string | null) => setMenuNav({ label, path: pathname }), [pathname]);
   const menuRef = useRef<HTMLDivElement>(null);
   const theme = usePrefs((s) => s.theme);
   const cycleTheme = usePrefs((s) => s.cycleTheme);
 
-  useEffect(() => {
-    const h = () => setScrolled(window.scrollY > 24);
-    h();
-    window.addEventListener("scroll", h, { passive: true });
-    return () => window.removeEventListener("scroll", h);
-  }, []);
-
-  useEffect(() => {
-    setMobileOpen(false);
-    setOpenMenu(null);
-  }, [pathname]);
-
   /* close dropdown on outside click / Escape */
+  const closeMenu = useCallback(() => setOpenMenu(null), [setOpenMenu]);
   useEffect(() => {
     if (!openMenu) return;
     const onDown = (e: MouseEvent) => {
@@ -121,7 +117,7 @@ export function Navbar() {
       document.removeEventListener("mousedown", onDown);
       document.removeEventListener("keydown", onKey);
     };
-  }, [openMenu]);
+  }, [openMenu, closeMenu, setOpenMenu]);
 
   /* mobile drawer: scroll lock */
   useEffect(() => {
@@ -250,7 +246,7 @@ export function Navbar() {
             </Link>
             <WalletControls />
             <button
-              onClick={() => setMobileOpen((v) => !v)}
+              onClick={toggleMobile}
               className="flex size-10 items-center justify-center rounded-xl border border-line bg-raised/50 text-muted lg:hidden"
               aria-label={mobileOpen ? "Close menu" : "Open menu"}
               aria-expanded={mobileOpen}

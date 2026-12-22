@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { motion } from "framer-motion";
 import { ArrowUpRight, CheckCircle2, Clock3 } from "lucide-react";
 import { SectionHeading, Stat } from "@/components/ui/panel";
@@ -136,12 +137,12 @@ export function ExchangeSpotlight({
                 </motion.div>
               ))}
             </div>
-            <a
+            <Link
               href="/marketplace"
               className="mt-6 flex h-11 items-center justify-center gap-2 rounded-xl border border-accent/40 bg-accent/10 text-sm font-semibold text-accent transition-all hover:bg-accent/20"
             >
               Enter the Exchange <ArrowUpRight className="size-4" />
-            </a>
+            </Link>
           </div>
         </div>
       </div>

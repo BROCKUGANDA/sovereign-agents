@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import Link from "next/link";
 import { AlertTriangle, RotateCcw } from "lucide-react";
 
 export default function GlobalError({
@@ -41,12 +42,12 @@ export default function GlobalError({
           <RotateCcw className="size-4" aria-hidden="true" />
           Try again
         </button>
-        <a
+        <Link
           href="/"
           className="inline-flex h-11 items-center rounded-xl border border-line bg-raised/50 px-5 text-sm font-medium text-muted transition-colors hover:text-ink"
         >
           Return home
-        </a>
+        </Link>
       </div>
     </div>
   );

@@ -90,18 +90,28 @@ export function isMutation(method: string): boolean {
 }
 
 /**
- * A10 (SSRF/CSRF) defense: when a browser sends an Origin header on a
- * mutating request, it must match the request host. Absent Origin
- * (server-to-server / curl) is allowed — CSRF protection only matters
- * for browser-initiated cross-site requests.
+ * A01 (CSRF) defense: when a browser sends an Origin header on a
+ * mutating request, it must match a host this request is actually
+ * addressed to (request URL, Host header, or X-Forwarded-Host behind
+ * a proxy). Absent Origin (server-to-server / curl) is allowed — CSRF
+ * protection only matters for browser-initiated cross-site requests.
  */
 export function originAllowed(req: Request): boolean {
   const origin = req.headers.get("origin");
   if (!origin) return true; // non-browser client
   try {
     const originHost = new URL(origin).host;
-    const reqUrl = new URL(req.url);
-    return originHost === reqUrl.host;
+    const hosts = new Set<string>();
+    try {
+      hosts.add(new URL(req.url).host);
+    } catch {
+      /* ignore malformed */
+    }
+    const forwarded = req.headers.get("x-forwarded-host");
+    if (forwarded) hosts.add(forwarded.split(",")[0].trim());
+    const hostHeader = req.headers.get("host");
+    if (hostHeader) hosts.add(hostHeader.trim());
+    return hosts.has(originHost);
   } catch {
     return false;
   }

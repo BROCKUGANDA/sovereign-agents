@@ -29,13 +29,13 @@ export default function NotFound() {
           <Home className="size-4" aria-hidden="true" />
           Return home
         </Link>
-        <button
-          onClick={() => (window.location.href = "/explore")}
+        <Link
+          href="/explore"
           className="inline-flex h-11 items-center gap-2 rounded-xl border border-line bg-raised/50 px-5 text-sm font-medium text-muted transition-colors hover:text-ink"
         >
           <Compass className="size-4" aria-hidden="true" />
           Explore agents
-        </button>
+        </Link>
       </div>
       <div className="mt-12 w-full max-w-md">
         <p className="micro mb-4">popular destinations</p>

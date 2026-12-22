@@ -8,7 +8,6 @@ import { AgentPortrait } from "@/components/ui/portrait";
 import { Reveal } from "@/components/discovery/reveal";
 import Link from "next/link";
 
-export const instant = false;
 
 export const metadata: Metadata = {
   title: "Collections — Sovereign Agents",

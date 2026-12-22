@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useMemo, useRef } from "react";
+import { Suspense, useRef } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import { Float, Sparkles, Environment, Lightformer, ContactShadows, OrbitControls, Grid } from "@react-three/drei";
 import * as THREE from "three";

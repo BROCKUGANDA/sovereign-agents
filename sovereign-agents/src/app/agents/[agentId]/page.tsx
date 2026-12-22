@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { db, getAgent, getActivity } from "@/lib/db";
+import { db, getAgent, getActivity, getQuestions, getReviews, getVersions } from "@/lib/db";
 import { CATEGORIES } from "@/lib/catalog";
 import { formatDate, formatNumber } from "@/lib/format";
 import { Panel } from "@/components/ui/panel";
@@ -12,11 +12,12 @@ import { AgentAvatar3D } from "@/components/three/agent-avatar-3d";
 import { CapabilityRadar } from "@/components/ui/agent-card";
 import { AgentActions, type ActionListing } from "@/components/discovery/agent-actions";
 import { AgentTabs, type TabDeployment, type TabLicense } from "@/components/discovery/agent-tabs";
+import { AgentSocial } from "@/components/discovery/agent-social";
+import { SimilarAgents } from "@/components/discovery/similar-agents";
 import { TraitBars } from "@/components/discovery/trait-bars";
 import { CapabilitiesGrid } from "@/components/discovery/capabilities-grid";
 import { Reveal } from "@/components/discovery/reveal";
 
-export const instant = false;
 
 type Params = Promise<{ agentId: string }>;
 
@@ -89,6 +90,9 @@ export default async function AgentDetailPage({ params }: { params: Params }) {
   }));
 
   const activity = getActivity(20, agent.id);
+  const reviews = getReviews(agent.id);
+  const questions = getQuestions(agent.id);
+  const versions = getVersions(agent.id);
   const paragraphs = splitDescription(agent.description);
   const categoryLabel = CATEGORIES.find((c) => c.id === agent.category)?.label ?? agent.category;
 
@@ -262,6 +266,11 @@ export default async function AgentDetailPage({ params }: { params: Params }) {
             <AgentActions agent={agent} listing={listing} liveOn={liveOn} />
           </Reveal>
 
+          {/* social bar: share / copy / report + recently-viewed tracking */}
+          <Reveal delay={0.11}>
+            <AgentSocial agent={agent} />
+          </Reveal>
+
           {/* mint record */}
           {agent.tokenId && (
             <Reveal delay={0.12}>
@@ -320,8 +329,8 @@ export default async function AgentDetailPage({ params }: { params: Params }) {
               Everything {agent.name} has ever done
             </h2>
             <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-muted">
-              On-chain provenance, platform activity, metaverse deployments and licensing history — the full
-              biography of a sovereign identity.
+              On-chain provenance, platform activity, metaverse deployments, licensing history, community
+              reviews, Q&amp;A and the version timeline — the full biography of a sovereign identity.
             </p>
           </div>
         </Reveal>
@@ -332,11 +341,20 @@ export default async function AgentDetailPage({ params }: { params: Params }) {
             deployments={tabDeployments}
             licenses={tabLicenses}
             licenseTerms={agent.licenseTerms}
+            agentId={agent.id}
             agentName={agent.name}
+            reviews={reviews}
+            questions={questions}
+            versions={versions}
             royaltyLabel={`Every sale of ${agent.name} pays ${agent.royaltyBps / 100}% to ${creator?.name ?? "the creator"} under ERC-2981 — forever, on every chain, enforced by the identity contract. The terms below define what holders and licensees may do.`}
           />
         </Reveal>
       </section>
+
+      {/* ══ similar agents — capability-space neighbours ══ */}
+      <Reveal delay={0.08}>
+        <SimilarAgents agent={agent} />
+      </Reveal>
     </div>
   );
 }

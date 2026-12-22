@@ -9,7 +9,6 @@ import { TimeAgo } from "@/components/ui/time";
 import { chainById } from "@/lib/catalog";
 
 // Request-time rendering: page reads live time-sensitive data.
-export const instant = false;
 
 export const metadata = { title: "Sovereign Scan — Transaction Explorer" };
 

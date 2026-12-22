@@ -370,7 +370,6 @@ export function createListing(input: { agentId: string; seller: string; type: "f
     txHash: input.txHash,
   };
   db.listings.unshift(listing);
-  const a = getAgent(input.agentId);
   addActivity({ type: "list", actor: input.seller, agentId: input.agentId, amountEth: input.priceEth, txHash: input.txHash, detail: input.type === "auction" ? "Auction opened" : "Fixed price" });
   persist();
   return listing;
@@ -668,8 +667,7 @@ export function recordPricePoint(listingId: string, priceEth: number): void {
 /* ── offers ─────────────────────────────────────────── */
 
 export function getOffers(listingId?: string, status: Offer["status"] = "active"): Offer[] {
-  let list = listingId ? db.offers ?? [] : db.offers ?? [];
-  if (!Array.isArray(list)) return [];
+  const list = db.offers ?? [];
   return list.filter((o) => (listingId ? o.listingId === listingId : true) && o.status === status);
 }
 
