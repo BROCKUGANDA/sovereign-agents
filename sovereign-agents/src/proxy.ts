@@ -10,7 +10,8 @@ import {
 } from "@/lib/security";
 
 /**
- * Sovereign Agents — OWASP-aligned edge middleware.
+ * Sovereign Agents — OWASP-aligned edge proxy (Next.js 16 convention,
+ * formerly `middleware.ts`).
  *
  * A01 Broken Access Control  → CSRF origin enforcement on mutations
  * A03 Injection             → WAF-lite pattern blocking, path traversal, null bytes
@@ -38,7 +39,7 @@ const SECURITY_HEADERS: Record<string, string> = {
   "X-Permitted-Cross-Domain-Policies": "none",
 };
 
-export function middleware(req: NextRequest) {
+export function proxy(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
   const method = req.method.toUpperCase();
   const isApi = pathname.startsWith("/api");

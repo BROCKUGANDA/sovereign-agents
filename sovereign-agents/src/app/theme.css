@@ -121,6 +121,16 @@ html.light * {
 html.light ::-webkit-scrollbar-thumb { background: #c3cbe0; border: 2px solid var(--color-void); }
 ::-webkit-scrollbar-track { background: transparent; }
 
+/* Grid blowout guard (mobile + tablet): grid items default to
+   min-width:auto, so a single wide descendant (nowrap rows, long
+   ids, tables) stretches the whole column past the viewport and
+   cuts content off sideways. min-width:0 lets tracks shrink to
+   their container; explicit min-w-* utilities still win because
+   they live in the later utilities layer. */
+@layer base {
+  .grid > * { min-width: 0; }
+}
+
 /* WCAG 2.3.3 / 2.2.2 — honor both the OS setting and the in-app toggle */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -411,3 +421,4 @@ input[type="range"]::-moz-range-thumb {
   body { background: #fff !important; color: #000 !important; }
   .panel, .glass { border: 1px solid #ccc !important; background: #fff !important; box-shadow: none !important; }
 }
+

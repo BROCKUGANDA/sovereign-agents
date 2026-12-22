@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import "@fontsource-variable/space-grotesk";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
-import "./globals.css";
+import "./theme.css";
 import { Providers } from "@/components/providers";
 import { Background } from "@/components/layout/background";
 import { Navbar } from "@/components/layout/navbar";
