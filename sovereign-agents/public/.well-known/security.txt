@@ -1,0 +1,10 @@
+# Sovereign Agents — vulnerability disclosure policy
+Contact: mailto:security@sovereign-agents.example
+Expires: 2027-12-31T00:00:00.000Z
+Preferred-Languages: en
+Canonical: https://sovereign-agents.example/.well-known/security.txt
+Policy: https://sovereign-agents.example/docs#security
+
+# Scope: all endpoints under sovereign-agents.example.
+# Please allow 90 days for remediation before public disclosure.
+# This platform runs a simulated chain environment for demonstration.

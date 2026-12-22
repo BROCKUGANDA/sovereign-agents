@@ -1,0 +1,700 @@
+     1→"use client";
+     2→
+     3→import { useEffect, useMemo, useState } from "react";
+     4→import Link from "next/link";
+     5→import { useRouter } from "next/navigation";
+     6→import { AnimatePresence, motion } from "framer-motion";
+     7→import {
+     8→  Archive,
+     9→  Check,
+    10→  ChevronLeft,
+    11→  ChevronRight,
+    12→  Loader2,
+    13→  Pause,
+    14→  Play,
+    15→  RefreshCw,
+    16→  Rocket,
+    17→} from "lucide-react";
+    18→import type { Agent, Deployment, Platform } from "@/lib/types";
+    19→import { METAVERSE_REGIONS } from "@/lib/catalog";
+    20→import { timeAgo } from "@/lib/format";
+    21→import { StatusPill } from "@/components/ui/badge";
+    22→import { Button } from "@/components/ui/button";
+    23→import { Modal } from "@/components/ui/modal";
+    24→import { PageHeader, Skeleton, Stat } from "@/components/ui/panel";
+    25→import { Chip, Field, Input, Select } from "@/components/ui/input";
+    26→import { DataTable } from "@/components/ui/table";
+    27→import { AgentPortrait } from "@/components/ui/portrait";
+    28→import { useToast } from "@/components/ui/toast";
+    29→import { useTx } from "@/components/providers";
+    30→import { useWallet } from "@/stores/wallet";
+    31→import { ConnectButton } from "@/components/wallet/connect-modal";
+    32→import { PlatformIcon } from "./platform-icon";
+    33→import { cn } from "@/lib/utils";
+    34→
+    35→/* ── deployment console ──────────────────────────────────── */
+    36→
+    37→const CHECKS = ["Asset validation", "Identity mapping", "Platform auth", "Ownership proof"];
+    38→
+    39→const FILTERS = [
+    40→  { id: "all", label: "All" },
+    41→  { id: "live", label: "Live" },
+    42→  { id: "paused", label: "Paused" },
+    43→  { id: "error", label: "Error" },
+    44→  { id: "retired", label: "Retired" },
+    45→] as const;
+    46→
+    47→type Row = Deployment & { agent?: Agent; platform?: Platform };
+    48→
+    49→export function DeploymentsConsole({
+    50→  deployments,
+    51→  agents,
+    52→  platforms,
+    53→}: {
+    54→  deployments: Deployment[];
+    55→  agents: Agent[];
+    56→  platforms: Platform[];
+    57→}) {
+    58→  const router = useRouter();
+    59→  const { toast } = useToast();
+    60→  const { runTx } = useTx();
+    61→  const address = useWallet((s) => s.address);
+    62→
+    63→  const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("all");
+    64→  const [overrides, setOverrides] = useState<Record<string, Partial<Deployment>>>({});
+    65→  const [retireTarget, setRetireTarget] = useState<Row | null>(null);
+    66→
+    67→  /* wizard state */
+    68→  const [wizardOpen, setWizardOpen] = useState(false);
+    69→  const [step, setStep] = useState(0);
+    70→  const [agentId, setAgentId] = useState<string | null>(null);
+    71→  const [platformId, setPlatformId] = useState<string | null>(null);
+    72→  const [region, setRegion] = useState(METAVERSE_REGIONS[0]);
+    73→  const [land, setLand] = useState("");
+    74→  const [checksDone, setChecksDone] = useState(0);
+    75→
+    76→  /* owned agents — fetched per wallet when the wizard opens (state adjusted during render) */
+    77→  const ownerKey = wizardOpen && address ? address : "";
+    78→  const [ownedState, setOwnedState] = useState<{ key: string; loading: boolean; agents: Agent[] }>({
+    79→    key: "",
+    80→    loading: false,
+    81→    agents: [],
+    82→  });
+    83→  if (ownedState.key !== ownerKey) {
+    84→    setOwnedState({ key: ownerKey, loading: !!ownerKey, agents: [] });
+    85→  }
+    86→  const owned = ownedState.agents;
+    87→  const ownedLoading = ownedState.loading;
+    88→
+    89→  const rows: Row[] = useMemo(
+    90→    () =>
+    91→      deployments.map((d) => ({
+    92→        ...d,
+    93→        ...(overrides[d.id] ?? {}),
+    94→        agent: agents.find((a) => a.id === d.agentId),
+    95→        platform: platforms.find((p) => p.id === d.platformId),
+    96→      })),
+    97→    [deployments, agents, platforms, overrides]
+    98→  );
+    99→
+   100→  const counts = useMemo(() => {
+   101→    const c = { all: rows.length, live: 0, paused: 0, error: 0, retired: 0 };
+   102→    for (const r of rows) {
+   103→      if (r.status === "live") c.live++;
+   104→      else if (r.status === "paused") c.paused++;
+   105→      else if (r.status === "error") c.error++;
+   106→      else if (r.status === "retired") c.retired++;
+   107→    }
+   108→    return c;
+   109→  }, [rows]);
+   110→
+   111→  const operational = rows.filter((r) => r.status !== "retired");
+   112→  const syncHealth = operational.length
+   113→    ? Math.round((operational.filter((r) => r.syncStatus === "synced").length / operational.length) * 100)
+   114→    : 100;
+   115→
+   116→  const visible = filter === "all" ? rows : rows.filter((r) => r.status === filter);
+   117→
+   118→  /* ── wizard: load owned agents (setState only from async callbacks) ── */
+   119→  useEffect(() => {
+   120→    if (!ownerKey) return;
+   121→    let cancelled = false;
+   122→    fetch(`/api/agents?owner=${ownerKey}`)
+   123→      .then((r) => r.json())
+   124→      .then((d: { agents: Agent[] }) => {
+   125→        if (!cancelled) {
+   126→          setOwnedState({ key: ownerKey, loading: false, agents: d.agents.filter((a) => a.status !== "draft") });
+   127→        }
+   128→      })
+   129→      .catch(() => {
+   130→        if (!cancelled) setOwnedState({ key: ownerKey, loading: false, agents: [] });
+   131→      });
+   132→    return () => {
+   133→      cancelled = true;
+   134→    };
+   135→  }, [ownerKey]);
+   136→
+   137→  /* ── wizard: compatibility check animation ── */
+   138→  useEffect(() => {
+   139→    if (step !== 2) return;
+   140→    const timers = CHECKS.map((_, i) => window.setTimeout(() => setChecksDone(i + 1), (i + 1) * 700));
+   141→    return () => timers.forEach((t) => window.clearTimeout(t));
+   142→  }, [step]);
+   143→
+   144→  const goStep = (next: number) => {
+   145→    if (next === 2) setChecksDone(0);
+   146→    setStep(next);
+   147→  };
+   148→
+   149→  const resetWizard = () => {
+   150→    setWizardOpen(false);
+   151→    setStep(0);
+   152→    setAgentId(null);
+   153→    setPlatformId(null);
+   154→    setRegion(METAVERSE_REGIONS[0]);
+   155→    setLand("");
+   156→    setChecksDone(0);
+   157→  };
+   158→
+   159→  const selectedAgent = owned.find((a) => a.id === agentId);
+   160→  const selectedPlatform = platforms.find((p) => p.id === platformId);
+   161→
+   162→  const deploy = () => {
+   163→    if (!selectedAgent || !selectedPlatform) return;
+   164→    runTx({
+   165→      kind: "deploy",
+   166→      title: `Deploy ${selectedAgent.name} to ${selectedPlatform.name}`,
+   167→      summary: [
+   168→        { label: "Agent", value: selectedAgent.name },
+   169→        { label: "Destination", value: selectedPlatform.name },
+   170→        { label: "Region", value: region },
+   171→        { label: "Land", value: land.trim() || "auto-assigned" },
+   172→        { label: "Gateway", value: "Metaverse Deployment Network" },
+   173→      ],
+   174→      payload: { agentId: selectedAgent.id, platformId: selectedPlatform.id, region, land: land.trim() || undefined },
+   175→      onSuccess: () => {
+   176→        resetWizard();
+   177→        toast({
+   178→          kind: "success",
+   179→          title: "Deployment live",
+   180→          body: `${selectedAgent.name} is now resident in ${selectedPlatform.name} · ${region}.`,
+   181→        });
+   182→        router.refresh();
+   183→      },
+   184→    });
+   185→  };
+   186→
+   187→  /* ── row actions (optimistic) ── */
+   188→
+   189→  const sync = (r: Row) => {
+   190→    if (r.status === "retired" || r.syncStatus === "syncing") return;
+   191→    setOverrides((o) => ({ ...o, [r.id]: { ...o[r.id], syncStatus: "syncing" } }));
+   192→    toast({
+   193→      kind: "info",
+   194→      title: "Sync initiated",
+   195→      body: `${r.agent?.name ?? "Agent"} → ${r.platform?.name ?? "platform"} — reconciling state across the wire.`,
+   196→    });
+   197→    fetch("/api/metaverse/deployments", {
+   198→      method: "POST",
+   199→      headers: { "Content-Type": "application/json" },
+   200→      body: JSON.stringify({ action: "sync", id: r.id }),
+   201→    })
+   202→      .then(() => {
+   203→        window.setTimeout(() => {
+   204→          setOverrides((o) => ({
+   205→            ...o,
+   206→            [r.id]: { ...o[r.id], syncStatus: "synced", lastSyncAt: new Date().toISOString() },
+   207→          }));
+   208→        }, 1600);
+   209→      })
+   210→      .catch(() => {
+   211→        setOverrides((o) => ({ ...o, [r.id]: { ...o[r.id], syncStatus: "drifted" } }));
+   212→      });
+   213→  };
+   214→
+   215→  const togglePause = (r: Row) => {
+   216→    const next = r.status === "paused" ? "live" : "paused";
+   217→    setOverrides((o) => ({ ...o, [r.id]: { ...o[r.id], status: next } }));
+   218→    toast({
+   219→      kind: next === "paused" ? "notify" : "success",
+   220→      title: next === "paused" ? "Deployment paused" : "Deployment resumed",
+   221→      body: `${r.agent?.name ?? "Agent"} @ ${r.platform?.name ?? "platform"} is now ${next}.`,
+   222→    });
+   223→    fetch("/api/metaverse/deployments", {
+   224→      method: "POST",
+   225→      headers: { "Content-Type": "application/json" },
+   226→      body: JSON.stringify({ action: "pause", id: r.id }),
+   227→    }).catch(() => {});
+   228→  };
+   229→
+   230→  const retire = (r: Row) => {
+   231→    setOverrides((o) => ({ ...o, [r.id]: { ...o[r.id], status: "retired" } }));
+   232→    setRetireTarget(null);
+   233→    toast({
+   234→      kind: "info",
+   235→      title: "Deployment retired",
+   236→      body: `${r.agent?.name ?? "Agent"} withdrawn from ${r.platform?.name ?? "platform"} — provenance preserved on-chain.`,
+   237→    });
+   238→    fetch("/api/metaverse/deployments", {
+   239→      method: "POST",
+   240→      headers: { "Content-Type": "application/json" },
+   241→      body: JSON.stringify({ action: "retire", id: r.id }),
+   242→    }).catch(() => {});
+   243→  };
+   244→
+   245→  const dim = (r: Row) => (r.status === "retired" ? "opacity-45 saturate-50" : "");
+   246→
+   247→  return (
+   248→    <>
+   249→      <PageHeader
+   250→        eyebrow="Metaverse deployment network"
+   251→        title={
+   252→          <>
+   253→            Deployment <span className="text-spectrum">console</span>
+   254→          </>
+   255→        }
+   256→        description="Every agent you have placed across the open metaverse — sync state, health checks and lifecycle controls in one ledger."
+   257→        actions={
+   258→          <Button variant="primary" icon={<Rocket className="size-4" />} onClick={() => setWizardOpen(true)}>
+   259→            Deploy agent
+   260→          </Button>
+   261→        }
+   262→      />
+   263→
+   264→      <div className="mt-10 grid grid-cols-2 gap-4 lg:grid-cols-4">
+   265→        <Stat label="Live" value={counts.live} delta="+1" sub="agents in-world" />
+   266→        <Stat label="Paused" value={counts.paused} sub="holding position" />
+   267→        <Stat label="Errors" value={counts.error} delta={counts.error > 0 ? `-${counts.error}` : undefined} sub={counts.error > 0 ? "need attention" : "none open"} />
+   268→        <Stat label="Sync health" value={`${syncHealth}%`} sub={`${operational.filter((r) => r.syncStatus === "synced").length}/${operational.length} synced`} />
+   269→      </div>
+   270→
+   271→      <div className="mt-10 flex flex-wrap items-center gap-2">
+   272→        {FILTERS.map((f) => (
+   273→          <Chip key={f.id} active={filter === f.id} onClick={() => setFilter(f.id)}>
+   274→            {f.label}
+   275→            <span className="ml-1.5 font-mono text-[10px] text-faint">{counts[f.id]}</span>
+   276→          </Chip>
+   277→        ))}
+   278→      </div>
+   279→
+   280→      <div className="mt-6">
+   281→        <DataTable
+   282→          empty={`No ${filter === "all" ? "" : filter} deployments — launch one from the console`}
+   283→          rows={visible}
+   284→          columns={[
+   285→            {
+   286→              key: "agent",
+   287→              label: "Agent",
+   288→              render: (r: Row) => (
+   289→                <div className={cn("flex items-center gap-3", dim(r))}>
+   290→                  <AgentPortrait form={r.agent?.form ?? { type: "oracle", primary: "#2ee6a8", secondary: "#3fd9ff", glow: 0.7, speed: 0.5, armor: 0.5 }} seed={r.agentId} className="size-10 shrink-0 rounded-lg border border-line" />
+   291→                  <div className="min-w-0">
+   292→                    <Link href={`/agents/${r.agentId}`} className="truncate text-sm font-medium text-ink transition-colors hover:text-accent">
+   293→                      {r.agent?.name ?? r.agentId}
+   294→                    </Link>
+   295→                    <div className="micro !text-[8px]">{r.agent?.tokenId ? `ERC-721 #${r.agent.tokenId}` : "identity"}</div>
+   296→                  </div>
+   297→                </div>
+   298→              ),
+   299→            },
+   300→            {
+   301→              key: "platform",
+   302→              label: "Platform",
+   303→              render: (r: Row) => (
+   304→                <div className={cn("flex items-center gap-2.5", dim(r))}>
+   305→                  {r.platform && <PlatformIcon platform={r.platform} size={26} />}
+   306→                  <span className="text-sm text-ink">{r.platform?.name ?? r.platformId}</span>
+   307→                </div>
+   308→              ),
+   309→            },
+   310→            {
+   311→              key: "region",
+   312→              label: "Region / Land",
+   313→              render: (r: Row) => (
+   314→                <div className={dim(r)}>
+   315→                  <div className="text-sm text-ink">{r.region}</div>
+   316→                  {r.land && <div className="font-mono text-[10px] text-faint">{r.land}</div>}
+   317→                </div>
+   318→              ),
+   319→            },
+   320→            {
+   321→              key: "status",
+   322→              label: "Status",
+   323→              render: (r: Row) => <StatusPill status={r.status} />,
+   324→            },
+   325→            {
+   326→              key: "sync",
+   327→              label: "Sync",
+   328→              render: (r: Row) => (
+   329→                <div className="flex flex-col gap-1">
+   330→                  <span
+   331→                    className={cn(
+   332→                      "flex items-center gap-1.5 font-mono text-[11px]",
+   333→                      r.syncStatus === "synced" ? "text-accent" : "text-gold"
+   334→                    )}
+   335→                  >
+   336→                    <span className={cn("size-1.5 rounded-full", r.syncStatus === "syncing" ? "animate-pulse-glow bg-gold" : r.syncStatus === "synced" ? "bg-accent" : "bg-gold")} />
+   337→                    {r.syncStatus}
+   338→                  </span>
+   339→                  <span className="font-mono text-[10px] text-faint">{timeAgo(r.lastSyncAt)}</span>
+   340→                </div>
+   341→              ),
+   342→            },
+   343→            {
+   344→              key: "checks",
+   345→              label: "Checks",
+   346→              render: (r: Row) => {
+   347→                const pass = r.checks.filter((c) => c.state === "pass").length;
+   348→                const warn = r.checks.filter((c) => c.state === "warn").length;
+   349→                const fail = r.checks.filter((c) => c.state === "fail").length;
+   350→                return (
+   351→                  <span className={cn("font-mono text-[11px]", dim(r))}>
+   352→                    {fail > 0 ? (
+   353→                      <span className="text-danger">{pass}/{r.checks.length} · {fail} fail</span>
+   354→                    ) : warn > 0 ? (
+   355→                      <span className="text-gold">{pass}/{r.checks.length} · {warn} warn</span>
+   356→                    ) : (
+   357→                      <span className="text-accent">{pass}/{r.checks.length} pass</span>
+   358→                    )}
+   359→                  </span>
+   360→                );
+   361→              },
+   362→            },
+   363→            {
+   364→              key: "actions",
+   365→              label: "",
+   366→              className: "text-right",
+   367→              render: (r: Row) => (
+   368→                <div className="flex items-center justify-end gap-1.5">
+   369→                  <Button
+   370→                    variant="ghost"
+   371→                    size="sm"
+   372→                    onClick={() => sync(r)}
+   373→                    disabled={r.status === "retired" || r.syncStatus === "syncing"}
+   374→                    title="Sync now"
+   375→                    aria-label={`Sync ${r.agent?.name ?? r.agentId}`}
+   376→                    className="px-2.5"
+   377→                  >
+   378→                    {r.syncStatus === "syncing" ? <Loader2 className="size-4 animate-spin text-gold" /> : <RefreshCw className="size-4" />}
+   379→                  </Button>
+   380→                  <Button
+   381→                    variant="ghost"
+   382→                    size="sm"
+   383→                    onClick={() => togglePause(r)}
+   384→                    disabled={r.status === "retired" || r.status === "error"}
+   385→                    title={r.status === "paused" ? "Resume" : "Pause"}
+   386→                    aria-label={`${r.status === "paused" ? "Resume" : "Pause"} ${r.agent?.name ?? r.agentId}`}
+   387→                    className="px-2.5"
+   388→                  >
+   389→                    {r.status === "paused" ? <Play className="size-4" /> : <Pause className="size-4" />}
+   390→                  </Button>
+   391→                  <Button
+   392→                    variant="ghost"
+   393→                    size="sm"
+   394→                    onClick={() => setRetireTarget(r)}
+   395→                    disabled={r.status === "retired"}
+   396→                    title="Retire deployment"
+   397→                    aria-label={`Retire ${r.agent?.name ?? r.agentId}`}
+   398→                    className="px-2.5 hover:!text-danger"
+   399→                  >
+   400→                    <Archive className="size-4" />
+   401→                  </Button>
+   402→                </div>
+   403→              ),
+   404→            },
+   405→          ]}
+   406→        />
+   407→      </div>
+   408→
+   409→      {/* ── deploy wizard ── */}
+   410→      <Modal
+   411→        open={wizardOpen}
+   412→        onClose={resetWizard}
+   413→        eyebrow="Metaverse deployment network"
+   414→        title="Deploy an agent"
+   415→        wide
+   416→      >
+   417→        <DeployStepper step={step} />
+   418→
+   419→        {/* step 1 — select agent */}
+   420→        {step === 0 && (
+   421→          <div className="mt-6">
+   422→            {!address ? (
+   423→              <div className="flex flex-col items-center gap-4 rounded-xl border border-dashed border-line bg-obsidian/40 p-8 text-center">
+   424→                <p className="max-w-sm text-xs leading-relaxed text-muted">
+   425→                  Connect the wallet that owns the agents you want to deploy — ownership is proven on-chain during validation.
+   426→                </p>
+   427→                <ConnectButton />
+   428→              </div>
+   429→            ) : ownedLoading ? (
+   430→              <div className="grid gap-3 sm:grid-cols-2">
+   431→                {[0, 1, 2, 3].map((i) => (
+   432→                  <Skeleton key={i} className="h-20" />
+   433→                ))}
+   434→              </div>
+   435→            ) : owned.length === 0 ? (
+   436→              <div className="rounded-xl border border-dashed border-line bg-obsidian/40 p-8 text-center">
+   437→                <p className="text-sm font-medium text-ink">No deployable agents</p>
+   438→                <p className="mx-auto mt-2 max-w-sm text-xs leading-relaxed text-muted">
+   439→                  This wallet owns no minted agents. Forge an identity and mint it as ERC-721 before deploying to the metaverse.
+   440→                </p>
+   441→                <Button variant="secondary" size="sm" href="/create" className="mt-5">
+   442→                  Open Identity Forge
+   443→                </Button>
+   444→              </div>
+   445→            ) : (
+   446→              <div className="grid max-h-[46vh] gap-3 overflow-y-auto pr-1 sm:grid-cols-2">
+   447→                {owned.map((a) => (
+   448→                  <button
+   449→                    key={a.id}
+   450→                    type="button"
+   451→                    onClick={() => setAgentId(a.id)}
+   452→                    className={cn(
+   453→                      "flex items-center gap-4 rounded-xl border p-3.5 text-left transition-all",
+   454→                      agentId === a.id
+   455→                        ? "border-accent/60 bg-accent/10 shadow-[0_0_24px_-8px_rgba(46,230,168,0.6)]"
+   456→                        : "border-line bg-obsidian/50 hover:border-line/80 hover:bg-raised/50"
+   457→                    )}
+   458→                    aria-pressed={agentId === a.id}
+   459→                  >
+   460→                    <AgentPortrait form={a.form} seed={a.id} className="size-14 shrink-0 rounded-lg border border-line" />
+   461→                    <span className="min-w-0 flex-1">
+   462→                      <span className="flex items-center justify-between gap-2">
+   463→                        <span className="truncate text-sm font-semibold text-ink">{a.name}</span>
+   464→                        <StatusPill status={a.rarity} />
+   465→                      </span>
+   466→                      <span className="mt-0.5 block truncate text-xs text-muted">{a.tagline}</span>
+   467→                      <span className="micro !text-[8px] mt-1 block">
+   468→                        {a.status} {a.tokenId ? `· #${a.tokenId}` : ""} · {a.royaltyBps / 100}% royalty
+   469→                      </span>
+   470→                    </span>
+   471→                    {agentId === a.id && <Check className="size-4 shrink-0 text-accent" />}
+   472→                  </button>
+   473→                ))}
+   474→              </div>
+   475→            )}
+   476→          </div>
+   477→        )}
+   478→
+   479→        {/* step 2 — select destination */}
+   480→        {step === 1 && (
+   481→          <div className="mt-6">
+   482→            <div className="grid gap-3 sm:grid-cols-2">
+   483→              {platforms.map((p) => {
+   484→                const selectable = p.status === "connected" || p.status === "available";
+   485→                return (
+   486→                  <button
+   487→                    key={p.id}
+   488→                    type="button"
+   489→                    disabled={!selectable}
+   490→                    onClick={() => setPlatformId(p.id)}
+   491→                    className={cn(
+   492→                      "flex items-start gap-4 rounded-xl border p-4 text-left transition-all",
+   493→                      !selectable && "cursor-not-allowed opacity-45",
+   494→                      platformId === p.id
+   495→                        ? "border-accent/60 bg-accent/10 shadow-[0_0_24px_-8px_rgba(46,230,168,0.6)]"
+   496→                        : selectable
+   497→                          ? "border-line bg-obsidian/50 hover:border-line/80 hover:bg-raised/50"
+   498→                          : "border-line bg-obsidian/30"
+   499→                    )}
+   500→                    aria-pressed={platformId === p.id}
+   501→                  >
+   502→                    <PlatformIcon platform={p} size={38} />
+   503→                    <span className="min-w-0 flex-1">
+   504→                      <span className="flex items-center justify-between gap-2">
+   505→                        <span className="truncate text-sm font-semibold text-ink">{p.name}</span>
+   506→                        <StatusPill status={p.status} />
+   507→                      </span>
+   508→                      <span className="mt-1 block font-mono text-[10px] text-faint">
+   509→                        {p.formats.join(" · ")} · {p.latencyMs > 0 ? `${p.latencyMs}ms sync` : "pending"}
+   510→                      </span>
+   511→                      <span className="mt-1.5 block text-[11px] leading-relaxed text-muted">
+   512→                        {selectable
+   513→                          ? `Adapter will convert to ${p.formats.join("/")} at deploy — ${p.chains.length} chain${p.chains.length > 1 ? "s" : ""} verified.`
+   514→                          : "Certification in progress — not yet open for deployment."}
+   515→                      </span>
+   516→                    </span>
+   517→                    {platformId === p.id && <Check className="size-4 shrink-0 text-accent" />}
+   518→                  </button>
+   519→                );
+   520→              })}
+   521→            </div>
+   522→          </div>
+   523→        )}
+   524→
+   525→        {/* step 3 — configuration */}
+   526→        {step === 2 && (
+   527→          <div className="mt-6 space-y-5">
+   528→            <div className="grid gap-4 sm:grid-cols-2">
+   529→              <Field label="Region" required>
+   530→                <Select value={region} onChange={(e) => setRegion(e.target.value)}>
+   531→                  {METAVERSE_REGIONS.map((r) => (
+   532→                    <option key={r} value={r}>{r}</option>
+   533→                  ))}
+   534→                </Select>
+   535→              </Field>
+   536→              <Field label="Land / parcel" hint="optional">
+   537→                <Input
+   538→                  value={land}
+   539→                  onChange={(e) => setLand(e.target.value)}
+   540→                  placeholder="e.g. HV-0042 or -34,21"
+   541→                />
+   542→              </Field>
+   543→            </div>
+   544→
+   545→            <div className="rounded-xl border border-line bg-obsidian/50 p-4">
+   546→              <div className="micro mb-3">Compatibility checklist</div>
+   547→              <ul className="space-y-2.5">
+   548→                {CHECKS.map((c, i) => {
+   549→                  const done = i < checksDone;
+   550→                  const pending = i === checksDone;
+   551→                  return (
+   552→                    <li key={c} className="flex items-center gap-3">
+   553→                      <AnimatePresence mode="popLayout">
+   554→                        {done ? (
+   555→                          <motion.span
+   556→                            key="done"
+   557→                            initial={{ scale: 0.5, opacity: 0 }}
+   558→                            animate={{ scale: 1, opacity: 1 }}
+   559→                            className="flex size-5 items-center justify-center rounded-full border border-accent/50 bg-accent/15"
+   560→                          >
+   561→                            <Check className="size-3 text-accent" />
+   562→                          </motion.span>
+   563→                        ) : pending ? (
+   564→                          <motion.span
+   565→                            key="pending"
+   566→                            initial={{ opacity: 0 }}
+   567→                            animate={{ opacity: 1 }}
+   568→                            className="flex size-5 items-center justify-center rounded-full border border-gold/40 bg-gold/10"
+   569→                          >
+   570→                            <Loader2 className="size-3 animate-spin text-gold" />
+   571→                          </motion.span>
+   572→                        ) : (
+   573→                          <span key="idle" className="size-5 rounded-full border border-line bg-raised/50" />
+   574→                        )}
+   575→                      </AnimatePresence>
+   576→                      <span className={cn("font-mono text-xs", done ? "text-ink" : "text-faint")}>{c}</span>
+   577→                      {done && <span className="ml-auto font-mono text-[10px] uppercase tracking-wider text-accent">pass</span>}
+   578→                    </li>
+   579→                  );
+   580→                })}
+   581→              </ul>
+   582→            </div>
+   583→
+   584→            <div className="rounded-xl border border-line bg-obsidian/40 p-4 font-mono text-[10px] leading-relaxed text-faint">
+   585→              TARGET {selectedPlatform?.name?.toUpperCase()} · REGION {region.toUpperCase()} · LAND {land.trim() ? land.trim().toUpperCase() : "AUTO-ASSIGNED"} · RECEIPT ON-CHAIN
+   586→            </div>
+   587→          </div>
+   588→        )}
+   589→
+   590→        {/* wizard footer */}
+   591→        <div className="mt-7 flex items-center justify-between gap-3 border-t border-line pt-5">
+   592→          <Button variant="ghost" onClick={() => (step === 0 ? resetWizard() : setStep((s) => s - 1))} icon={<ChevronLeft className="size-4" />}>
+   593→            {step === 0 ? "Cancel" : "Back"}
+   594→          </Button>
+   595→          <div className="flex items-center gap-3">
+   596→            {step === 0 && selectedAgent && (
+   597→              <span className="hidden font-mono text-[10px] text-faint sm:inline">{selectedAgent.name} selected</span>
+   598→            )}
+   599→            {step === 1 && selectedPlatform && (
+   600→              <span className="hidden font-mono text-[10px] text-faint sm:inline">{selectedPlatform.name} selected</span>
+   601→            )}
+   602→            {step < 2 ? (
+   603→              <Button
+   604→                variant="primary"
+   605→                disabled={(step === 0 && !agentId) || (step === 1 && !platformId)}
+   606→                onClick={() => goStep(step + 1)}
+   607→                trailing={<ChevronRight className="size-4" />}
+   608→              >
+   609→                Continue
+   610→              </Button>
+   611→            ) : (
+   612→              <Button
+   613→                variant="primary"
+   614→                disabled={checksDone < CHECKS.length}
+   615→                onClick={deploy}
+   616→                icon={checksDone < CHECKS.length ? <Loader2 className="size-4 animate-spin" /> : <Rocket className="size-4" />}
+   617→              >
+   618→                {checksDone < CHECKS.length ? "Validating…" : "Deploy"}
+   619→              </Button>
+   620→            )}
+   621→          </div>
+   622→        </div>
+   623→      </Modal>
+   624→
+   625→      {/* ── retire confirm ── */}
+   626→      <Modal
+   627→        open={!!retireTarget}
+   628→        onClose={() => setRetireTarget(null)}
+   629→        eyebrow="Lifecycle"
+   630→        title="Retire deployment"
+   631→      >
+   632→        {retireTarget && (
+   633→          <div className="space-y-5">
+   634→            <p className="text-sm leading-relaxed text-muted">
+   635→              Withdraw <span className="font-semibold text-ink">{retireTarget.agent?.name ?? "this agent"}</span> from{" "}
+   636→              <span className="font-semibold text-ink">{retireTarget.platform?.name ?? "its platform"}</span> ·{" "}
+   637→              {retireTarget.region}? The agent identity stays yours — only the in-world presence is retired.
+   638→            </p>
+   639→            <div className="rounded-xl border border-danger/30 bg-danger/5 p-3.5 font-mono text-[10px] leading-relaxed text-muted">
+   640→              THIS CANNOT BE UNDONE IN THIS SESSION · REDEPLOYMENT REQUIRES A NEW RECEIPT · PROVENANCE IS PRESERVED ON-CHAIN
+   641→            </div>
+   642→            <div className="flex gap-3">
+   643→              <Button variant="secondary" full onClick={() => setRetireTarget(null)}>
+   644→                Keep deployed
+   645→              </Button>
+   646→              <Button variant="danger" full onClick={() => retire(retireTarget)} icon={<Archive className="size-4" />}>
+   647→                Retire deployment
+   648→              </Button>
+   649→            </div>
+   650→          </div>
+   651→        )}
+   652→      </Modal>
+   653→    </>
+   654→  );
+   655→}
+   656→
+   657→/* wizard stepper (local, reuses visual language of Stepper) */
+   658→function DeployStepper({ step }: { step: number }) {
+   659→  const steps = [
+   660→    { id: "agent", label: "Select agent" },
+   661→    { id: "destination", label: "Destination" },
+   662→    { id: "config", label: "Configure" },
+   663→  ];
+   664→  return (
+   665→    <div className="flex items-center gap-1 overflow-x-auto hide-scrollbar">
+   666→      {steps.map((s, i) => {
+   667→        const done = i < step;
+   668→        const active = i === step;
+   669→        return (
+   670→          <div key={s.id} className="flex shrink-0 items-center gap-1">
+   671→            {i > 0 && <div className={cn("h-px w-8 md:w-14", done ? "bg-accent/60" : "bg-line")} />}
+   672→            <div
+   673→              className={cn(
+   674→                "flex items-center gap-2.5 rounded-full border px-3.5 py-2 transition-all duration-300",
+   675→                active
+   676→                  ? "border-accent/50 bg-accent/10 shadow-[0_0_24px_-8px_rgba(46,230,168,0.6)]"
+   677→                  : done
+   678→                    ? "border-accent/25 bg-accent/5"
+   679→                    : "border-line bg-obsidian/50"
+   680→              )}
+   681→            >
+   682→              <span
+   683→                className={cn(
+   684→                  "flex size-5 items-center justify-center rounded-full font-mono text-[10px]",
+   685→                  active ? "bg-accent text-void" : done ? "bg-accent/25 text-accent" : "bg-raised text-faint"
+   686→                )}
+   687→              >
+   688→                {done ? <Check className="size-3" /> : i + 1}
+   689→              </span>
+   690→              <span className={cn("text-xs font-medium", active ? "text-ink" : done ? "text-muted" : "text-faint")}>
+   691→                {s.label}
+   692→              </span>
+   693→            </div>
+   694→          </div>
+   695→        );
+   696→      })}
+   697→    </div>
+   698→  );
+   699→}
+   700→

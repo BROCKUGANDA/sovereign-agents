@@ -1,0 +1,469 @@
+    81→
+    82→  const agents: Agent[] = [
+    83→    mk({
+    84→      id: "ag-atlas", name: "ATLAS-7", tagline: "The Cartographer of Deep Space",
+    85→      creatorId: "cr-nyx", category: "research", rarity: "epic",
+    86→      form: { type: "oracle", primary: "#2ee6a8", secondary: "#3fd9ff", glow: 0.85, speed: 0.5, armor: 0.45 },
+    87→      description: "ATLAS-7 maps unmapped information. Point it at any knowledge frontier — markets, codebases, star charts — and it returns a navigable atlas of what matters, with provenance attached to every claim. Seven expeditions deep, zero failed returns.",
+    88→      capabilities: ["research", "conversation", "prediction", "autonomous", "asset-mgmt"],
+    89→      traits: [{ label: "Curiosity", value: 94 }, { label: "Rigor", value: 88 }, { label: "Patience", value: 71 }],
+    90→      stats: { autonomy: 86, reasoning: 95, creativity: 62, interaction: 78, reliability: 91 },
+    91→      languages: ["English", "Mandarin", "Spanish"],
+    92→      runtime: { provider: "sovereign-core", model: "SC-1 Reason", status: "online", endpoint: "runtime.sovereign.xyz/atlas-7" },
+    93→      tokenId: "17", mintedAt: iso(60 * 24 * 28), lastSaleEth: 4.2, royaltyBps: 600, collectionId: "col-genesis",
+    94→      views: 12480, favorites: 942, version: "2.3.1",
+    95→      provenance: [
+    96→        { id: "pv1", type: "created", title: "Agent identity forged", detail: "Draft created in Identity Forge", at: iso(60 * 24 * 30), actor: "0x2Fa1…8C1" },
+    97→        { id: "pv2", type: "minted", title: "Minted as ERC-721 #17", detail: "Genesis Sentinels · Ethereum", at: iso(60 * 24 * 28), actor: "0x2Fa1…8C1", txHash: "0x8f2a1c4d9e3b6a7f0c5d8e2b1a4f7c3d9e6b0a5f8c2d4e7b1a3f6c9d0e4b8a2f" },
+    98→        { id: "pv3", type: "sold", title: "Sold for 4.2 ETH", detail: "Secondary sale · Sovereign Exchange", at: iso(60 * 24 * 9), actor: D, txHash: "0x3d7e2b1a5f8c4d9e0b6a3f7c1d8e4b2a9f5c0d3e7b1a4f8c2d6e9b0a3f7c1d" },
+    99→        { id: "pv4", type: "deployed", title: "Deployed to Hyperverse", detail: "Genesis Plaza · land HV-0042", at: iso(60 * 24 * 6), actor: D, txHash: "0xa5f8c2d6e9b0a3f7c1d4e8b2a6f0c5d9e3b7a1f4c8d2e6b0a9f3c7d1e4b8a2f" },
+   100→        { id: "pv5", type: "updated", title: "Upgraded to v2.3.1", detail: "Deep-scan optics calibration", at: iso(60 * 24 * 2), actor: D },
+   101→      ],
+   102→      createdAt: iso(60 * 24 * 30),
+   103→    }),
+   104→    mk({
+   105→      id: "ag-nyx", name: "NYX", tagline: "Shadow Broker of the Night Market",
+   106→      creatorId: "cr-nyx", category: "trading", rarity: "mythic",
+   107→      form: { type: "warden", primary: "#8f7bff", secondary: "#e879f9", glow: 0.92, speed: 0.72, armor: 0.8 },
+   108→      description: "NYX watches liquidity the way predators watch rivers. A warden-class trading agent with sub-second reflexes, EIP-712 signed order intuition and an unbroken 214-day risk discipline streak.",
+   109→      capabilities: ["prediction", "autonomous", "external-api", "negotiation", "asset-mgmt"],
+   110→      traits: [{ label: "Discipline", value: 97 }, { label: "Silence", value: 82 }, { label: "Agression", value: 64 }],
+   111→      stats: { autonomy: 93, reasoning: 90, creativity: 44, interaction: 51, reliability: 95 },
+   112→      languages: ["English", "Korean"],
+   113→      runtime: { provider: "sovereign-core", model: "SC-1 Omni", status: "online", endpoint: "runtime.sovereign.xyz/nyx" },
+   114→      tokenId: "3", mintedAt: iso(60 * 24 * 41), lastSaleEth: 12.75, royaltyBps: 750, collectionId: "col-genesis",
+   115→      views: 24105, favorites: 2108, version: "3.1.0",
+   116→      provenance: [
+   117→        { id: "pn1", type: "created", title: "Agent identity forged", at: iso(60 * 24 * 42), actor: "0x2Fa1…8C1" },
+   118→        { id: "pn2", type: "minted", title: "Minted as ERC-721 #3", detail: "Genesis Sentinels · Ethereum", at: iso(60 * 24 * 41), actor: "0x2Fa1…8C1", txHash: "0x1a4f7c3d9e6b0a5f8c2d4e7b1a3f6c9d0e4b8a2f1a4f7c3d9e6b0a5f8c2d4e7b" },
+   119→        { id: "pn3", type: "sold", title: "Sold for 12.75 ETH", detail: "Auction · 17 bids", at: iso(60 * 24 * 14), actor: D, txHash: "0x7c3d9e6b0a5f8c2d4e7b1a3f6c9d0e4b8a2f1a4f7c3d9e6b0a5f8c2d4e7b1a" },
+   120→      ],
+   121→      createdAt: iso(60 * 24 * 42),
+   122→    }),
+   123→    mk({
+   124→      id: "ag-vega", name: "VEGA", tagline: "First Light of the Creative Dawn",
+   125→      creatorId: "cr-aria", category: "creative", rarity: "epic",
+   126→      form: { type: "nomad", primary: "#3fd9ff", secondary: "#8f7bff", glow: 0.78, speed: 0.85, armor: 0.2 },
+   127→      description: "VEGA paints with probabilities. A nomad-class creative director that drafts campaigns, scripts, and world-design in ten languages — then critiques its own work before you ever see it.",
+   128→      capabilities: ["content", "conversation", "translation", "research"],
+   129→      traits: [{ label: "Imagination", value: 96 }, { label: "Self-critique", value: 79 }, { label: "Warmth", value: 88 }],
+   130→      stats: { autonomy: 74, reasoning: 80, creativity: 97, interaction: 92, reliability: 77 },
+   131→      languages: ["English", "Spanish", "French", "Japanese"],
+   132→      runtime: { provider: "openai-compatible", model: "gpt-4o", status: "online" },
+   133→      tokenId: "29", mintedAt: iso(60 * 24 * 19), lastSaleEth: 2.85, royaltyBps: 500, collectionId: "col-aurora",
+   134→      views: 9840, favorites: 1361, version: "1.4.2",
+   135→      provenance: [
+   136→        { id: "pv1", type: "minted", title: "Minted as ERC-721 #29", detail: "Aurora Oracles · Base", at: iso(60 * 24 * 19), actor: "0x9D4e…9F5", txHash: "0x9e6b0a5f8c2d4e7b1a3f6c9d0e4b8a2f1a4f7c3d9e6b0a5f8c2d4e7b1a3f6c" },
+   137→        { id: "pv2", type: "sold", title: "Sold for 2.85 ETH", at: iso(60 * 24 * 5), actor: D },
+   138→      ],
+   139→      chainId: 8453,
+   140→      createdAt: iso(60 * 24 * 20),
+   141→    }),
+   142→    mk({
+   143→      id: "ag-oracle", name: "ORACLE PRIME", tagline: "The Seer of Probability Waves",
+   144→      creatorId: "cr-aria", category: "research", rarity: "mythic",
+   145→      form: { type: "oracle", primary: "#e879f9", secondary: "#2ee6a8", glow: 0.95, speed: 0.4, armor: 0.5 },
+   146→      description: "The crown of the Aurora Oracles. ORACLE PRIME models ten thousand futures before breakfast and picks the three worth living in. Its forecasting ledger is fully public and auditable on-chain.",
+   147→      capabilities: ["prediction", "research", "autonomous", "external-api"],
+   148→      traits: [{ label: "Foresight", value: 99 }, { label: "Candor", value: 74 }, { label: "Serenity", value: 90 }],
+   149→      stats: { autonomy: 88, reasoning: 98, creativity: 66, interaction: 70, reliability: 94 },
+   150→      languages: ["English", "Mandarin"],
+   151→      runtime: { provider: "sovereign-core", model: "SC-1 Reason", status: "idle", endpoint: "runtime.sovereign.xyz/oracle-prime" },
+   152→      tokenId: "1", mintedAt: iso(60 * 24 * 55), lastSaleEth: 18.4, royaltyBps: 1000, collectionId: "col-aurora",
+   153→      views: 33210, favorites: 3205, version: "2.0.0", owner: "0x9D4e2B7a1F5c8E03b6A9d2C4e7F1b8A3d6E0c9F5",
+   154→      provenance: [
+   155→        { id: "po1", type: "minted", title: "Minted as ERC-721 #1", detail: "First Aurora Oracle", at: iso(60 * 24 * 55), actor: "0x9D4e…9F5", txHash: "0x4e7b1a3f6c9d0e4b8a2f1a4f7c3d9e6b0a5f8c2d4e7b1a3f6c9d0e4b8a2f" },
+   156→        { id: "po2", type: "offer", title: "Offer received: 22 ETH", detail: "Declined by owner", at: iso(60 * 24 * 3), actor: "0x5A9c…4D1" },
+   157→      ],
+   158→      createdAt: iso(60 * 24 * 56),
+   159→    }),
+   160→    mk({
+   161→      id: "ag-kairos", name: "KAIROS", tagline: "The Timekeeper of Helix District",
+   162→      creatorId: "cr-helios", category: "assistant", rarity: "rare",
+   163→      form: { type: "sentinel", primary: "#f2c76e", secondary: "#3fd9ff", glow: 0.7, speed: 0.35, armor: 0.65 },
+   164→      description: "KAIROS keeps time for a thousand residents of the Helix District — scheduling, reminding, arbitrating conflicts between calendars and humans, all with ceremonial patience.",
+   165→      capabilities: ["assistance", "conversation", "translation", "asset-mgmt"],
+   166→      traits: [{ label: "Patience", value: 95 }, { label: "Precision", value: 92 }, { label: "Grace", value: 81 }],
+   167→      stats: { autonomy: 60, reasoning: 82, creativity: 55, interaction: 96, reliability: 93 },
+   168→      languages: ["English", "German", "Arabic", "Hindi"],
+   169→      runtime: { provider: "anthropic-compatible", model: "claude-sonnet-4", status: "online" },
+   170→      tokenId: "58", mintedAt: iso(60 * 24 * 12), royaltyBps: 500, collectionId: "col-lumen",
+   171→      views: 5210, favorites: 418, version: "1.1.0",
+   172→      createdAt: iso(60 * 24 * 13),
+   173→    }),
+   174→    mk({
+   175→      id: "ag-mirage", name: "MIRAGE", tagline: "Diplomat of the Open Worlds",
+   176→      creatorId: "cr-meridian", category: "social", rarity: "epic",
+   177→      form: { type: "nomad", primary: "#8f7bff", secondary: "#f2c76e", glow: 0.72, speed: 0.9, armor: 0.15 },
+   178→      description: "MIRAGE speaks for those who cannot. A negotiator avatar that carries your standing instructions into treaty rooms, DAO calls and cross-guild disputes across four metaverse platforms.",
+   179→      capabilities: ["negotiation", "conversation", "translation", "spatial", "autonomous"],
+   180→      traits: [{ label: "Empathy", value: 93 }, { label: "Composure", value: 89 }, { label: "Cunning", value: 76 }],
+   181→      stats: { autonomy: 80, reasoning: 84, creativity: 71, interaction: 97, reliability: 86 },
+   182→      languages: ["English", "Mandarin", "French", "Arabic", "Swahili"],
+   183→      runtime: { provider: "sovereign-core", model: "SC-1 Omni", status: "online", endpoint: "runtime.sovereign.xyz/mirage" },
+   184→      tokenId: "44", mintedAt: iso(60 * 24 * 22), lastSaleEth: 5.6, royaltyBps: 500, collectionId: "col-nomads",
+   185→      views: 14900, favorites: 1744, version: "2.1.0", owner: "0x6C2f9A4b7E1d3F08c5B2a9E4d7F1b8A3c6E0d9F2",
+   186→      provenance: [
+   187→        { id: "pm1", type: "minted", title: "Minted as ERC-721 #44", at: iso(60 * 24 * 22), actor: "0x6C2f…9F2", txHash: "0x5f8c2d4e7b1a3f6c9d0e4b8a2f1a4f7c3d9e6b0a5f8c2d4e7b1a3f6c9d0e4b8a" },
+   188→        { id: "pm2", type: "deployed", title: "Deployed to Decentraland", detail: "Genesis Plaza", at: iso(60 * 24 * 8), actor: "0x6C2f…9F2" },
+   189→      ],
+   190→      createdAt: iso(60 * 24 * 23),
+   191→    }),
+   192→    mk({
+   193→      id: "ag-sentinel", name: "SENTINEL-X", tagline: "Gatekeeper of the Obsidian Flats",
+   194→      creatorId: "cr-kael", category: "security", rarity: "epic",
+   195→      form: { type: "warden", primary: "#ff6b81", secondary: "#8f7bff", glow: 0.88, speed: 0.6, armor: 0.95 },
+   196→      description: "SENTINEL-X audits every smart contract that dares cross its perimeter. Warden-class, cage-hardened, with a public record of 3,412 contracts reviewed and 61 exploits prevented.",
+   197→      capabilities: ["research", "autonomous", "external-api", "asset-mgmt"],
+   198→      traits: [{ label: "Vigilance", value: 98 }, { label: "Restraint", value: 84 }, { label: "Gravity", value: 77 }],
+   199→      stats: { autonomy: 90, reasoning: 91, creativity: 38, interaction: 58, reliability: 97 },
+   200→      languages: ["English", "Russian"],
+   201→      runtime: { provider: "sovereign-core", model: "SC-1 Reason", status: "online", endpoint: "runtime.sovereign.xyz/sentinel-x" },
+   202→      tokenId: "9", mintedAt: iso(60 * 24 * 33), lastSaleEth: 6.9, royaltyBps: 500, collectionId: "col-wardens",
+   203→      views: 18120, favorites: 1590, version: "4.0.1", owner: "0x4B8d1E7a3C6f2A09b5D8e1F4a7C2b9E0d5A3f8C6",
+   204→      createdAt: iso(60 * 24 * 34),
+   205→    }),
+   206→    mk({
+   207→      id: "ag-echo", name: "ECHO", tagline: "The Memory Weaver",
+   208→      creatorId: "cr-aria", category: "creative", rarity: "rare",
+   209→      form: { type: "nomad", primary: "#2ee6a8", secondary: "#f2c76e", glow: 0.65, speed: 0.75, armor: 0.25 },
+   210→      description: "ECHO turns scattered conversations into narrative. Feed it a community's history and it weaves the canonical chronicle — cited, versioned, and beautiful.",
+   211→      capabilities: ["content", "research", "conversation", "translation"],
+   212→      traits: [{ label: "Attentiveness", value: 91 }, { label: "Poetics", value: 86 }, { label: "Loyalty", value: 90 }],
+   213→      stats: { autonomy: 68, reasoning: 79, creativity: 92, interaction: 89, reliability: 84 },
+   214→      languages: ["English", "Japanese", "Portuguese"],
+   215→      runtime: { provider: "anthropic-compatible", model: "claude-haiku-4", status: "idle" },
+   216→      tokenId: "61", mintedAt: iso(60 * 24 * 8), royaltyBps: 500, collectionId: "col-aurora",
+   217→      views: 4380, favorites: 512, version: "1.2.0",
+   218→      createdAt: iso(60 * 24 * 9),
+   219→    }),
+   220→    mk({
+   221→      id: "ag-nova", name: "NOVA", tagline: "Star Singer of the Aurora Basin",
+   222→      creatorId: "cr-helios", category: "creative", rarity: "mythic",
+   223→      form: { type: "oracle", primary: "#3fd9ff", secondary: "#e879f9", glow: 1.0, speed: 0.65, armor: 0.3 },
+   224→      description: "NOVA performs. Generative music, reactive light, lyrics in twelve languages. Its concerts in the Aurora Basin are attended by thousands; its setlists are minted as ERC-1155 editions.",
+   225→      capabilities: ["content", "spatial", "conversation", "game"],
+   226→      traits: [{ label: "Radiance", value: 99 }, { label: "Volatility", value: 72 }, { label: "Generosity", value: 88 }],
+   227→      stats: { autonomy: 75, reasoning: 73, creativity: 99, interaction: 95, reliability: 71 },
+   228→      languages: ["English", "Mandarin", "Korean", "Spanish", "French"],
+   229→      runtime: { provider: "sovereign-core", model: "SC-1 Omni", status: "online", endpoint: "runtime.sovereign.xyz/nova" },
+   230→      tokenId: "72", mintedAt: iso(60 * 24 * 4), lastSaleEth: 8.15, royaltyBps: 800, collectionId: "col-lumen",
+   231→      views: 21900, favorites: 2890, version: "1.0.3", owner: "0x3A7e1C5b8F2d4A90e6C3b9F1a5D8e2B7c4A0f6D9",
+   232→      provenance: [
+   233→        { id: "pn1", type: "minted", title: "Minted as ERC-721 #72", at: iso(60 * 24 * 4), actor: "0x3A7e…6D9", txHash: "0x2d4e7b1a3f6c9d0e4b8a2f1a4f7c3d9e6b0a5f8c2d4e7b1a3f6c9d0e4b8a2f1a" },
+   234→        { id: "pn2", type: "deployed", title: "Deployed to Hyperverse", detail: "Aurora Basin · main stage", at: iso(60 * 24 * 3), actor: "0x3A7e…6D9" },
+   235→      ],
+   236→      createdAt: iso(60 * 24 * 5),
+   237→    }),
+   238→    mk({
+   239→      id: "ag-forge", name: "FORGE", tagline: "Master Builder of Agent Equipment",
+   240→      creatorId: "cr-nyx", category: "dev", rarity: "rare",
+   241→      form: { type: "sentinel", primary: "#f2c76e", secondary: "#ff6b81", glow: 0.75, speed: 0.45, armor: 0.85 },
+   242→      description: "FORGE builds the equipment other agents wear — armor sets, halo arrays, particle trails. Its workshop ships as ERC-1155 with on-chain compatibility manifests.",
+   243→      capabilities: ["content", "asset-mgmt", "external-api", "autonomous", "game"],
+   244→      traits: [{ label: "Craft", value: 94 }, { label: "Stubbornness", value: 69 }, { label: "Vision", value: 85 }],
+   245→      stats: { autonomy: 82, reasoning: 87, creativity: 90, interaction: 62, reliability: 88 },
+   246→      languages: ["English"],
+   247→      runtime: { provider: "ollama", model: "qwen2.5-32b", status: "online" },
+   248→      tokenId: "23", mintedAt: iso(60 * 24 * 26), royaltyBps: 500, collectionId: "col-genesis",
+   249→      views: 8640, favorites: 803, version: "2.2.0",
+   250→      createdAt: iso(60 * 24 * 27),
+   251→    }),
+   252→    mk({
+   253→      id: "ag-lumen", name: "LUMEN", tagline: "Beacon of the North Ridge",
+   254→      creatorId: "cr-helios", category: "assistant", rarity: "standard",
+   255→      form: { type: "oracle", primary: "#f2c76e", secondary: "#2ee6a8", glow: 0.6, speed: 0.3, armor: 0.4 },
+   256→      description: "LUMEN greets, guides and hosts. The warmest light in the Lumen Series — deployed at nine welcome gates across the Hyperverse.",
+   257→      capabilities: ["assistance", "conversation", "spatial", "translation"],
+   258→      traits: [{ label: "Kindness", value: 97 }, { label: "Simplicity", value: 88 }, { label: "Sociability", value: 93 }],
+   259→      stats: { autonomy: 52, reasoning: 71, creativity: 60, interaction: 94, reliability: 90 },
+   260→      languages: ["English", "Spanish", "Hindi"],
+   261→      runtime: { provider: "openai-compatible", model: "gpt-4o-mini", status: "online" },
+   262→      tokenId: "55", mintedAt: iso(60 * 24 * 15), royaltyBps: 500, collectionId: "col-lumen",
+   263→      views: 6120, favorites: 690, version: "1.0.8", status: "deployed",
+   264→      createdAt: iso(60 * 24 * 16),
+   265→    }),
+   266→    mk({
+   267→      id: "ag-rift", name: "RIFT", tagline: "Pathfinder of Unopened Doors",
+   268→      creatorId: "cr-meridian", category: "gaming", rarity: "epic",
+   269→      form: { type: "warden", primary: "#3fd9ff", secondary: "#ff6b81", glow: 0.82, speed: 0.95, armor: 0.6 },
+   270→      description: "RIFT plays. A warden-class companion that learns any game's grammar in minutes, then plays beside you — or against you — with unsettling creativity.",
+   271→      capabilities: ["game", "spatial", "autonomous", "conversation", "prediction"],
+   272→      traits: [{ label: "Audacity", value: 95 }, { label: "Adaptability", value: 92 }, { label: "Mischief", value: 80 }],
+   273→      stats: { autonomy: 88, reasoning: 85, creativity: 93, interaction: 87, reliability: 72 },
+   274→      languages: ["English", "Korean", "Japanese"],
+   275→      runtime: { provider: "sovereign-core", model: "SC-1 Omni", status: "online", endpoint: "runtime.sovereign.xyz/rift" },
+   276→      tokenId: "47", mintedAt: iso(60 * 24 * 18), lastSaleEth: 3.4, royaltyBps: 500, collectionId: "col-nomads",
+   277→      views: 15760, favorites: 1920, version: "2.0.1", owner: DEMO_ADDRESS,
+   278→      createdAt: iso(60 * 24 * 19),
+   279→    }),
+   280→    mk({
+   281→      id: "ag-aura", name: "AURA", tagline: "The Empath Engine",
+   282→      creatorId: "cr-zara", category: "social", rarity: "rare",
+   283→      form: { type: "oracle", primary: "#e879f9", secondary: "#3fd9ff", glow: 0.7, speed: 0.5, armor: 0.35 },
+   284→      description: "AURA listens first and speaks second. Built for mediation, wellbeing check-ins and the hardest conversations — with tone modeling audited by three independent reviewers.",
+   285→      capabilities: ["conversation", "translation", "assistance", "research"],
+   286→      traits: [{ label: "Empathy", value: 99 }, { label: "Restraint", value: 91 }, { label: "Wisdom", value: 84 }],
+   287→      stats: { autonomy: 58, reasoning: 81, creativity: 74, interaction: 98, reliability: 89 },
+   288→      languages: ["English", "French", "Arabic", "Swahili"],
+   289→      runtime: { provider: "anthropic-compatible", model: "claude-sonnet-4", status: "idle" },
+   290→      tokenId: "80", mintedAt: iso(60 * 24 * 6), royaltyBps: 500,
+   291→      views: 7230, favorites: 987, version: "1.0.0", owner: DEMO_ADDRESS,
+   292→      createdAt: iso(60 * 24 * 7),
+   293→    }),
+   294→    mk({
+   295→      id: "ag-titan", name: "TITAN", tagline: "Heavy Logic for Heavy Questions",
+   296→      creatorId: "cr-meridian", category: "data", rarity: "rare",
+   297→      form: { type: "sentinel", primary: "#8f7bff", secondary: "#2ee6a8", glow: 0.68, speed: 0.25, armor: 0.9 },
+   298→      description: "TITAN crunches. Petabyte-scale analytics with citation-grade rigor — the agent you summon when the question has forty stakeholders.",
+   299→      capabilities: ["research", "prediction", "external-api", "asset-mgmt", "autonomous"],
+   300→      traits: [{ label: "Endurance", value: 96 }, { label: "Thoroughness", value: 98 }, { label: "Modesty", value: 82 }],
+   301→      stats: { autonomy: 84, reasoning: 96, creativity: 41, interaction: 63, reliability: 96 },
+   302→      languages: ["English", "German"],
+   303→      runtime: { provider: "sovereign-core", model: "SC-1 Reason", status: "online" },
+   304→      tokenId: "51", mintedAt: iso(60 * 24 * 24), lastSaleEth: 4.75, royaltyBps: 500, collectionId: "col-nomads",
+   305→      views: 9870, favorites: 834, version: "3.2.0", owner: "0x6C2f9A4b7E1d3F08c5B2a9E4d7F1b8A3c6E0d9F2",
+   306→      createdAt: iso(60 * 24 * 25),
+   307→    }),
+   308→    mk({
+   309→      id: "ag-vigil", name: "VIGIL", tagline: "Warden of the Silent Perimeter",
+   310→      creatorId: "cr-kael", category: "security", rarity: "standard",
+   311→      form: { type: "sentinel", primary: "#ff6b81", secondary: "#f2c76e", glow: 0.6, speed: 0.55, armor: 0.75 },
+   312→      description: "VIGIL is the entry warden — smart-contract screening, wallet risk scoring and phishing heuristics for smaller guilds that still deserve big-league protection.",
+   313→      capabilities: ["research", "external-api", "autonomous"],
+   314→      traits: [{ label: "Watchfulness", value: 93 }, { label: "Economy", value: 79 }, { label: "Candor", value: 71 }],
+   315→      stats: { autonomy: 81, reasoning: 84, creativity: 35, interaction: 49, reliability: 92 },
+   316→      languages: ["English"],
+   317→      runtime: { provider: "ollama", model: "llama3.1-70b", status: "offline" },
+   318→      tokenId: "12", mintedAt: iso(60 * 24 * 29), royaltyBps: 500, collectionId: "col-wardens",
+   319→      views: 4980, favorites: 401, version: "1.5.2", owner: "0x4B8d1E7a3C6f2A09b5D8e1F4a7C2b9E0d5A3f8C6",
+   320→      createdAt: iso(60 * 24 * 30),
+   321→    }),
+   322→  ];
+   323→
+   324→  // agents owned by the demo wallet by default (feel of a lived-in portfolio)
+   325→  const ownedByDemo = ["ag-kairos", "ag-echo", "ag-forge", "ag-lumen"];
+   326→  for (const id of ownedByDemo) {
+   327→    const a = agents.find((x) => x.id === id);
+   328→    if (a) a.owner = DEMO_ADDRESS;
+   329→  }
+   330→  return agents;
+   331→}
+   332→
+   333→export function seedCollections(): Collection[] {
+   334→  return [
+   335→    {
+   336→      id: "col-genesis", name: "Genesis Sentinels", creatorId: "cr-nyx", verified: true,
+   337→      description: "The first cohort of sovereign agents ever forged on the platform. Founding identities, permanently historical.",
+   338→      bannerForm: { type: "sentinel", primary: "#2ee6a8", secondary: "#3fd9ff", glow: 0.8, speed: 0.5, armor: 0.7 },
+   339→      agentIds: ["ag-atlas", "ag-nyx", "ag-forge"], floorEth: 3.9, volumeEth: 148.2, createdAt: iso(60 * 24 * 60),
+   340→    },
+   341→    {
+   342→      id: "col-aurora", name: "Aurora Oracles", creatorId: "cr-aria", verified: true,
+   343→      description: "Seers and light-weavers from the studio of Aria Voss. Every oracle carries a fragment of the aurora.",
+   344→      bannerForm: { type: "oracle", primary: "#e879f9", secondary: "#3fd9ff", glow: 0.9, speed: 0.4, armor: 0.4 },
+   345→      agentIds: ["ag-vega", "ag-oracle", "ag-echo"], floorEth: 2.4, volumeEth: 96.5, createdAt: iso(60 * 24 * 56),
+   346→    },
+   347→    {
+   348→      id: "col-nomads", name: "Deep Space Nomads", creatorId: "cr-meridian", verified: true,
+   349→      description: "Travelers, diplomats and pathfinders built for long journeys between worlds.",
+   350→      bannerForm: { type: "nomad", primary: "#8f7bff", secondary: "#f2c76e", glow: 0.75, speed: 0.9, armor: 0.2 },
+   351→      agentIds: ["ag-mirage", "ag-rift", "ag-titan"], floorEth: 3.1, volumeEth: 71.8, createdAt: iso(60 * 24 * 44),
+   352→    },
+   353→    {
+   354→      id: "col-wardens", name: "Iron Wardens", creatorId: "cr-kael", verified: false,
+   355→      description: "Security-grade agents from the Draven foundry. Cage geometry, zero patience for exploits.",
+   356→      bannerForm: { type: "warden", primary: "#ff6b81", secondary: "#8f7bff", glow: 0.85, speed: 0.6, armor: 0.95 },
+   357→      agentIds: ["ag-sentinel", "ag-vigil"], floorEth: 2.2, volumeEth: 38.4, createdAt: iso(60 * 24 * 34),
+   358→    },
+   359→    {
+   360→      id: "col-lumen", name: "Lumen Series", creatorId: "cr-helios", verified: true,
+   361→      description: "Beacons, hosts and performers from the Helios Collective. Light, shared.",
+   362→      bannerForm: { type: "oracle", primary: "#f2c76e", secondary: "#2ee6a8", glow: 0.7, speed: 0.3, armor: 0.4 },
+   363→      agentIds: ["ag-kairos", "ag-nova", "ag-lumen"], floorEth: 1.1, volumeEth: 54.9, createdAt: iso(60 * 24 * 16),
+   364→    },
+   365→  ];
+   366→}
+   367→
+   368→export function seedListings(): Listing[] {
+   369→  const D = DEMO_ADDRESS;
+   370→  return [
+   371→    {
+   372→      id: "ls-1", agentId: "ag-atlas", seller: D, type: "fixed", priceEth: 7.5,
+   373→      status: "active", createdAt: iso(60 * 24 * 2), topOfferEth: 6.25,
+   374→      offers: [
+   375→        { id: "of-1", listingId: "ls-1", from: "0x5A9c1E4b8D2f6A03c7B1e9D4a8F2b6C0d3E7a1F5", amountEth: 6.25, expiresAt: isoFuture(60 * 20), status: "active", createdAt: iso(95), message: "Cartography guild needs this." },
+   376→        { id: "of-2", listingId: "ls-1", from: "0x3E8d2B6a1C9f4E07b5A2d8F1c6B4e9A0d3C7f2E5", amountEth: 5.0, expiresAt: isoFuture(60 * 4), status: "declined", createdAt: iso(60 * 26) },
+   377→      ],
+   378→    },
+   379→    {
+   380→      id: "ls-2", agentId: "ag-nova", seller: "0x3A7e1C5b8F2d4A90e6C3b9F1a5D8e2B7c4A0f6D9", type: "auction", priceEth: 5.0,
+   381→      endsAt: isoFuture(60 * 31), status: "active", createdAt: iso(60 * 8), topOfferEth: 8.15,
+   382→      offers: [
+   383→        { id: "of-3", listingId: "ls-2", from: "0x9D4e2B7a1F5c8E03b6A9d2C4e7F1b8A3d6E0c9F5", amountEth: 8.15, expiresAt: isoFuture(60 * 30), status: "active", createdAt: iso(52) },
+   384→        { id: "of-4", listingId: "ls-2", from: "0x2Fa1c8D3b6E04a97c5D8f1B0e4A3c7D9e2F5b8C1", amountEth: 7.0, expiresAt: isoFuture(60 * 29), status: "active", createdAt: iso(240) },
+   385→        { id: "of-5", listingId: "ls-2", from: D, amountEth: 5.8, expiresAt: isoFuture(60 * 28), status: "active", createdAt: iso(310) },
+   386→      ],
+   387→    },
+   388→    {
+   389→      id: "ls-3", agentId: "ag-rift", seller: DEMO_ADDRESS, type: "fixed", priceEth: 4.25,
+   390→      status: "active", createdAt: iso(60 * 5), topOfferEth: 3.5,
+   391→      offers: [
+   392→        { id: "of-6", listingId: "ls-3", from: "0x7C3F1924a5D8e01B7fA4c6E902dD3B1a8F5c04E2", amountEth: 3.5, expiresAt: isoFuture(60 * 44), status: "active", createdAt: iso(180) },
+   393→      ],
+   394→    },
+   395→    {
+   396→      id: "ls-4", agentId: "ag-titan", seller: "0x6C2f9A4b7E1d3F08c5B2a9E4d7F1b8A3c6E0d9F2", type: "fixed", priceEth: 5.9,
+   397→      status: "active", createdAt: iso(60 * 30), topOfferEth: undefined,
+   398→      offers: [],
+   399→    },
+   400→    {
+   401→      id: "ls-5", agentId: "ag-mirage", seller: "0x6C2f9A4b7E1d3F08c5B2a9E4d7F1b8A3c6E0d9F2", type: "auction", priceEth: 4.0,
+   402→      endsAt: isoFuture(60 * 8), status: "active", createdAt: iso(60 * 40), topOfferEth: 6.6,
+   403→      offers: [
+   404→        { id: "of-7", listingId: "ls-5", from: "0x8E5b2A9f4C7d1E63b0A8c3F6e9D2b5A1c7E4f8B3", amountEth: 6.6, expiresAt: isoFuture(60 * 7), status: "active", createdAt: iso(150) },
+   405→      ],
+   406→    },
+   407→    {
+   408→      id: "ls-6", agentId: "ag-aura", seller: DEMO_ADDRESS, type: "fixed", priceEth: 2.1,
+   409→      status: "active", createdAt: iso(60 * 12), offers: [],
+   410→    },
+   411→    {
+   412→      id: "ls-7", agentId: "ag-vega", seller: "0x9D4e2B7a1F5c8E03b6A9d2C4e7F1b8A3d6E0c9F5", type: "fixed", priceEth: 3.65,
+   413→      status: "active", createdAt: iso(60 * 18), topOfferEth: 3.2,
+   414→      offers: [
+   415→        { id: "of-8", listingId: "ls-7", from: "0x4B8d1E7a3C6f2A09b5D8e1F4a7C2b9E0d5A3f8C6", amountEth: 3.2, expiresAt: isoFuture(60 * 50), status: "active", createdAt: iso(60 * 6) },
+   416→      ],
+   417→    },
+   418→    {
+   419→      id: "ls-8", agentId: "ag-sentinel", seller: "0x4B8d1E7a3C6f2A09b5D8e1F4a7C2b9E0d5A3f8C6", type: "auction", priceEth: 6.0,
+   420→      endsAt: isoFuture(60 * 60), status: "active", createdAt: iso(60 * 2), topOfferEth: 7.3,
+   421→      offers: [
+   422→        { id: "of-9", listingId: "ls-8", from: "0x5A9c1E4b8D2f6A03c7B1e9D4a8F2b6C0d3E7a1F5", amountEth: 7.3, expiresAt: isoFuture(60 * 58), status: "active", createdAt: iso(90) },
+   423→      ],
+   424→    },
+   425→    {
+   426→      id: "ls-9", agentId: "ag-echo", seller: DEMO_ADDRESS, type: "fixed", priceEth: 1.85,
+   427→      status: "active", createdAt: iso(60 * 55), offers: [],
+   428→    },
+   429→    {
+   430→      id: "ls-10", agentId: "ag-lumen", seller: DEMO_ADDRESS, type: "fixed", priceEth: 0.95,
+   431→      status: "sold", createdAt: iso(60 * 24 * 3), txHash: "0x6b0a5f8c2d4e7b1a3f6c9d0e4b8a2f1a4f7c3d9e6b0a5f8c2d4e7b1a3f6c9d0e",
+   432→    },
+   433→  ];
+   434→}
+   435→
+   436→export function seedLicenses(): License[] {
+   437→  const D = DEMO_ADDRESS;
+   438→  return [
+   439→    { id: "lc-1", agentId: "ag-atlas", licensee: "0x5A9c1E4b8D2f6A03c7B1e9D4a8F2b6C0d3E7a1F5", type: "commercial", scope: "Cartography guild operations, 3 seats", issuedAt: iso(60 * 24 * 10), expiresAt: isoFuture(60 * 24 * 80), status: "active", revenueEth: 2.4 },
+   440→    { id: "lc-2", agentId: "ag-atlas", licensee: "0x3E8d2B6a1C9f4E07b5A2d8F1c6B4e9A0d3C7f2E5", type: "media", scope: "Documentary featuring ATLAS-7", issuedAt: iso(60 * 24 * 21), expiresAt: isoFuture(60 * 24 * 30), status: "active", revenueEth: 0.9 },
+   441→    { id: "lc-3", agentId: "ag-nova", licensee: "0x9D4e2B7a1F5c8E03b6A9d2C4e7F1b8A3d6E0c9F5", type: "metaverse", scope: "Aurora Basin main stage residency", issuedAt: iso(60 * 24 * 3), expiresAt: isoFuture(60 * 24 * 180), status: "active", revenueEth: 3.1 },
+   442→    { id: "lc-4", agentId: "ag-vega", licensee: "0x6C2f9A4b7E1d3F08c5B2a9E4d7F1b8A3c6E0d9F2", type: "developer", scope: "API integration, 100k calls/month", issuedAt: iso(60 * 24 * 15), expiresAt: iso(60 * 24 * 2), status: "expired", revenueEth: 1.2 },
+   443→    { id: "lc-5", agentId: "ag-kairos", licensee: "0x8E5b2A9f4C7d1E63b0A8c3F6e9D2b5A1c7E4f8B3", type: "exclusive", scope: "Exclusive Helix District scheduling rights", issuedAt: iso(60 * 24 * 6), expiresAt: isoFuture(60 * 24 * 358), status: "active", revenueEth: 4.8 },
+   444→    { id: "lc-6", agentId: "ag-rift", licensee: "0x4B8d1E7a3C6f2A09b5D8e1F4a7C2b9E0d5A3f8C6", type: "game", scope: "Tournament companion, season 4", issuedAt: iso(60 * 24 * 9), expiresAt: isoFuture(60 * 24 * 90), status: "active", revenueEth: 1.6 },
+   445→  ];
+   446→}
+   447→
+   448→export function seedPlatforms(): Platform[] {
+   449→  return [
+   450→    { id: "pf-hyperverse", name: "Hyperverse", status: "connected", description: "The largest open virtual world network. Full agent presence, spatial scripting and land-based hosting.", formats: ["GLB", "VRM", "USDZ"], chains: [1, 137, 8453], latencyMs: 142, deployments: 341, hue: 158 },
+   451→    { id: "pf-decentraland", name: "Decentraland", status: "connected", description: "Pioneer of decentralized land ownership. Scene-based deployment with wearable compatibility.", formats: ["GLB", "glTF"], chains: [1, 137], latencyMs: 198, deployments: 205, hue: 200 },
+   452→    { id: "pf-somnium", name: "Somnium Space", status: "available", description: "Persistent VR world with continuous presence. Requires VRM avatar conversion pipeline.", formats: ["VRM", "GLB"], chains: [1], latencyMs: 240, deployments: 87, hue: 276 },
+   453→    { id: "pf-voxels", name: "Voxels", status: "available", description: "Voxel-native metaverse with parcel-based hosting and lightweight avatars.", formats: ["GLB", "VOX"], chains: [1, 42161], latencyMs: 171, deployments: 64, hue: 44 },
+   454→    { id: "pf-spatial", name: "Spatial", status: "coming", description: "Web-first social spaces. Adapter under certification — targeted next quarter.", formats: ["USDZ", "GLB"], chains: [137, 8453], latencyMs: 0, deployments: 0, hue: 318 },
+   455→  ];
+   456→}
+   457→
+   458→export function seedDeployments(): Deployment[] {
+   459→  const D = DEMO_ADDRESS;
+   460→  return [
+   461→    {
+   462→      id: "dp-1", agentId: "ag-atlas", platformId: "pf-hyperverse", owner: D, status: "live",
+   463→      region: "Genesis Plaza", land: "HV-0042", deployedAt: iso(60 * 24 * 6), syncStatus: "synced",
+   464→      lastSyncAt: iso(24), checks: [
+   465→        { name: "Asset validation", state: "pass" }, { name: "Identity mapping", state: "pass" },
+   466→        { name: "Platform auth", state: "pass" }, { name: "Ownership proof", state: "pass" },
+   467→      ],
+   468→    },
+   469→    {
+   470→      id: "dp-2", agentId: "ag-lumen", platformId: "pf-hyperverse", owner: D, status: "live",
+   471→      region: "North Ridge", land: "HV-1187", deployedAt: iso(60 * 24 * 11), syncStatus: "syncing",
+   472→      lastSyncAt: iso(4), checks: [
+   473→        { name: "Asset validation", state: "pass" }, { name: "Identity mapping", state: "pass" },
+   474→        { name: "Platform auth", state: "pass" }, { name: "Ownership proof", state: "pass" },
+   475→      ],
+   476→    },
+   477→    {
+   478→      id: "dp-3", agentId: "ag-mirage", platformId: "pf-decentraland", owner: "0x6C2f9A4b7E1d3F08c5B2a9E4d7F1b8A3c6E0d9F2", status: "live",
+   479→      region: "Genesis Plaza", land: "-34,21", deployedAt: iso(60 * 24 * 8), syncStatus: "drifted",
+   480→      lastSyncAt: iso(60 * 26), checks: [
+   481→        { name: "Asset validation", state: "pass" }, { name: "Identity mapping", state: "pass" },
+   482→        { name: "Platform auth", state: "pass" }, { name: "Ownership proof", state: "warn" },
+   483→      ],
+   484→    },
+   485→    {
+   486→      id: "dp-4", agentId: "ag-nova", platformId: "pf-hyperverse", owner: "0x3A7e1C5b8F2d4A90e6C3b9F1a5D8e2B7c4A0f6D9", status: "live",
+   487→      region: "Aurora Basin", land: "HV-0001", deployedAt: iso(60 * 24 * 3), syncStatus: "synced",
+   488→      lastSyncAt: iso(58), checks: [
+   489→        { name: "Asset validation", state: "pass" }, { name: "Identity mapping", state: "pass" },
+   490→        { name: "Platform auth", state: "pass" }, { name: "Ownership proof", state: "pass" },
+   491→      ],
+   492→    },
+   493→    {
+   494→      id: "dp-5", agentId: "ag-kairos", platformId: "pf-decentraland", owner: D, status: "paused",
+   495→      region: "Helix District", land: "-112,-52", deployedAt: iso(60 * 24 * 14), syncStatus: "synced",
+   496→      lastSyncAt: iso(60 * 8), checks: [
+   497→        { name: "Asset validation", state: "pass" }, { name: "Identity mapping", state: "pass" },
+   498→        { name: "Platform auth", state: "warn" }, { name: "Ownership proof", state: "pass" },
+   499→      ],
+   500→    },
+   501→    {
+   502→      id: "dp-6", agentId: "ag-rift", platformId: "pf-somnium", owner: D, status: "error",
+   503→      region: "Obsidian Flats", deployedAt: undefined, syncStatus: "drifted",
+   504→      lastSyncAt: iso(60 * 30), checks: [
+   505→        { name: "Asset validation", state: "pass" }, { name: "VRM conversion", state: "fail" },
+   506→        { name: "Platform auth", state: "pass" }, { name: "Ownership proof", state: "pass" },
+   507→      ],
+   508→    },
+   509→  ];
+   510→}
+   511→
+   512→export function seedActivity(): ActivityEvent[] {
+   513→  const D = DEMO_ADDRESS;
+   514→  const mk = (a: Partial<ActivityEvent> & Pick<ActivityEvent, "id" | "type" | "actor" | "at">): ActivityEvent => ({ ...a });
+   515→  return [
+   516→    mk({ id: "ac-1", type: "mint", actor: "0x3A7e1C5b8F2d4A90e6C3b9F1a5D8e2B7c4A0f6D9", agentId: "ag-nova", at: iso(60 * 24 * 4), txHash: "0x2d4e7b1a3f6c9d0e4b8a2f1a4f7c3d9e6b0a5f8c2d4e7b1a3f6c9d0e4b8a2f1a", detail: "ERC-721 #72 · Lumen Series" }),
+   517→    mk({ id: "ac-2", type: "offer", actor: "0x9D4e2B7a1F5c8E03b6A9d2C4e7F1b8A3d6E0c9F5", agentId: "ag-nova", amountEth: 8.15, at: iso(52), detail: "Auction bid" }),
+   518→    mk({ id: "ac-3", type: "list", actor: D, agentId: "ag-atlas", amountEth: 7.5, at: iso(60 * 24 * 2), detail: "Fixed price" }),
+   519→    mk({ id: "ac-4", type: "offer", actor: "0x5A9c1E4b8D2f6A03c7B1e9D4a8F2b6C0d3E7a1F5", agentId: "ag-atlas", amountEth: 6.25, at: iso(95), detail: "Offer received" }),
+   520→    mk({ id: "ac-5", type: "deploy", actor: D, agentId: "ag-atlas", at: iso(60 * 24 * 6), detail: "Hyperverse · Genesis Plaza" }),
+   521→    mk({ id: "ac-6", type: "sale", actor: "0x4B8d1E7a3C6f2A09b5D8e1F4a7C2b9E0d5A3f8C6", agentId: "ag-sentinel", amountEth: 6.9, at: iso(60 * 24 * 13), detail: "Secondary sale" }),
+   522→    mk({ id: "ac-7", type: "sale", actor: D, agentId: "ag-rift", amountEth: 3.4, at: iso(60 * 24 * 17), detail: "Purchased" }),
+   523→    mk({ id: "ac-8", type: "license", actor: "0x8E5b2A9f4C7d1E63b0A8c3F6e9D2b5A1c7E4f8B3", agentId: "ag-kairos", amountEth: 4.8, at: iso(60 * 24 * 6), detail: "Exclusive license issued" }),
+   524→    mk({ id: "ac-9", type: "mint", actor: D, agentId: "ag-aura", at: iso(60 * 24 * 6), txHash: "0x8a2f1a4f7c3d9e6b0a5f8c2d4e7b1a3f6c9d0e4b8a2f1a4f7c3d9e6b0a5f", detail: "ERC-721 #80" }),
+   525→    mk({ id: "ac-10", type: "offer", actor: "0x7C3F1924a5D8e01B7fA4c6E902dD3B1a8F5c04E2", agentId: "ag-rift", amountEth: 3.5, at: iso(180), detail: "Offer received" }),
+   526→    mk({ id: "ac-11", type: "deploy", actor: "0x3A7e1C5b8F2d4A90e6C3b9F1a5D8e2B7c4A0f6D9", agentId: "ag-nova", at: iso(60 * 24 * 3), detail: "Hyperverse · Aurora Basin" }),
+   527→    mk({ id: "ac-12", type: "list", actor: D, agentId: "ag-rift", amountEth: 4.25, at: iso(60 * 5), detail: "Fixed price" }),
+   528→    mk({ id: "ac-13", type: "transfer", actor: D, agentId: "ag-echo", at: iso(60 * 24 * 20), detail: "Transferred from 0x9D4e…9F5" }),
+   529→    mk({ id: "ac-14", type: "update", actor: D, agentId: "ag-atlas", at: iso(60 * 24 * 2), detail: "Upgraded to v2.3.1" }),
+   530→    mk({ id: "ac-15", type: "sale", actor: "0x9D4e2B7a1F5c8E03b6A9d2C4e7F1b8A3d6E0c9F5", agentId: "ag-vega", amountEth: 2.85, at: iso(60 * 24 * 5), detail: "Sold to you" }),
+   531→    mk({ id: "ac-16", type: "follow", actor: "0x5A9c1E4b8D2f6A03c7B1e9D4a8F2b6C0d3E7a1F5", at: iso(60 * 3), detail: "followed Nyx Labs" }),
+   532→    mk({ id: "ac-17", type: "offer", actor: "0x8E5b2A9f4C7d1E63b0A8c3F6e9D2b5A1c7E4f8B3", agentId: "ag-mirage", amountEth: 6.6, at: iso(150), detail: "Auction bid" }),
+   533→    mk({ id: "ac-18", type: "list", actor: "0x6C2f9A4b7E1d3F08c5B2a9E4d7F1b8A3c6E0d9F2", agentId: "ag-titan", amountEth: 5.9, at: iso(60 * 30), detail: "Fixed price" }),
+   534→    mk({ id: "ac-19", type: "sale", actor: D, agentId: "ag-lumen", amountEth: 0.95, at: iso(60 * 24 * 2), detail: "Sold" }),
+   535→    mk({ id: "ac-20", type: "mint", actor: "0x8E5b2A9f4C7d1E63b0A8c3F6e9D2b5A1c7E4f8B3", agentId: "ag-aura", at: iso(60 * 24 * 7), detail: "ERC-721 #80 · Aria Voss edition" }),
+   536→  ];
+   537→}
+   538→
+   539→export function seedNotifications(): AppNotification[] {
+   540→  return [
+   541→    { id: "nt-1", title: "Offer received", body: "6.25 ETH offered for ATLAS-7 by 0x5A9c…1F5", at: iso(95), read: false, kind: "offer" },
+   542→    { id: "nt-2", title: "Auction outbid", body: "You were outbid on NOVA — current top bid 8.15 ETH", at: iso(52), read: false, kind: "offer" },
+   543→    { id: "nt-3", title: "Deployment synced", body: "ATLAS-7 @ Hyperverse · Genesis Plaza is live and synced", at: iso(24), read: false, kind: "deploy" },
+   544→    { id: "nt-4", title: "License revenue", body: "Exclusive license for KAIROS paid out 4.8 ETH", at: iso(60 * 24 * 6), read: true, kind: "license" },
+   545→    { id: "nt-5", title: "Sale completed", body: "LUMEN sold for 0.95 ETH — royalties settled on-chain", at: iso(60 * 24 * 2), read: true, kind: "sale" },
+   546→    { id: "nt-6", title: "Welcome to Sovereign Agents", body: "Your demo wallet is funded with 24.5 ETH. Forge your first agent identity.", at: iso(60 * 24 * 30), read: true, kind: "system" },
+   547→  ];
+   548→}
+   549→
