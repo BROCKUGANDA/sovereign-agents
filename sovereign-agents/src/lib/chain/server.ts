@@ -23,7 +23,7 @@ import {
   type Log,
 } from "viem";
 import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
-import { setChainDeployment, isAdminAddress } from "@/lib/db";
+import { db, setChainDeployment, isAdminAddress } from "@/lib/db";
 import type { ChainDeployment } from "@/lib/db";
 import artifacts from "./artifacts.json";
 import { NETWORKS, networkByChainId } from "@/lib/networks";
@@ -324,6 +324,41 @@ async function ensureChainReadyInner(): Promise<ChainStatus> {
     // Stored deployment is stale (chain reset) — redeploy below.
     d = null;
     setDeployment(null);
+  }
+
+  // When the primary chain was switched to a network whose contract suite was
+  // already deployed by the multichain boot (db.chainDeployments[key]), reuse
+  // that verified deployment instead of redeploying a second suite.
+  if (!d) {
+    const activeNet = networkByChainId(chainId());
+    const stored = activeNet ? db.chainDeployments?.[activeNet.key] : undefined;
+    if (stored && stored.chainId === chainId()) {
+      const identityOk = await codeExists(client, stored.contracts.identity);
+      const marketOk = await codeExists(client, stored.contracts.marketplace);
+      if (identityOk && marketOk) {
+        setDeployment(stored);
+        const detected = await detectIdentityVersion(stored.contracts.identity);
+        if (stored.identityVersion !== detected) {
+          stored.identityVersion = detected;
+          setDeployment(stored);
+        }
+        return {
+          configured: true,
+          rpcUrl: url,
+          chainId: chainId(),
+          rpcOk: true,
+          blockNumber,
+          deployed: true,
+          contracts: stored.contracts,
+          deployerAddress: deployer?.address,
+          identityVersion: detected,
+          migrationRequired: detected === 1,
+          voucherSigner: stored.voucherSigner,
+          legacyDeployments: stored.legacyDeployments ?? [],
+          migration: stored.migration,
+        };
+      }
+    }
   }
 
   if (!deployer) {
