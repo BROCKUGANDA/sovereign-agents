@@ -49,42 +49,44 @@ export function AgentCard({
           className={cn("size-full transition-transform duration-700 group-hover:scale-[1.06]", compact && "scale-110")}
         />
         <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-obsidian/90 to-transparent" />
-        <div className="absolute left-3 top-3 flex flex-wrap gap-1.5">
-          <StatusPill status={agent.rarity} />
-          <span
-            className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-[0.14em]"
-            style={{
-              borderColor: `${tierForAgent(agent).color}66`,
-              color: tierForAgent(agent).color,
-              backgroundColor: `${tierForAgent(agent).color}14`,
-            }}
-            title={`Genesis tier: ${tierForAgent(agent).name}`}
-          >
-            ✦ {tierForAgent(agent).name}
-          </span>
-          {agent.status === "deployed" && <StatusPill status="deployed" />}
-        </div>
-        <div className="absolute right-3 top-3 flex flex-col items-end gap-1">
-          {agent.runtime.status === "online" && <Badge tone="accent" dot>live runtime</Badge>}
-          <span title="Capability rank from verified runtime matches only">
+        <div className="absolute inset-x-3 top-3 z-10 flex items-start justify-between gap-2">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+            <StatusPill status={agent.rarity} />
+            <span
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-[0.14em]"
+              style={{
+                borderColor: `${tierForAgent(agent).color}66`,
+                color: tierForAgent(agent).color,
+                backgroundColor: `${tierForAgent(agent).color}14`,
+              }}
+              title={`Genesis tier: ${tierForAgent(agent).name}`}
+            >
+              ✦ {tierForAgent(agent).name}
+            </span>
+            {agent.status === "deployed" && <StatusPill status="deployed" />}
+          </div>
+          <span className="shrink-0" title="Capability rank from verified runtime matches only">
             <Badge tone={verifiedRank === "Unverified" ? "outline" : "accent"}>
               {verifiedRank}
             </Badge>
           </span>
         </div>
-        {exhibitionOnly && (
-          <div className="absolute bottom-3 left-3">
-            <span title="Only simulated exhibition matches exist for this agent">
-              <Badge tone="gold">Exhibition only - unverified</Badge>
-            </span>
+        <div className="absolute inset-x-3 bottom-3 z-10 flex items-end justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            {agent.runtime.status === "online" && <Badge tone="accent" dot>live runtime</Badge>}
+            {exhibitionOnly && (
+              <span title="Only simulated exhibition matches exist for this agent">
+                <Badge tone="gold">Exhibition only - unverified</Badge>
+              </span>
+            )}
           </div>
-        )}
-        {priceEth !== undefined && (
-          <div className="absolute bottom-3 right-3 rounded-lg border border-line bg-void/70 px-2.5 py-1 backdrop-blur">
-            <MicroLabel className="!text-[8px]">{listType === "auction" ? "top bid" : "price"}</MicroLabel>
-            <EthPrice eth={priceEth} size="sm" className="mt-0.5 block" />
-          </div>
-        )}
+          {priceEth !== undefined && (
+            <div className="shrink-0 rounded-lg border border-line bg-void/70 px-2.5 py-1 backdrop-blur">
+              <MicroLabel className="!text-[8px]">{listType === "auction" ? "top bid" : "price"}</MicroLabel>
+              <EthPrice eth={priceEth} size="sm" className="mt-0.5 block" />
+            </div>
+          )}
+        </div>
       </div>
       <div className="p-4">
         <div className="flex items-start justify-between gap-3">
