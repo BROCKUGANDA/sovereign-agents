@@ -13,7 +13,8 @@ import { useToast } from "@/components/ui/toast";
 import { useTx } from "@/components/providers";
 import { useWallet } from "@/stores/wallet";
 import { ConnectButton } from "@/components/wallet/connect-modal";
-import { formatEth, timeUntil, truncateAddress } from "@/lib/format";
+import { formatEth, truncateAddress } from "@/lib/format";
+import { TimeUntil } from "@/components/ui/time";
 import type { Listing, Offer } from "@/lib/types";
 import { Countdown, useCountdownMs } from "./countdown";
 
@@ -58,7 +59,7 @@ export function TradePanel({
   const isActive = listing.status === "active";
   const isAuction = listing.type === "auction";
   const endsInMs = useCountdownMs(listing.endsAt);
-  const auctionEnded = !!listing.endsAt && endsInMs <= 0;
+  const auctionEnded = !!listing.endsAt && endsInMs !== null && endsInMs <= 0;
   const openBids = useMemo(() => offers.filter((o) => o.status === "active"), [offers]);
   const topOffer = useMemo(
     () => openBids.reduce<Offer | undefined>((best, o) => (!best || o.amountEth > best.amountEth ? o : best), undefined),
@@ -450,7 +451,7 @@ function OfferRow({
       <span className="ml-auto flex items-center gap-3">
         <EthPrice eth={offer.amountEth} size="sm" />
         <span className="hidden font-mono text-[10px] text-faint sm:inline">
-          {offer.status === "active" ? `expires in ${timeUntil(offer.expiresAt)}` : `—`}
+          {offer.status === "active" ? <TimeUntil at={offer.expiresAt} prefix="expires in " ended="expired" /> : "—"}
         </span>
         <StatusPill status={offer.status} />
       </span>

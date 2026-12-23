@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import type { Agent, Deployment, Platform } from "@/lib/types";
 import { METAVERSE_REGIONS } from "@/lib/catalog";
-import { timeAgo } from "@/lib/format";
+import { TimeAgo } from "@/components/ui/time";
 import { Badge, StatusPill } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
@@ -364,7 +364,7 @@ export function DeploymentsConsole({
                     <span className={cn("size-1.5 rounded-full", r.syncStatus === "syncing" ? "animate-pulse-glow bg-gold" : r.syncStatus === "synced" ? "bg-accent" : "bg-gold")} />
                     {r.syncStatus}
                   </span>
-                  <span className="font-mono text-[10px] text-faint">{timeAgo(r.lastSyncAt)}</span>
+                  <span className="font-mono text-[10px] text-faint"><TimeAgo at={r.lastSyncAt} /></span>
                 </div>
               ),
             },

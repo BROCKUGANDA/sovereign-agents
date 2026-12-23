@@ -11,7 +11,7 @@ import { SkeletonCard } from "@/components/ui/skeleton";
 import { EthPrice } from "@/components/ui/address";
 import { AgentPortrait } from "@/components/ui/portrait";
 import { useToast } from "@/components/ui/toast";
-import { timeUntil } from "@/lib/format";
+import { TimeUntil } from "@/components/ui/time";
 import type { AgentForm, Listing, Rarity } from "@/lib/types";
 
 /* ── watchlist view ───────────────────────────────────────
@@ -135,7 +135,7 @@ export function WatchlistView() {
                         <Badge tone={item.listing.type === "auction" ? "violet" : "cyan"}>{item.listing.type}</Badge>
                         <StatusPill status={item.listing.status} />
                         {item.listing.type === "auction" && item.listing.endsAt && (
-                          <span className="font-mono text-[10px] text-faint">ends in {timeUntil(item.listing.endsAt)}</span>
+                          <span className="font-mono text-[10px] text-faint"><TimeUntil at={item.listing.endsAt} prefix="ends in " /></span>
                         )}
                         {item.listing.type === "fixed" && item.listing.topOfferEth !== undefined && (
                           <span className="font-mono text-[10px] text-faint">top offer {item.listing.topOfferEth} ETH</span>

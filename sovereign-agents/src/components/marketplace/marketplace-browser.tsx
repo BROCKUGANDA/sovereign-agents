@@ -277,7 +277,7 @@ export function MarketplaceBrowser({
 
 function FeaturedAuction({ listing }: { listing: ListingView }) {
   const ms = useCountdownMs(listing.endsAt);
-  if (ms <= 0) return null;
+  if (ms !== null && ms <= 0) return null;
   const top = listing.topOfferEth ?? listing.priceEth;
   return (
     <Panel glow className="relative mt-10 overflow-hidden">

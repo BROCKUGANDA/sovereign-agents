@@ -5,18 +5,25 @@ import { cn } from "@/lib/utils";
 
 /* ── ticking countdown, shared across marketplace surfaces ── */
 
-export function useCountdownMs(iso?: string): number {
-  const [remaining, setRemaining] = useState(() =>
-    iso ? Math.max(0, new Date(iso).getTime() - Date.now()) : 0
-  );
+/**
+ * Milliseconds until `iso`, or `null` before the clock has been read on the
+ * client. Starting as `null` keeps server-rendered markup and the first
+ * client render identical (no hydration mismatch across clocks/timezones).
+ */
+export function useCountdownMs(iso?: string): number | null {
+  const [remaining, setRemaining] = useState<number | null>(null);
   useEffect(() => {
     if (!iso) return;
     const target = new Date(iso).getTime();
     const tick = () => setRemaining(Math.max(0, target - Date.now()));
-    tick();
+    const t0 = setTimeout(tick, 0);
     const t = setInterval(tick, 1000);
-    return () => clearInterval(t);
+    return () => {
+      clearTimeout(t0);
+      clearInterval(t);
+    };
   }, [iso]);
+  /* undefined iso ⇒ 0 once mounted; null only until the clock has been read */
   return remaining;
 }
 
@@ -89,6 +96,13 @@ export function Countdown({
 }) {
   const ms = useCountdownMs(iso);
   if (!iso) return null;
+  if (ms === null) {
+    return (
+      <span className={cn("font-mono tabular-nums tracking-tight text-faint", className)} aria-label="Time remaining">
+        …
+      </span>
+    );
+  }
   const ended = ms <= 0;
   const urgent = !ended && ms <= URGENT_MS;
   return (

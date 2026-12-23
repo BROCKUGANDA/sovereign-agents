@@ -4,7 +4,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Heart, Radio, Share2, ArrowRight } from "lucide-react";
 import type { Agent } from "@/lib/types";
-import { formatEth, formatNumber, timeUntil, truncateAddress } from "@/lib/format";
+import { formatEth, formatNumber, truncateAddress } from "@/lib/format";
+import { TimeUntil } from "@/components/ui/time";
 import { useWallet } from "@/stores/wallet";
 import { useTx } from "@/components/providers";
 import { useToast } from "@/components/ui/toast";
@@ -161,7 +162,7 @@ export function AgentActions({
               {listing.type === "auction" ? (
                 <>
                   <span className="text-gold">auction</span> ends in
-                  <span className="font-mono text-ink">{listing.endsAt ? timeUntil(listing.endsAt) : "soon"}</span>
+                  <span className="font-mono text-ink">{listing.endsAt ? <TimeUntil at={listing.endsAt} ended="ended" /> : "soon"}</span>
                   · {listing.offerCount} active {listing.offerCount === 1 ? "offer" : "offers"}
                 </>
               ) : (

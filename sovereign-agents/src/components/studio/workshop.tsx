@@ -20,7 +20,7 @@ import { ExportImport } from "@/components/studio/export-import";
 import { FORM_TYPES, RUNTIME_PROVIDERS } from "@/lib/catalog";
 import { seedPromptTemplates } from "@/lib/seed2";
 import type { Agent, AgentForm, PromptTemplate, ProvenanceEvent } from "@/lib/types";
-import { timeAgo } from "@/lib/format";
+import { TimeAgo } from "@/components/ui/time";
 import { uid } from "@/lib/utils";
 import { cn } from "@/lib/utils";
 
@@ -569,7 +569,7 @@ export function AgentWorkshop({ initialAgent, templates }: { initialAgent: Agent
                               <span className="text-[13px] font-medium text-ink">{v.note}</span>
                               {v.current && <Badge tone="accent">current</Badge>}
                             </div>
-                            <div className="mt-1 font-mono text-[10px] text-faint">{timeAgo(v.at)}</div>
+                            <div className="mt-1 font-mono text-[10px] text-faint"><TimeAgo at={v.at} /></div>
                           </div>
                           {v.current && <Check className="mt-1 size-4 shrink-0 text-accent" />}
                         </div>

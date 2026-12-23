@@ -13,7 +13,7 @@ import { Identicon } from "@/components/ui/address";
 import { truncateAddress } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { AppNotification } from "@/lib/types";
-import { timeAgo } from "@/lib/format";
+import { TimeAgo } from "@/components/ui/time";
 
 /* ── Network switcher ── */
 
@@ -153,7 +153,7 @@ export function NotificationBell() {
                     {!n.read && <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-accent" />}
                   </div>
                   <p className="mt-0.5 text-xs leading-relaxed text-faint">{n.body}</p>
-                  <p className="mt-1 font-mono text-[10px] text-faint">{timeAgo(n.at)}</p>
+                  <p className="mt-1 font-mono text-[10px] text-faint"><TimeAgo at={n.at} /></p>
                 </div>
               ))}
             </div>

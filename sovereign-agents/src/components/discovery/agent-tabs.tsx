@@ -1,7 +1,8 @@
 "use client";
 
 import type { ActivityEvent, ProvenanceEvent, Question, Review, VersionEntry } from "@/lib/types";
-import { formatDate, timeAgo, timeUntil } from "@/lib/format";
+import { formatDate } from "@/lib/format";
+import { TimeAgo, TimeUntil } from "@/components/ui/time";
 import { Tabs } from "@/components/ui/tabs";
 import { Panel, EmptyState } from "@/components/ui/panel";
 import { Timeline, ActivityRow } from "@/components/ui/agent-card";
@@ -180,7 +181,7 @@ export function AgentTabs({
                     </div>
                     <div className="micro !text-[9px] text-faint">
                       {d.deployedAt ? `live since ${formatDate(d.deployedAt)}` : "not yet live"} · synced{" "}
-                      {timeAgo(d.lastSyncAt)}
+                      <TimeAgo at={d.lastSyncAt} />
                     </div>
                   </div>
                 </Panel>
@@ -263,9 +264,7 @@ export function AgentTabs({
                       <div className="flex shrink-0 items-center gap-4">
                         {l.revenueEth !== undefined && <EthPrice eth={l.revenueEth} size="sm" usd />}
                         <span className="micro !text-[9px] text-faint">
-                          {l.expiresAt && new Date(l.expiresAt) > new Date()
-                            ? `expires in ${timeUntil(l.expiresAt)}`
-                            : "expired"}
+                          {l.expiresAt ? <TimeUntil at={l.expiresAt} prefix="expires in " ended="expired" /> : "expired"}
                         </span>
                       </div>
                     </div>
