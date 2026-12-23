@@ -134,7 +134,12 @@ On Render the devnet Anvil node is launched by `scripts/start-prod.sh` (`anvil -
 - Modal z-index fix (cookie consent/back-to-top no longer intercept modal clicks).
 - `updateAgent` whitelist restricted (cannot overwrite owner/status/tokenId/royaltyBps).
 
-### 2.7 Deployment / repo hygiene
+### 2.7 Follow-up defect found & fixed after the first deploy (commit `d9e4553`)
+
+- **Per-agent 3D asset CIDs were stored in a process-local `Map`** (`src/lib/assets/state.ts`), so the CID pointers were lost on every restart/redeploy even though the blobs themselves were persisted in Postgres. Fixed by storing them in `db.agentAssets` (persisted with the rest of the state to Postgres / JSON mirror) and adding a unit test.
+- Verified live: uploaded a sample GLB to `ag-aura` → `assets-state` returned the optimized/thumbnail/manifest CIDs → restarted the Render service → `GET /api/agents/ag-aura/assets-state` returned the same CIDs, and `GET /api/ipfs/<cid>` served the optimized GLB (980 bytes), the PNG thumbnail (39,691 bytes) and the manifest JSON.
+
+### 2.8 Deployment / repo hygiene
 
 - Removed tracked temp artifacts (`.env`, `dev.log`, `.data`, `tool-results`, `upload`, `download`) from git index.
 - Root `.gitignore` added.
@@ -153,7 +158,7 @@ All checks run after the final edit.
 |---|---|---|
 | TypeScript | `npx tsc --noEmit` | exit 0, no errors |
 | ESLint | `npx eslint` | exit 0, 0 errors / 0 warnings |
-| App tests | `SOVEREIGN_DATA_DIR=… bun test` | **103 pass, 0 fail**, 467 assertions, 5 files (`tests/unit/security.test.ts`, `tests/unit/db.test.ts`, `tests/unit/chain.test.ts`, `tests/api/routes.test.ts`, `tests/api/chain-api.test.ts`) |
+| App tests | `SOVEREIGN_DATA_DIR=… bun test` | **104 pass, 0 fail**, 472 assertions, 5 files (`tests/unit/security.test.ts`, `tests/unit/db.test.ts`, `tests/unit/chain.test.ts`, `tests/api/routes.test.ts`, `tests/api/chain-api.test.ts`) |
 | Contract tests | `forge test` | **76 pass, 0 fail** across 6 suites (unit, fuzz, invariant 2048 calls, reentrancy, replay) |
 | Production build | `npm run build` | compiled successfully |
 
@@ -213,7 +218,7 @@ Status legend: **Implemented** (works end to end against the real chain), **Part
 | Frontend stack | **Implemented** | Next.js 16, React 19, TypeScript, Tailwind v4, Radix Dialog, framer-motion, three/R3F/drei, zustand, wagmi v3, viem, TanStack Query, Zod. |
 | Smart contracts | **Implemented, tested, deployed to devnet** | 7 contracts, 76 Foundry tests, deployed at boot on Anvil chain 31337. Public testnet/mainnet deployment pending a funded key (faucets require interactive captcha). |
 | Security architecture (§10) | **Implemented** | CSRF origin check, Redis rate limits, CSP/HSTS, body caps, prototype-pollution rejection, RFC 7807, request IDs, audit log, signed sessions with real signatures, RPC method allowlist. Admin is single-workspace RBAC; no external multisig. |
-| Testing (§12) | **Implemented** | 103 bun tests + 76 forge tests + browser E2E. CI workflow added (GitHub Actions). |
+| Testing (§12) | **Implemented** | 104 bun tests + 76 forge tests + browser E2E. CI workflow added (GitHub Actions). |
 | Deployment (§13) | **Implemented (devnet)** | Render web service + Postgres + Key Value + custom domain live; devnet chain launched in start script; no staging environment. |
 | Observability (§9) | **Partial** | `/api/health`, `/api/metrics`, request IDs, indexer status, admin operations dashboard, `@vercel/otel` registration; no external OTLP collector or error tracker configured. |
 
