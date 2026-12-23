@@ -286,6 +286,7 @@ export interface MintVoucherInput {
   collectionSupplyCap: number;
   deadline: string;
   nonce: string;
+  chainId?: number;
 }
 
 /** Submit a server-signed EIP-712 genesis voucher to AgentIdentityNFTV2. */

@@ -332,9 +332,12 @@ function FeaturedAuction({ listing }: { listing: ListingView }) {
   const top = listing.topOfferEth ?? listing.priceEth;
   return (
     <Panel glow className="relative mt-10 overflow-hidden">
-      <div className="pointer-events-none absolute inset-y-0 right-0 w-[55%] opacity-45">
+      <div
+        className="pointer-events-none absolute inset-y-0 right-0 w-[58%] opacity-90"
+        style={{ maskImage: "linear-gradient(to left, #000 48%, transparent 100%)", WebkitMaskImage: "linear-gradient(to left, #000 48%, transparent 100%)" }}
+        aria-hidden="true"
+      >
         <AgentPortrait form={listing.agent.form} seed={listing.agent.id} className="size-full scale-125" />
-        <div className="absolute inset-0 bg-gradient-to-r from-obsidian via-obsidian/60 to-transparent" />
       </div>
       <div className="step-dots pointer-events-none absolute inset-0 opacity-40" />
       <div className="relative max-w-2xl p-6 md:p-10">

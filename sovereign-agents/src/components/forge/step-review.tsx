@@ -16,6 +16,8 @@ import { Field, Input } from "@/components/ui/input";
 import { Badge, MicroLabel, StatusPill } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Panel, Skeleton } from "@/components/ui/panel";
+import { ConstellationLoader } from "@/components/ui/loading-states";
+import { InlineErrorState } from "@/components/ui/error-state";
 import { AgentPortrait } from "@/components/ui/portrait";
 import { AgentAvatar3D } from "@/components/three/agent-avatar-3d";
 import { ConnectModal } from "@/components/wallet/connect-modal";
@@ -53,6 +55,7 @@ export function ReviewStep() {
   const [connectOpen, setConnectOpen] = useState(false);
   const [minting, setMinting] = useState(false);
   const [minted, setMinted] = useState<MintedSnapshot | null>(null);
+  const [mintError, setMintError] = useState<string | null>(null);
   const [mintedAgents, setMintedAgents] = useState<Agent[]>([]);
 
   useEffect(() => {
@@ -106,6 +109,7 @@ export function ReviewStep() {
       return;
     }
     setMinting(true);
+    setMintError(null);
     const snapshot: MintedSnapshot = {
       agentId: draft.agentId ?? "",
       name: draft.name.trim(),
@@ -218,10 +222,12 @@ export function ReviewStep() {
         },
       });
     } catch (e) {
+      const message = e instanceof Error ? e.message : "Something failed in the forge. Try again.";
+      setMintError(message);
       toast({
         kind: "error",
         title: "Mint aborted",
-        body: e instanceof Error ? e.message : "Something failed in the forge. Try again.",
+        body: message,
       });
     } finally {
       setMinting(false);
@@ -670,6 +676,14 @@ export function ReviewStep() {
             >
               {minting ? "Preparing transaction…" : "Mint ERC-721 Identity"}
             </Button>
+            {minting && (
+              <div className="mt-4 rounded-xl border border-accent/20 bg-accent/[0.04] p-3.5" role="status" aria-live="polite">
+                <ConstellationLoader compact label="Sealing genesis voucher" detail="Resolving tier policy · reserving edition · signing EIP-712 voucher" />
+              </div>
+            )}
+            {mintError && (
+              <InlineErrorState className="mt-4" title="Mint preparation failed" detail={mintError} onRetry={startMint} retryLabel="Try again" />
+            )}
             <p className="mt-4 text-center font-mono text-[10px] tracking-wider text-faint">
               ON-CHAIN IDENTITY · AGENTIDENTITYNFT (ERC-721) · ERC-2981 ROYALTIES
             </p>

@@ -429,18 +429,21 @@ input[type="range"]::-moz-range-thumb {
 .agent-portrait-bg {
   background: radial-gradient(120% 120% at 50% 35%, rgba(30, 40, 80, 0.35) 0%, rgba(3, 4, 9, 0.9) 70%);
 }
+/* In light mode the portrait keeps its own deep-space plate so the agent
+   artwork and its neon linework remain clearly visible against light panels. */
 html.light .agent-portrait-bg {
-  background: radial-gradient(120% 120% at 50% 35%, #ffffff 0%, #e8eefb 58%, #d2dcf0 100%);
+  background: radial-gradient(120% 120% at 50% 35%, #1c2b58 0%, #0d1534 55%, #050814 100%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
 }
 html.light .agent-portrait-svg {
-  filter: saturate(1.3) contrast(1.15);
+  filter: saturate(1.3) contrast(1.08) brightness(1.08);
 }
 html.light .agent-portrait-svg [fill="#030409"] {
-  fill: #eef2fb;
+  fill: #060a18;
 }
 html.light .agent-portrait-svg [stroke="#030409"] {
-  stroke: rgba(16, 20, 48, 0.35);
+  stroke: rgba(3, 4, 9, 0.6);
 }
 html.light .agent-portrait-svg [fill="#ffffff"] {
-  fill: #1a2148;
+  fill: #ffffff;
 }

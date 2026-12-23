@@ -7,10 +7,13 @@ import { ArrowRight, BrainCircuit, Gauge, Play, Swords, Trophy, Users } from "lu
 import { useApi } from "@/components/dashboard/data";
 import { useWallet } from "@/stores/wallet";
 import { useToast } from "@/components/ui/toast";
-import { PageHeader, Panel, Skeleton, Stat } from "@/components/ui/panel";
+import { PageHeader, Panel, Stat } from "@/components/ui/panel";
+import { ShimmerBar } from "@/components/ui/loading-states";
+import { InlineErrorState } from "@/components/ui/error-state";
 import { Badge, MicroLabel } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AgentPicker, ArenaConnectGate, ArenaFooter, MatchCard, WorldBadge, runArenaMatch, worldMeta, type ArenaOverview } from "./arena-ui";
+import { WorldGlyph } from "./world-glyph";
 import { ArenaVerifiedPanel } from "./arena-verified";
 
 const STAGES = [
@@ -88,6 +91,10 @@ export function ArenaHub() {
         }
       />
 
+      {arena.error && !arena.data && (
+        <InlineErrorState className="mt-8" title="Arena telemetry is out of reach" detail={arena.error} onRetry={arena.refetch} />
+      )}
+
       {/* separation of concepts */}
       <section aria-label="Capability verification stages" className="mt-10">
         <Panel className="p-5">
@@ -112,7 +119,7 @@ export function ArenaHub() {
       {/* totals */}
       <section aria-label="Arena totals" className="mt-8 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         {arena.loading ? (
-          Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-[104px]" />)
+          Array.from({ length: 6 }, (_, i) => <ShimmerBar key={i} className="h-[104px] rounded-2xl" tone={i % 2 ? "gold" : "accent"} />)
         ) : (
           <>
             <Stat label="Matches run" value={arena.data?.totals.matches ?? 0} sub={`${arena.data?.totals.verifiedMatches ?? 0} verified`} />
@@ -225,18 +232,18 @@ export function ArenaHub() {
         </div>
         <div className="mt-6 grid gap-5 md:grid-cols-2 xl:grid-cols-3">
           {arena.loading
-            ? Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-64" />)
+            ? Array.from({ length: 6 }, (_, i) => <ShimmerBar key={i} className="h-64 rounded-2xl" />)
             : (arena.data?.worlds ?? []).map((w) => {
                 const meta = worldMeta(w.id);
                 return (
                   <Panel key={w.id} hover className="flex flex-col p-5">
                     <div className="flex items-center justify-between gap-2">
                       <span
-                        className="flex size-11 items-center justify-center rounded-xl border text-xl"
-                        style={{ borderColor: `${w.color}55`, backgroundColor: `${w.color}14` }}
+                        className="flex size-11 items-center justify-center rounded-xl border"
+                        style={{ borderColor: `${w.color}55`, backgroundColor: `${w.color}14`, color: w.color }}
                         aria-hidden="true"
                       >
-                        {meta.icon}
+                        <WorldGlyph world={w.id} size={22} />
                       </span>
                       <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-faint">{w.code}</span>
                     </div>
@@ -290,7 +297,7 @@ export function ArenaHub() {
           </div>
           <div className="mt-4 space-y-3">
             {arena.loading ? (
-              Array.from({ length: 3 }, (_, i) => <Skeleton key={i} className="h-28" />)
+              Array.from({ length: 3 }, (_, i) => <ShimmerBar key={i} className="h-28 rounded-2xl" />)
             ) : (arena.data?.recentMatches ?? []).length === 0 ? (
               <div className="rounded-2xl border border-dashed border-line bg-obsidian/40 p-8 text-center text-sm text-muted">
                 No matches have been run yet. Launch the first simulation above.
@@ -309,7 +316,7 @@ export function ArenaHub() {
           <Panel className="mt-4 overflow-hidden">
             {arena.loading ? (
               <div className="space-y-2 p-4">
-                {Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="h-10" />)}
+                {Array.from({ length: 5 }, (_, i) => <ShimmerBar key={i} className="h-10 rounded-xl" tone="plain" />)}
               </div>
             ) : (arena.data?.leaderboard ?? []).length === 0 ? (
               <div className="p-8 text-center text-sm text-muted">
@@ -339,7 +346,7 @@ export function ArenaHub() {
           <h2 className="font-display text-2xl font-semibold tracking-tight text-ink">Latest credentials</h2>
           <div className="mt-4 space-y-3">
             {arena.loading ? (
-              Array.from({ length: 2 }, (_, i) => <Skeleton key={i} className="h-28" />)
+              Array.from({ length: 2 }, (_, i) => <ShimmerBar key={i} className="h-28 rounded-2xl" />)
             ) : (arena.data?.credentials ?? []).length === 0 ? (
               <div className="rounded-2xl border border-dashed border-line bg-obsidian/40 p-8 text-center text-sm text-muted">
                 Credentials are issued after each evaluated match.

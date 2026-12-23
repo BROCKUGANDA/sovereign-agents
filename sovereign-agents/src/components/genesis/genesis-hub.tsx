@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { ArrowRight, Sparkles } from "lucide-react";
 import { useApi } from "@/components/dashboard/data";
-import { PageHeader, Panel, Skeleton } from "@/components/ui/panel";
+import { PageHeader, Panel } from "@/components/ui/panel";
+import { ShimmerBar } from "@/components/ui/loading-states";
+import { InlineErrorState } from "@/components/ui/error-state";
 import { Badge, MicroLabel } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AgentPortrait } from "@/components/ui/portrait";
@@ -104,8 +106,22 @@ export function GenesisHub() {
           </Link>
         </div>
         <div className="mt-6 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
-          {data.loading
-            ? Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-72" />)
+          {data.error && !data.data ? (
+            <InlineErrorState className="sm:col-span-2 xl:col-span-4" title="Genesis records are out of reach" detail={data.error} onRetry={data.refetch} />
+          ) : data.loading
+            ? Array.from({ length: 4 }, (_, i) => (
+                <div key={i} className="overflow-hidden rounded-2xl border border-line bg-obsidian/60">
+                  <ShimmerBar className="aspect-[5/4] w-full rounded-none border-0" tone={i % 2 ? "gold" : "accent"} />
+                  <div className="space-y-2.5 p-4">
+                    <ShimmerBar className="h-4 w-2/3" />
+                    <ShimmerBar className="h-3 w-1/2" tone="plain" />
+                    <div className="flex justify-between pt-1">
+                      <ShimmerBar className="h-4 w-16 rounded-full" tone="plain" />
+                      <ShimmerBar className="h-4 w-20" tone="plain" />
+                    </div>
+                  </div>
+                </div>
+              ))
             : (data.data?.agents ?? [])
                 .slice(0, 8)
                 .map((agent) => {

@@ -8,6 +8,7 @@ import { useApi } from "@/components/dashboard/data";
 import { useWallet } from "@/stores/wallet";
 import { useToast } from "@/components/ui/toast";
 import { PageHeader, Panel, Skeleton } from "@/components/ui/panel";
+import { InlineErrorState } from "@/components/ui/error-state";
 import { Badge, MicroLabel, StatusPill } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { capById } from "@/lib/catalog";
@@ -69,7 +70,7 @@ export function ArenaChallenges() {
         {challenges.loading ? (
           Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-64" />)
         ) : challenges.error ? (
-          <div className="rounded-2xl border border-danger/40 bg-danger/5 p-6 text-sm text-danger md:col-span-2 xl:col-span-3">{challenges.error}</div>
+          <InlineErrorState className="md:col-span-2 xl:col-span-3" title="Challenges could not be loaded" detail={challenges.error} onRetry={challenges.refetch} />
         ) : rows.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-line bg-obsidian/40 p-10 text-center text-sm text-muted md:col-span-2 xl:col-span-3">
             No challenges match these filters.

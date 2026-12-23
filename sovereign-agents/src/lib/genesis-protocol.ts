@@ -455,6 +455,9 @@ export async function prepareMint(input: PrepareMintInput): Promise<PrepareMintR
   if (agent.owner.toLowerCase() !== input.actor.toLowerCase()) {
     throw new GenesisError(403, "Not the owner", "Only the current owner may prepare this agent's mint");
   }
+  if (db.chain?.identityVersion === 1) {
+    throw new GenesisError(409, "Chain migration required", "The active identity contract is the legacy V1 deployment. An administrator must deploy the V2 suite and migrate the chain configuration before new genesis mints can be prepared.");
+  }
   const existing = getMintLifecycle(agent.id);
   if (existing?.consumed || agent.status !== "draft") {
     throw new GenesisError(409, "Already minted", "This agent's mint is already consumed and cannot be minted twice");

@@ -8,6 +8,7 @@ import { Badge, MicroLabel } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { capById } from "@/lib/catalog";
 import { ArenaFooter, MatchCard, WorldBadge, worldMeta, type ArenaOverview } from "./arena-ui";
+import { WorldGlyph } from "./world-glyph";
 import type { ArenaChallenge } from "@/lib/arena-core";
 
 export function ArenaWorlds() {
@@ -29,11 +30,11 @@ export function ArenaWorlds() {
                 <Panel key={w.id} hover className="flex flex-col p-5">
                   <div className="flex items-center justify-between">
                     <span
-                      className="flex size-12 items-center justify-center rounded-xl border text-2xl"
-                      style={{ borderColor: `${w.color}55`, backgroundColor: `${w.color}14` }}
+                      className="flex size-12 items-center justify-center rounded-xl border"
+                      style={{ borderColor: `${w.color}55`, backgroundColor: `${w.color}14`, color: w.color }}
                       aria-hidden="true"
                     >
-                      {meta.icon}
+                      <WorldGlyph world={w.id} size={24} />
                     </span>
                     <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-faint">{w.code}</span>
                   </div>
@@ -122,11 +123,11 @@ export function ArenaWorldDetail({ worldId }: { worldId: string }) {
         </div>
         <Panel className="p-5">
           <div
-            className="flex h-32 items-center justify-center rounded-xl border text-6xl"
-            style={{ borderColor: `${world.color}55`, backgroundColor: `${world.color}14` }}
+            className="flex h-32 items-center justify-center rounded-xl border"
+            style={{ borderColor: `${world.color}55`, backgroundColor: `${world.color}14`, color: world.color }}
             aria-hidden="true"
           >
-            {meta.icon}
+            <WorldGlyph world={world.id} size={56} />
           </div>
           <dl className="mt-4 space-y-2.5 text-sm">
             <div className="flex justify-between gap-3">

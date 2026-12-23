@@ -19,6 +19,8 @@ import { AgentPortrait } from "@/components/ui/portrait";
 import { TierBadge, TierEmblem, AttributionNote } from "@/components/genesis/genesis-ui";
 import { PassportRecovery } from "@/components/genesis/passport-recovery";
 import { ProvenanceCompleter } from "@/components/genesis/provenance-completer";
+import { MigrationClaimPanel } from "@/components/genesis/migration-claim-panel";
+import { getMigrationClaim } from "@/lib/chain/migrate-v2";
 import type { ArenaCredential } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -81,6 +83,16 @@ export default async function AgentPassportPage({ params }: { params: Promise<{ 
   const gaps = provenanceGaps(agent);
   const completions = getGenesisCompletions(agent.id);
   const sealed = getGenesisRecord(agent.id);
+  const migrationClaim = getMigrationClaim(agent.id) ?? null;
+  const activeChainV2 = db.chain?.identityVersion === 2;
+  const needsMigrationClaim =
+    activeChainV2 &&
+    agent.status !== "draft" &&
+    !!agent.tokenId &&
+    !!agent.contract &&
+    agent.contract.toLowerCase() !== db.chain!.contracts.identity.toLowerCase() &&
+    !migrationClaim; // claimed migration updates agent.contract to V2
+  const showMigrationPanel = needsMigrationClaim || (activeChainV2 && migrationClaim?.status === "pending");
 
   return (
     <div className="mx-auto max-w-7xl px-6 pb-24 pt-28 md:pt-32">
@@ -123,6 +135,20 @@ export default async function AgentPassportPage({ params }: { params: Promise<{ 
           </div>
         </div>
       </Panel>
+
+      {showMigrationPanel && (
+        <Panel className="mt-6 border-gold/30 p-5" data-legacy-migration={needsMigrationClaim ? "required" : "pending"}>
+          <MigrationClaimPanel
+            agentId={agent.id}
+            agentName={agent.name}
+            owner={agent.owner}
+            royaltyBps={agent.royaltyBps}
+            claimStatus={migrationClaim?.status ?? null}
+            legacyTokenId={migrationClaim?.legacyTokenId ?? agent.tokenId}
+            newTokenId={migrationClaim?.newTokenId ?? undefined}
+          />
+        </Panel>
+      )}
 
       {(lifecycle?.state === "RECOVERING" || lifecycle?.state === "FAILED" || lifecycle?.state === "AWAITING_SIGNATURE" || lifecycle?.state === "PENDING" || lifecycle?.state === "SUBMITTED") && (
         <Panel className="mt-6 border-gold/30 p-5" data-mint-lifecycle={lifecycle.state}>

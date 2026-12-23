@@ -5,11 +5,13 @@ import Link from "next/link";
 import { Crown, Medal, Trophy } from "lucide-react";
 import { useApi } from "@/components/dashboard/data";
 import { PageHeader, Panel, Skeleton } from "@/components/ui/panel";
+import { InlineErrorState } from "@/components/ui/error-state";
 import { Badge, MicroLabel } from "@/components/ui/badge";
 import { ARENA_WORLDS, LEAGUE_TIERS } from "@/lib/arena-core";
 import { ARENA_WORLDS as WORLDS } from "@/lib/arena-core";
 import type { ArenaCredential } from "@/lib/types";
 import { ArenaFooter, CredentialCard, WorldBadge, worldMeta } from "./arena-ui";
+import { WorldGlyph } from "./world-glyph";
 
 interface LeaderRow {
   position: number;
@@ -46,7 +48,7 @@ export function ArenaLeaderboards() {
           </button>
           {ARENA_WORLDS.map((w) => (
             <button key={w.id} type="button" onClick={() => setWorld(w.id)} className={`rounded-lg border px-2.5 py-1 text-xs ${world === w.id ? "border-accent/50 bg-accent/10 text-ink" : "border-line text-muted hover:text-ink"}`}>
-              {worldMeta(w.id).icon} {w.name}
+              <span className="inline-flex align-[-2px]" style={{ color: worldMeta(w.id).color }}><WorldGlyph world={w.id} size={13} /></span> {w.name}
             </button>
           ))}
         </div>
@@ -64,7 +66,7 @@ export function ArenaLeaderboards() {
               {Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="h-12" />)}
             </div>
           ) : board.error ? (
-            <div className="p-6 text-sm text-danger">{board.error}</div>
+            <InlineErrorState className="m-4" title="Leaderboard telemetry is out of reach" detail={board.error} onRetry={board.refetch} />
           ) : rows.length === 0 ? (
             <div className="p-10 text-center text-sm text-muted">
               No verified matches yet{world !== "all" ? ` in ${worldMeta(world).label}` : ""}. Run a match to populate the board.
@@ -166,7 +168,7 @@ export function ArenaCredentials() {
         {creds.loading ? (
           Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-32" />)
         ) : creds.error ? (
-          <div className="rounded-2xl border border-danger/40 bg-danger/5 p-6 text-sm text-danger md:col-span-2 xl:col-span-3">{creds.error}</div>
+          <InlineErrorState className="md:col-span-2 xl:col-span-3" title="Credentials could not be loaded" detail={creds.error} onRetry={creds.refetch} />
         ) : list.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-line bg-obsidian/40 p-10 text-center text-sm text-muted md:col-span-2 xl:col-span-3">
             No credentials yet. Run a match from the <Link href="/arena#launch" className="text-accent hover:underline">Arena hub</Link>.

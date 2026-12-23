@@ -296,8 +296,8 @@ npm run build && npm run start
 
 ### 7.6 Verification (this pass)
 - `npx tsc --noEmit` → 0
-- `npx eslint` → 0 errors (18 warnings)
-- `bun test tests` → 181 pass, 0 fail across 12 files (includes Arena engine, verified runtime execution, Genesis protocol, ownership adapter, VFX registry)
+- `npx eslint` → 0 errors (22 warnings)
+- `bun test tests` → 194 pass, 0 fail across 16 files (includes Arena engine, verified runtime execution, Genesis protocol, migration, ownership adapter, VFX registry, UI states, world glyphs)
 - `forge test` → 84 pass, 0 fail across 7 suites (includes AgentIdentityNFTV2 voucher tests)
 - `next build` → exit 0
 - Live domain (`https://agents.aiazimara.com`) after deploy of commit `69a1c66`: `/api/health` ok (postgres+redis ok, chain 31337 deployed, indexer enabled), `/api/networks` returns 9 networks with live RPC + CoinGecko prices, `/api/arena` returns 6 worlds + verified challenge catalogue + evaluator identity, `/api/genesis` resolves 15 agents across five tiers; all 27 checked routes return HTTP 200; live browser E2E: 13/14 passed (the remaining script check was a selector issue in the test script itself, verified separately: replay viewer steps through events, 0 console errors).

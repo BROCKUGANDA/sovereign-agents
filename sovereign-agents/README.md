@@ -13,7 +13,7 @@ Every agent has an identity. Every identity has verifiable provenance.
 |---|---|---|
 | Next.js 16 web application | `sovereign-agents/` | App Router, React 19, TypeScript, Tailwind v4 |
 | Solidity contract suite | `sovereign-agents/contracts/` | Foundry, OpenZeppelin 5.1 (ERC-721, ERC-1155, ERC-2981, EIP-712) |
-| Automated tests | `sovereign-agents/tests/` (bun) · `sovereign-agents/contracts/test/` (forge) | 181 bun + 84 forge tests |
+| Automated tests | `sovereign-agents/tests/` (bun) · `sovereign-agents/contracts/test/` (forge) | 194 bun + 84 forge tests |
 | Agent build context | `sovereign-agents/agent-ctx/` | Discovery, conventions, dashboard/admin/docs work records |
 | Audit report | `sovereign-agents/AUDIT_REPORT.md` | Fullstack audit, verification evidence and spec gap analysis |
 | Deployment config | `render.yaml` (repository root) | Render Blueprint (web service) |
@@ -24,11 +24,14 @@ Every agent has an identity. Every identity has verifiable provenance.
 
 - **Discovery**: `/`, `/explore`, `/agents`, `/agents/[agentId]`, `/collections`, `/collections/[collectionId]`, `/creators/[creatorId]`, `/compare`
 - **Forge**: `/create`, `/create/identity`, `/create/appearance`, `/create/capabilities`, `/create/metadata`, `/create/review`
-- **Studio**: `/studio`, `/studio/[agentId]`, `/studio/[agentId]/assets`, `/studio/[agentId]/permissions`
+- **Studio**: `/studio`, `/studio/[agentId]`, `/studio/[agentId]/assets`, `/studio/[agentId]/permissions`, `/studio/[agentId]/runtime`
 - **Marketplace**: `/marketplace`, `/marketplace/[listingId]`
 - **Metaverse**: `/metaverse`, `/metaverse/destinations`, `/metaverse/deployments`
 - **Dashboard**: `/dashboard`, `/dashboard/agents`, `/dashboard/collections`, `/dashboard/activity`, `/dashboard/earnings`, `/dashboard/licenses`, `/dashboard/favorites`, `/dashboard/watchlist`, `/dashboard/notifications`, `/dashboard/settings`
-- **Admin**: `/admin`, `/admin/users`, `/admin/marketplace`, `/admin/contracts`, `/admin/integrations`, `/admin/audit`, `/admin/moderation`, `/admin/operations`
+- **Admin**: `/admin`, `/admin/users`, `/admin/marketplace`, `/admin/contracts`, `/admin/genesis`, `/admin/integrations`, `/admin/audit`, `/admin/moderation`, `/admin/operations`
+- **Genesis Protocol**: `/genesis`, `/genesis/create`, `/genesis/collections`, `/genesis/rarity`, `/genesis/history`, `/genesis/reveal/[agentId]`, `/agents/[agentId]/passport`
+- **Agent Arena**: `/arena`, `/arena/worlds`, `/arena/worlds/[worldId]`, `/arena/challenges`, `/arena/challenges/[challengeId]`, `/arena/duels`, `/arena/duels/[matchId]`, `/arena/tournaments`, `/arena/tournaments/[tournamentId]`, `/arena/leaderboards`, `/arena/agents/[agentId]`, `/arena/training`, `/arena/developer`, `/arena/credentials`
+- **Networks & legal**: `/networks`, `/changelog`, `/policies/cookies`, `/policies/privacy`
 - **Docs & tools**: `/docs`, `/scan`, `/scan/[hash]`
 
 ### API
@@ -45,6 +48,10 @@ All routes under `/api` (JSON, `Cache-Control: no-store`):
 - **Governance**: `GET|POST|PATCH /api/announcements`, `GET|POST|DELETE /api/apikeys`, `GET|PATCH /api/feature-flags`, `GET|POST|PATCH /api/moderation`, `GET /api/audit`, `GET /api/export`
 - **Social**: `GET|POST|PATCH /api/reviews`, `GET|POST|PATCH /api/questions`
 - **Transactions**: `GET|POST /api/tx`, `GET /api/tx/[hash]`
+- **Multichain**: `GET /api/networks`, `GET /api/prices`, `POST /api/rpc/[network]`, `GET /api/wallet/nfts`, `GET /api/wallet/balance?network=`, `POST /api/wallet/chain`
+- **Genesis**: `GET /api/genesis`, `GET /api/genesis/agents/[agentId]`, `POST /api/genesis/agents/[agentId]/presentation`, `GET|POST|PATCH /api/genesis/collections`, `GET|POST /api/genesis/templates`, `POST /api/agents/[id]/prepare-mint`, `GET /api/agents/[id]/passport`, `GET|POST /api/agents/[id]/genesis/complete`
+- **Arena**: `GET /api/arena`, `GET|POST /api/arena/matches`, `GET /api/arena/matches/[id]`, `GET /api/arena/leaderboard`, `GET /api/arena/challenges`, `GET|POST /api/arena/tournaments`, `GET /api/arena/credentials`, `GET /api/arena/agents/[id]`, `POST /api/arena/verified`
+- **Runtime & ownership**: `GET|POST /api/agents/[id]/runtime` (encrypted vault), `GET|POST|DELETE /api/agents/[id]/runtime-connection`, `GET|POST|DELETE /api/agents/[id]/grants`, `GET /api/ownership`, `GET|PUT /api/profile`, `GET /api/creators`, `PATCH /api/creators`, `GET|POST /api/equipment`
 
 ### Security
 
@@ -103,6 +110,11 @@ Roles: `owner` (default for `SOVEREIGN_ADMIN_ADDRESS`), `admin`, `operator`, `vi
 | `SOVEREIGN_ADMIN_ADDRESS` | recommended | Wallet address that is the platform `owner` admin. |
 | `PINATA_JWT` | no | If set, content is also pinned to Pinata. |
 | `PORT` | no | Port to listen on (Render sets this; defaults to 3000). |
+| `GENESIS_VOUCHER_PRIVATE_KEY` | production | EIP-712 voucher signer key matching `VOUCHER_SIGNER_ROLE` on `AgentIdentityNFTV2` (falls back to `DEPLOYER_PRIVATE_KEY`). |
+| `PLATFORM_LLM_API_KEY` | optional | Platform-level fallback provider key for verified Arena runtimes. |
+| `PLATFORM_LLM_BASE_URL` / `PLATFORM_LLM_MODEL` | optional | Default HTTPS OpenAI-compatible provider endpoint/model for runtime connections. |
+| `EVALUATOR_PRIVATE_KEY_PEM` | recommended | Ed25519 key for signing credentials/evidence; otherwise a persisted key is generated under `<SOVEREIGN_DATA_DIR>/keys/`. |
+| `SANDBOX_DOCKER_IMAGE` | optional | Enables the container-hardened JS sandbox executor; default is child-process permission model + VM isolation. |
 
 ### Local development
 

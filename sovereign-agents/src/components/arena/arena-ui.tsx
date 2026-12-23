@@ -10,21 +10,22 @@ import { ConnectButton } from "@/components/wallet/connect-modal";
 import { useWallet } from "@/stores/wallet";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
+import { WorldGlyph } from "./world-glyph";
 import type { Agent, ArenaMatchRecord, ArenaCredential, ArenaTournamentRecord } from "@/lib/types";
 
 /* ── world identity ── */
 
-export const WORLD_META: Record<string, { icon: string; code: string; color: string; label: string }> = {
-  combat: { icon: "⚔️", code: "W-01", color: "#ff6b81", label: "Combat Arena" },
-  intelligence: { icon: "🧠", code: "W-02", color: "#3fd9ff", label: "Intelligence Lab" },
-  economy: { icon: "📈", code: "W-03", color: "#f2c76e", label: "Strategy & Economy" },
-  exploration: { icon: "🧭", code: "W-04", color: "#8f7bff", label: "Exploration & Survival" },
-  cooperative: { icon: "🤝", code: "W-05", color: "#2ee6a8", label: "Cooperative Missions" },
-  adversarial: { icon: "🛡️", code: "W-06", color: "#e879f9", label: "Adversarial Lab" },
+export const WORLD_META: Record<string, { code: string; color: string; label: string }> = {
+  combat: { code: "W-01", color: "#ff6b81", label: "Combat Arena" },
+  intelligence: { code: "W-02", color: "#3fd9ff", label: "Intelligence Lab" },
+  economy: { code: "W-03", color: "#f2c76e", label: "Strategy & Economy" },
+  exploration: { code: "W-04", color: "#8f7bff", label: "Exploration & Survival" },
+  cooperative: { code: "W-05", color: "#2ee6a8", label: "Cooperative Missions" },
+  adversarial: { code: "W-06", color: "#e879f9", label: "Adversarial Lab" },
 };
 
 export function worldMeta(id: string) {
-  return WORLD_META[id] ?? { icon: "◈", code: "W-??", color: "#98a1bd", label: id };
+  return WORLD_META[id] ?? { code: "W-??", color: "#98a1bd", label: id };
 }
 
 export function WorldBadge({ world }: { world: string }) {
@@ -34,7 +35,7 @@ export function WorldBadge({ world }: { world: string }) {
       className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-[0.14em]"
       style={{ borderColor: `${m.color}55`, color: m.color, backgroundColor: `${m.color}14` }}
     >
-      <span aria-hidden="true">{m.icon}</span>
+      <WorldGlyph world={world} size={13} />
       {m.code} · {m.label}
     </span>
   );

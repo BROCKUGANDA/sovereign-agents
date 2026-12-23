@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Dna, RefreshCw } from "lucide-react";
+import { ArrowRightLeft, Dna, RefreshCw } from "lucide-react";
 import { PageHeader, Panel, Skeleton, Stat } from "@/components/ui/panel";
 import { Badge, MicroLabel } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -33,12 +33,15 @@ export function AdminGenesis() {
   const [tplName, setTplName] = useState("");
   const [tplDesc, setTplDesc] = useState("");
   const [tplCaps, setTplCaps] = useState("coding");
+  const [chain, setChain] = useState<{ identityVersion?: number | null; migrationRequired?: boolean; contracts?: { identity: string } | null; legacyDeployments?: unknown[]; migration?: { migratedAt?: string; legacyAgents?: number; pendingClaims?: number; fromIdentity?: string } | null } | null>(null);
+  const [migrating, setMigrating] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch("/api/genesis", { cache: "no-store" });
+      const [res, chainRes] = await Promise.all([fetch("/api/genesis", { cache: "no-store" }), fetch("/api/chain", { cache: "no-store" })]);
       const json = (await res.json()) as Overview;
       setData(json);
+      if (chainRes.ok) setChain((await chainRes.json()) as typeof chain);
     } catch {
       toast({ kind: "error", title: "Could not load genesis state" });
     } finally {
@@ -69,6 +72,25 @@ export function AdminGenesis() {
     }
   };
 
+  const migrateChain = async () => {
+    setMigrating(true);
+    try {
+      const res = await fetch("/api/admin/genesis/migrate-v2", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const json = (await res.json().catch(() => ({}))) as { migrated?: boolean; alreadyV2?: boolean; legacyAgents?: number; claims?: unknown[]; cancelledListings?: number; detail?: string; title?: string };
+      if (!res.ok) throw new Error(json.detail ?? json.title ?? `Migration failed (${res.status})`);
+      toast({
+        kind: "success",
+        title: json.alreadyV2 ? "Already on V2" : "Chain migrated to V2",
+        body: json.alreadyV2 ? "The active identity contract is already the V2 suite." : `New V2 suite deployed · ${json.legacyAgents ?? 0} legacy agents · ${json.claims?.length ?? 0} pending claims · ${json.cancelledListings ?? 0} stale listings cancelled.`,
+      });
+      await load();
+    } catch (e) {
+      toast({ kind: "error", title: "Migration rejected", body: e instanceof Error ? e.message : "Try again" });
+    } finally {
+      setMigrating(false);
+    }
+  };
+
   if (loading || !data) {
     return (
       <div className="mx-auto max-w-6xl space-y-4 px-6 pb-24 pt-10">
@@ -95,6 +117,45 @@ export function AdminGenesis() {
           </Button>
         }
       />
+
+      {chain?.migrationRequired && (
+        <Panel className="mt-6 border-gold/40 p-5" data-migration-required="v1">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0">
+              <MicroLabel bright>Legacy V1 identity deployment detected</MicroLabel>
+              <h2 className="mt-1 font-display text-xl font-semibold text-ink">Migrate this chain to the V2 suite</h2>
+              <p className="mt-2 max-w-3xl text-xs leading-relaxed text-muted">
+                V2 voucher-enforced mints cannot start until the active configuration points at a V2 identity suite. Migration deploys a new V2 suite
+                (identity, marketplace, auction, registries), preserves the V1 addresses in <span className="font-mono text-ink">legacyDeployments</span>,
+                cancels stale V1 listings and opens a V2 replacement claim for each existing legacy agent. The owner-only action requires the deployer key;
+                the V1 contracts and tokens are never modified.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2 font-mono text-[10px] text-faint">
+                <span className="rounded-md border border-line px-2 py-0.5">identity v{chain.identityVersion ?? "?"}</span>
+                <span className="rounded-md border border-line px-2 py-0.5">legacy suites: {chain.legacyDeployments?.length ?? 0}</span>
+                <span className="rounded-md border border-line px-2 py-0.5">agents to claim in migration</span>
+              </div>
+            </div>
+            <Button variant="gold" size="md" onClick={() => void migrateChain()} disabled={migrating} icon={<ArrowRightLeft className="size-4" />}>
+              {migrating ? "Deploying V2 suite…" : "Deploy V2 suite & migrate"}
+            </Button>
+          </div>
+        </Panel>
+      )}
+      {chain?.identityVersion === 2 && chain.migration && (
+        <Panel className="mt-6 p-4" data-migration-complete="true">
+          <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+            <span className="text-muted">
+              <span className="font-medium text-accent">V2 suite active.</span> Legacy V1 identity{" "}
+              <span className="break-all font-mono text-ink">{chain.migration.fromIdentity}</span> preserved in legacy deployments.
+            </span>
+            <span className="font-mono text-faint">
+              {chain.migration.legacyAgents ?? 0} legacy agents · {chain.migration.pendingClaims ?? 0} claims opened ·{" "}
+              {chain.migration.migratedAt ? new Date(chain.migration.migratedAt).toLocaleString() : "—"}
+            </span>
+          </div>
+        </Panel>
+      )}
 
       <div className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Genesis collections" value={data.collections.length} sub={`${data.collections.filter((c) => c.status === "published").length} published`} />

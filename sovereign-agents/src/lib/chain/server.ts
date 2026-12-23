@@ -134,7 +134,48 @@ export interface ChainStatus {
   deployed: boolean;
   contracts?: ChainDeployment["contracts"];
   deployerAddress?: string;
+  identityVersion?: 1 | 2;
+  migrationRequired?: boolean;
+  voucherSigner?: string;
+  legacyDeployments?: ChainDeployment["legacyDeployments"];
+  migration?: ChainDeployment["migration"];
   error?: string;
+}
+
+const VOUCHER_SIGNER_ROLE_ABI = [
+  { type: "function", name: "VOUCHER_SIGNER_ROLE", stateMutability: "view", inputs: [], outputs: [{ name: "", type: "bytes32" }] },
+] as const;
+
+/**
+ * Detect whether an identity contract is the legacy V1 (no VOUCHER_SIGNER_ROLE)
+ * or the voucher-enforced V2. This is an on-chain probe, not a cached guess.
+ */
+export async function detectIdentityVersion(identity: string, ctx?: ChainCtx): Promise<1 | 2> {
+  const client = getPublicClient(ctx);
+  if (!client || !/^0x[0-9a-fA-F]{40}$/.test(identity)) return 1;
+  try {
+    await client.readContract({
+      address: identity as `0x${string}`,
+      abi: VOUCHER_SIGNER_ROLE_ABI,
+      functionName: "VOUCHER_SIGNER_ROLE",
+    });
+    return 2;
+  } catch {
+    return 1;
+  }
+}
+
+/** Address that will hold VOUCHER_SIGNER_ROLE for a newly deployed V2 identity. */
+export function resolveVoucherSigner(fallback: string): string {
+  const key = process.env.GENESIS_VOUCHER_PRIVATE_KEY || process.env.DEPLOYER_PRIVATE_KEY;
+  if (key && /^0x[0-9a-fA-F]{64}$/.test(key.trim())) {
+    try {
+      return privateKeyToAccount(key.trim() as `0x${string}`).address;
+    } catch {
+      /* fall through */
+    }
+  }
+  return fallback;
 }
 
 export function getPublicClient(ctx?: ChainCtx): PublicClient | null {
@@ -259,6 +300,11 @@ async function ensureChainReadyInner(): Promise<ChainStatus> {
     const identityOk = await codeExists(client, d.contracts.identity);
     const marketOk = await codeExists(client, d.contracts.marketplace);
     if (identityOk && marketOk && d.chainId === chainId()) {
+      const detected = await detectIdentityVersion(d.contracts.identity);
+      if (d.identityVersion !== detected) {
+        d.identityVersion = detected;
+        setDeployment(d);
+      }
       return {
         configured: true,
         rpcUrl: url,
@@ -268,6 +314,11 @@ async function ensureChainReadyInner(): Promise<ChainStatus> {
         deployed: true,
         contracts: d.contracts,
         deployerAddress: deployer?.address,
+        identityVersion: detected,
+        migrationRequired: detected === 1,
+        voucherSigner: d.voucherSigner,
+        legacyDeployments: d.legacyDeployments ?? [],
+        migration: d.migration,
       };
     }
     // Stored deployment is stale (chain reset) — redeploy below.
@@ -299,6 +350,11 @@ async function ensureChainReadyInner(): Promise<ChainStatus> {
       deployed: true,
       contracts: deployed.contracts,
       deployerAddress: deployer.address,
+      identityVersion: 2,
+      migrationRequired: false,
+      voucherSigner: deployed.voucherSigner,
+      legacyDeployments: deployed.legacyDeployments ?? [],
+      migration: deployed.migration,
     };
   } catch (e) {
     return {
@@ -340,6 +396,7 @@ export async function deploySuite(deployer: PrivateKeyAccount, ctx?: ChainCtx): 
   const client = getPublicClient(ctx)!;
   const admin = deployer.address;
   const minter = deployer.address;
+  const voucherSigner = resolveVoucherSigner(deployer.address);
   const treasury = deployer.address;
   const royaltyReceiver = deployer.address;
 
@@ -347,7 +404,7 @@ export async function deploySuite(deployer: PrivateKeyAccount, ctx?: ChainCtx): 
   // platform-signed EIP-712 voucher enforcing tier and supply on-chain.
   const identity = await deployOne(
     "AgentIdentityNFTV2",
-    ["Sovereign Agents", "SOVAG", admin, minter, royaltyReceiver, 500, 1000, 0],
+    ["Sovereign Agents", "SOVAG", admin, voucherSigner, royaltyReceiver, 500, 1000, 0],
     deployer,
     ctx
   );
@@ -379,6 +436,9 @@ export async function deploySuite(deployer: PrivateKeyAccount, ctx?: ChainCtx): 
     explorerUrl: c.explorerUrl,
     deployedAt: new Date().toISOString(),
     deployer: deployer.address,
+    identityVersion: 2,
+    voucherSigner,
+    legacyDeployments: [],
     contracts: {
       identity,
       assets,

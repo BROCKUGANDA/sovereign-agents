@@ -534,6 +534,44 @@ export interface GenesisContributor {
   role: string;
 }
 
+export interface LegacyChainDeployment {
+  identity: string;
+  assets: string;
+  marketplace: string;
+  auction: string;
+  license: string;
+  delegation: string;
+  fees: string;
+  deployedAt: string;
+  identityVersion: 1;
+  replacedAt: string;
+  replacedBy: string;
+}
+
+/**
+ * A legacy V1 identity token that is being replaced by a V2 token for the same
+ * agent. The old contract stays untouched; the claim mints the replacement to
+ * the current owner and updates the agent's active contract/token reference.
+ */
+export interface MigrationClaim {
+  id: string;
+  agentId: string;
+  agentName: string;
+  chainId: number;
+  legacyContract: string;
+  legacyTokenId: string;
+  newContract: string;
+  owner: string;
+  status: "pending" | "claimed" | "cancelled";
+  voucher: MintVoucher | null;
+  voucherSignature: string | null;
+  txHash: string | null;
+  newTokenId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  claimedAt?: string;
+}
+
 export interface GenesisTierPolicy {
   tier: GenesisTierId;
   maxSupply: number;

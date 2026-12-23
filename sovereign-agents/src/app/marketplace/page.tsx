@@ -4,7 +4,8 @@ import { db, getActivity, getAgent, getCreator, getListings } from "@/lib/db";
 import { resolveGenesis } from "@/lib/genesis-protocol";
 import { agentArenaStats } from "@/lib/arena";
 import { verifiedCapabilityIds } from "@/lib/arena/verified";
-import { PageHeader, Skeleton, Stat } from "@/components/ui/panel";
+import { PageHeader, Stat } from "@/components/ui/panel";
+import { ConstellationLoader, ShimmerBar } from "@/components/ui/loading-states";
 import { Button } from "@/components/ui/button";
 import { MarketplaceBrowser, type ListingView } from "@/components/marketplace/marketplace-browser";
 
@@ -28,21 +29,37 @@ export default function MarketplacePage() {
 
 function MarketplaceFallback() {
   return (
-    <div aria-busy="true" aria-label="Loading marketplace">
-      <Skeleton className="h-3 w-44" />
-      <Skeleton className="mt-5 h-12 w-full max-w-lg" />
-      <Skeleton className="mt-4 h-4 max-w-xl" />
-      <div className="mt-10 grid grid-cols-2 gap-4 lg:grid-cols-4">
+    <div role="status" aria-live="polite" aria-busy="true" className="space-y-8">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="w-full max-w-xl space-y-3">
+          <ShimmerBar className="h-2.5 w-48" />
+          <ShimmerBar className="h-11 w-4/5" />
+          <ShimmerBar className="h-4 w-full" tone="plain" />
+        </div>
+        <ConstellationLoader compact label="Streaming exchange state" detail="Listings · auctions · activity" />
+      </div>
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {[0, 1, 2, 3].map((i) => (
-          <Skeleton key={i} className="h-[104px]" />
+          <div key={i} className="space-y-3 rounded-2xl border border-line bg-obsidian/60 p-5">
+            <ShimmerBar className="h-2.5 w-24" tone="plain" />
+            <ShimmerBar className="h-7 w-20" tone={i % 2 ? "gold" : "accent"} />
+            <ShimmerBar className="h-2.5 w-28" tone="plain" />
+          </div>
         ))}
       </div>
-      <Skeleton className="mt-10 h-64" />
-      <div className="mt-12 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+      <ShimmerBar className="h-48 w-full rounded-2xl" tone="plain" />
+      <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
         {[0, 1, 2, 3, 4, 5].map((i) => (
-          <Skeleton key={i} className="h-80" />
+          <div key={i} className="overflow-hidden rounded-2xl border border-line bg-obsidian/60">
+            <ShimmerBar className="aspect-[5/4] w-full rounded-none border-0" tone={i % 2 ? "gold" : "accent"} />
+            <div className="space-y-2.5 p-4">
+              <ShimmerBar className="h-4 w-2/3" />
+              <ShimmerBar className="h-3 w-1/2" tone="plain" />
+            </div>
+          </div>
         ))}
       </div>
+      <span className="sr-only">Loading the Sovereign Exchange</span>
     </div>
   );
 }

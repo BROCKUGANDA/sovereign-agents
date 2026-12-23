@@ -32,6 +32,7 @@ import { METAVERSE_REGIONS } from "@/lib/catalog";
 import { chainNameById } from "@/lib/chain/registry";
 import type { TxRecord } from "@/lib/types";
 import { confirmGenesisMint, getMintLifecycle, markLifecycleSubmitted, markLifecycleFailed, GenesisError } from "@/lib/genesis-protocol";
+import { confirmMigrationClaim, getMigrationClaim, MigrationError } from "@/lib/chain/migrate-v2";
 import { saveAnvilSnapshot } from "./anvil-state";
 import { getAdapter } from "@/lib/metaverse/adapters";
 import { getAgentAssetState } from "@/lib/assets/state";
@@ -61,6 +62,7 @@ export const TX_KINDS = [
   "auction-bid",
   "auction-settle",
   "auction-cancel",
+  "migration-claim",
 ] as const;
 
 export type TxKind = (typeof TX_KINDS)[number];
@@ -122,6 +124,76 @@ export async function verifyAndApplyTx(input: VerifyTxInput, actor: string): Pro
   }
 
   switch (input.kind) {
+    case "migration-claim": {
+      const agentId = typeof payload.agentId === "string" ? payload.agentId : "";
+      const agent = getAgentById(agentId);
+      if (!agent) return { ok: false, status: 404, title: "Agent not found" };
+      if (agent.owner.toLowerCase() !== actor.toLowerCase()) {
+        return { ok: false, status: 403, title: "Not the owner", detail: "Only the current owner can submit a migration claim" };
+      }
+      const claim = getMigrationClaim(agentId);
+      if (!claim || claim.status !== "pending" || !claim.voucher) {
+        return { ok: false, status: 409, title: "No pending migration claim", detail: "Prepare a migration claim after the chain is on the V2 suite" };
+      }
+      const identity = contractAddress("identity");
+      if (receipt.to?.toLowerCase() !== identity.toLowerCase()) {
+        return { ok: false, status: 400, title: "Not an identity migration", detail: "Transaction did not call the V2 identity contract" };
+      }
+      const minted = decodeFirstEvent<{ tokenId: bigint; to: string; metadataURI: string; royaltyBps: bigint }>(
+        receipt.logs,
+        identity,
+        abiOf("AgentIdentityNFTV2"),
+        "IdentityMinted"
+      );
+      if (!minted) return { ok: false, status: 400, title: "Mint event missing", detail: "The transaction did not emit IdentityMinted" };
+      if (getAddress(minted.args.to as string).toLowerCase() !== actor.toLowerCase()) {
+        return { ok: false, status: 403, title: "Migration recipient mismatch", detail: "The replacement token was not minted to the connected owner" };
+      }
+      const genesisEvent = decodeFirstEvent<{ tokenId: bigint; agentIdHash: string; tier: number; edition: number }>(
+        receipt.logs,
+        identity,
+        abiOf("AgentIdentityNFTV2"),
+        "GenesisMinted"
+      );
+      if (!genesisEvent) return { ok: false, status: 400, title: "Genesis event missing", detail: "The migration mint was not a voucher-enforced genesis mint" };
+      if (String(genesisEvent.args.agentIdHash ?? "").toLowerCase() !== String(claim.voucher.agentIdHash).toLowerCase()) {
+        return { ok: false, status: 409, title: "Agent identity mismatch", detail: "The minted token does not match the prepared migration voucher" };
+      }
+      if (Number(genesisEvent.args.tier) !== claim.voucher.tier || Number(genesisEvent.args.edition) !== claim.voucher.edition) {
+        return { ok: false, status: 409, title: "Migration voucher mismatch", detail: "The on-chain tier or edition does not match the prepared migration voucher" };
+      }
+      const tokenId = minted.args.tokenId.toString();
+      let confirmed: { claim: typeof claim; tokenId: string };
+      try {
+        confirmed = confirmMigrationClaim({
+          agentId,
+          actor,
+          txHash: receipt.hash,
+          chainId,
+          tokenId,
+          contractAddress: identity,
+          metadataURI: String(minted.args.metadataURI ?? ""),
+          blockNumber: receipt.blockNumber,
+        });
+      } catch (e) {
+        if (e instanceof MigrationError) return { ok: false, status: e.status, title: "Migration claim rejected", detail: e.message };
+        return { ok: false, status: 500, title: "Migration claim failed", detail: e instanceof Error ? e.message : String(e) };
+      }
+      const tx = createTx({
+        ...base,
+        to: identity,
+        summary: [
+          { label: "Operation", value: `Migrate ${agent.name} to V2 identity` },
+          { label: "Legacy token", value: `${claim.legacyContract} #${claim.legacyTokenId}` },
+          { label: "New token", value: `#${confirmed.tokenId}` },
+          { label: "Standard", value: "ERC-721 · AgentIdentityNFTV2 (migration claim)" },
+          { label: "Network", value: chainNameById(chainId) },
+        ],
+      });
+      addAudit({ actor, action: "Agent identity migration claimed", target: `${agent.name} · V2 token #${confirmed.tokenId}`, category: "contracts", severity: "info" });
+      return settled(tx);
+    }
+
     case "mint": {
       const agentId = typeof payload.agentId === "string" ? payload.agentId : "";
       const agent = getAgentById(agentId);

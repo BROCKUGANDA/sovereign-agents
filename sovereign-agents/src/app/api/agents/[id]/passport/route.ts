@@ -5,6 +5,7 @@ import { resolveGenesis, getGenesisRecord, getGenesisCompletions, provenanceGaps
 import { agentArenaStats } from "@/lib/arena";
 import { currentVerifiedCredentials, verifiedCapabilityIds } from "@/lib/arena/verified";
 import { publicRuntimeConnection } from "@/lib/arena/runtime-registry";
+import { listMigrationClaims } from "@/lib/chain/migrate-v2";
 
 export const dynamic = "force-dynamic";
 
@@ -58,7 +59,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       arena: { ...stats, matches: matches.map((m) => ({ id: m.id, world: m.world, verified: m.verified === true && m.engine === "runtime", scores: m.scores, winner: m.winner, label: m.label ?? null })) },
       evolution: versions,
       metaverse: { deployments, eligibleIntroEvents: eligibleIntroEvents(agent) },
-      ownership: { provenance: agent.provenance, licenses },
+      ownership: { provenance: agent.provenance, licenses, migrationClaims: listMigrationClaims(id) },
       runtime: publicRuntimeConnection(id),
       note: "This passport is derived from live platform records. Runtime credentials and private configuration are never included.",
     },

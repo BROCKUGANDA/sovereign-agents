@@ -9,7 +9,8 @@
 import { createWalletClient, http, parseEther, keccak256, toBytes } from "viem";
 import { db, persistNow } from "@/lib/db";
 import type { ChainDeployment } from "@/lib/db";
-import { resolveGenesis, VOUCHER_DOMAIN_NAME, VOUCHER_DOMAIN_VERSION, TIER_INDEX } from "@/lib/genesis-protocol";
+import { privateKeyToAccount } from "viem/accounts";
+import { resolveGenesis, VOUCHER_DOMAIN_NAME, VOUCHER_DOMAIN_VERSION, TIER_INDEX, voucherSignerPrivateKey } from "@/lib/genesis-protocol";
 import {
   abiOf,
   getDeployerAccount,
@@ -53,6 +54,9 @@ export async function bootstrapChain(deployment: ChainDeployment): Promise<Boots
   const marketplace = deployment.contracts.marketplace as `0x${string}`;
   const owner = deployer.address;
   const ownerLower = owner.toLowerCase();
+  // Vouchers must be signed by the key holding VOUCHER_SIGNER_ROLE, which is
+  // not necessarily the deployer if GENESIS_VOUCHER_PRIVATE_KEY is separate.
+  const voucherAccount = privateKeyToAccount(voucherSignerPrivateKey());
 
   let minted = 0;
   let orders = 0;
@@ -110,7 +114,7 @@ export async function bootstrapChain(deployment: ChainDeployment): Promise<Boots
           deadline: BigInt(Math.floor(Date.now() / 1000) + 365 * 24 * 3600),
           nonce: BigInt(keccak256(toBytes(`bootstrap:${agent.id}:${deployment.chainId}`))),
         } as const;
-        const signature = await deployer.signTypedData({
+        const signature = await voucherAccount.signTypedData({
           domain: {
             name: VOUCHER_DOMAIN_NAME,
             version: VOUCHER_DOMAIN_VERSION,

@@ -5,11 +5,13 @@ import Link from "next/link";
 import { ArrowLeft, Filter, RotateCcw, Swords } from "lucide-react";
 import { useApi } from "@/components/dashboard/data";
 import { PageHeader, Panel, Skeleton } from "@/components/ui/panel";
+import { InlineErrorState } from "@/components/ui/error-state";
 import { Badge, MicroLabel } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ARENA_WORLDS, leagueForRating } from "@/lib/arena-core";
 import type { ArenaMatchRecord } from "@/lib/types";
 import { ArenaFooter, DuelReplayViewer, MatchCard, ScoreBar, WorldBadge, worldMeta } from "./arena-ui";
+import { WorldGlyph } from "./world-glyph";
 
 export function ArenaDuels() {
   const matches = useApi<{ matches: ArenaMatchRecord[] }>("/api/arena/matches?limit=100");
@@ -36,7 +38,7 @@ export function ArenaDuels() {
           <button type="button" onClick={() => setWorld("all")} className={`rounded-lg border px-2.5 py-1 text-xs ${world === "all" ? "border-accent/50 bg-accent/10 text-ink" : "border-line text-muted hover:text-ink"}`}>All</button>
           {ARENA_WORLDS.map((w) => (
             <button key={w.id} type="button" onClick={() => setWorld(w.id)} className={`rounded-lg border px-2.5 py-1 text-xs ${world === w.id ? "border-accent/50 bg-accent/10 text-ink" : "border-line text-muted hover:text-ink"}`}>
-              {worldMeta(w.id).icon} {w.name}
+              <span className="inline-flex align-[-2px]" style={{ color: worldMeta(w.id).color }}><WorldGlyph world={w.id} size={13} /></span> {w.name}
             </button>
           ))}
         </div>
@@ -58,7 +60,7 @@ export function ArenaDuels() {
         {matches.loading ? (
           Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-32" />)
         ) : matches.error ? (
-          <div className="rounded-2xl border border-danger/40 bg-danger/5 p-6 text-sm text-danger md:col-span-2 xl:col-span-3">{matches.error}</div>
+          <InlineErrorState className="md:col-span-2 xl:col-span-3" title="Match records could not be loaded" detail={matches.error} onRetry={matches.refetch} />
         ) : rows.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-line bg-obsidian/40 p-10 text-center text-sm text-muted md:col-span-2 xl:col-span-3">
             No matches recorded yet. Launch the first simulation from the <Link href="/arena#launch" className="text-accent hover:underline">Arena hub</Link>.
@@ -118,7 +120,7 @@ export function ArenaDuelDetail({ matchId }: { matchId: string }) {
             <div className="min-w-0">
               <MicroLabel>participant A</MicroLabel>
               <div className="mt-1.5 flex items-center gap-2">
-                <span className="flex size-9 items-center justify-center rounded-xl border text-lg" style={{ borderColor: `${meta.color}55`, backgroundColor: `${meta.color}14` }} aria-hidden="true">{meta.icon}</span>
+                <span className="flex size-9 items-center justify-center rounded-xl border" style={{ borderColor: `${meta.color}55`, backgroundColor: `${meta.color}14`, color: meta.color }} aria-hidden="true"><WorldGlyph world={m.world} size={20} /></span>
                 <Link href={`/arena/agents/${m.agentAId}`} className="truncate font-display text-xl font-semibold text-ink hover:text-accent">{m.agentAName}</Link>
               </div>
               <div className="mt-2 font-mono text-3xl font-semibold tabular-nums text-ink">{m.scores.a}</div>
@@ -136,7 +138,7 @@ export function ArenaDuelDetail({ matchId }: { matchId: string }) {
                 ) : (
                   <span className="truncate font-display text-xl font-semibold text-ink">{m.agentBName}</span>
                 )}
-                <span className="flex size-9 items-center justify-center rounded-xl border text-lg" style={{ borderColor: `${meta.color}55`, backgroundColor: `${meta.color}14` }} aria-hidden="true">{meta.icon}</span>
+                <span className="flex size-9 items-center justify-center rounded-xl border" style={{ borderColor: `${meta.color}55`, backgroundColor: `${meta.color}14`, color: meta.color }} aria-hidden="true"><WorldGlyph world={m.world} size={20} /></span>
               </div>
               <div className="mt-2 font-mono text-3xl font-semibold tabular-nums text-ink">{m.scores.b}</div>
             </div>

@@ -43,6 +43,8 @@ import type {
   RuntimeConnection,
   RuntimeGrant,
   VerifiedEvidenceRecord,
+  MigrationClaim,
+  LegacyChainDeployment,
 } from "./types";
 import { DEMO_ADDRESS, SEED_VERSION, seedActivity, seedAgents, seedCollections, seedCreators, seedDeployments, seedLicenses, seedListings, seedNotifications, seedPlatforms } from "./seed";
 import {
@@ -138,6 +140,7 @@ interface DbShape {
   runtimeConnections: Record<string, RuntimeConnection>;
   runtimeGrants: RuntimeGrant[];
   evidenceRecords: VerifiedEvidenceRecord[];
+  migrationClaims: MigrationClaim[];
 }
 
 export interface ApprovalRecord {
@@ -160,6 +163,20 @@ export interface ChainDeployment {
   explorerUrl: string;
   deployedAt: string;
   deployer: string;
+  /** Identity contract generation: 1 = legacy AgentIdentityNFT, 2 = voucher-enforced V2. */
+  identityVersion?: 1 | 2;
+  /** Address holding VOUCHER_SIGNER_ROLE on the identity contract (V2). */
+  voucherSigner?: string;
+  /** Previous deployments (V1) kept for provenance and legacy reads. */
+  legacyDeployments?: LegacyChainDeployment[];
+  migration?: {
+    migratedAt: string;
+    migratedBy: string;
+    fromIdentity: string;
+    toIdentity: string;
+    legacyAgents: number;
+    pendingClaims: number;
+  };
   /** True once seeded agents have been minted and seeded listings have signed orders. */
   bootstrapped?: boolean;
   lastIndexedBlock?: number;
@@ -228,6 +245,7 @@ function freshDb(): DbShape {
     runtimeConnections: {},
     runtimeGrants: [],
     evidenceRecords: [],
+    migrationClaims: [],
   };
 }
 
@@ -306,6 +324,7 @@ function loadDb(): DbShape {
           runtimeConnections: raw.runtimeConnections && typeof raw.runtimeConnections === "object" ? raw.runtimeConnections : {},
           runtimeGrants: Array.isArray(raw.runtimeGrants) ? raw.runtimeGrants : [],
           evidenceRecords: Array.isArray(raw.evidenceRecords) ? raw.evidenceRecords : [],
+          migrationClaims: Array.isArray(raw.migrationClaims) ? raw.migrationClaims : [],
         };
       }
     }
@@ -461,6 +480,9 @@ if (typeof process !== "undefined") {
 export function resetDb() {
   const fresh = freshDb();
   Object.assign(db, fresh);
+  // Also drop the in-memory chain deployment override (set by setDeployment in
+  // src/lib/chain/server.ts) so a reset never leaves a stale deployment behind.
+  (globalThis as unknown as { __SA_CHAIN__?: unknown }).__SA_CHAIN__ = null;
   persist();
 }
 

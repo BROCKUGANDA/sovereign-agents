@@ -1,0 +1,312 @@
+/**
+ * Interactive wallet-flow acceptance through the live UI:
+ *   connect → create agent → mint V2 → transfer → switch wallet → list fixed price
+ *   → switch wallet → purchase (fillOrder) → deploy to Hyperverse adapter
+ *
+ * Runs against a fresh Anvil devnet + production Next build + a local
+ * Hyperverse-compatible HTTP stub (the destination API is configured via
+ * HYPERVERSE_API_URL, so the adapter makes a real HTTP call).
+ *
+ * Usage: node scripts/e2e-wallet-flow.mjs
+ * Requires: playwright-core (dev-only, --no-save), Anvil path in ANVIL_BIN.
+ */
+import http from "node:http";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { chromium } from "playwright-core";
+
+const ROOT = path.resolve(import.meta.dirname, "..");
+const ANVIL_PORT = 8548;
+const APP_PORT = 3195;
+const PLATFORM_PORT = 8788;
+const BASE = `http://127.0.0.1:${APP_PORT}`;
+const RPC = `http://127.0.0.1:${ANVIL_PORT}`;
+const CHROMIUM = process.env.CHROMIUM_PATH || "C:/Users/HP/AppData/Local/ms-playwright/chromium-1234/chrome-win64/chrome.exe";
+const ANVIL = process.env.ANVIL_BIN || "anvil";
+const ACCOUNT_0 = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
+const ACCOUNT_1 = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
+const AGENT_NAME = `E2E Sovereign ${Date.now().toString(36).slice(-4)}`;
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const log = (...a) => console.log("[e2e]", ...a);
+
+async function waitFor(fn, label, timeoutMs = 120000, interval = 500) {
+  const start = Date.now();
+  let lastErr;
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const v = await fn();
+      if (v) return v;
+    } catch (e) {
+      lastErr = e;
+    }
+    await sleep(interval);
+  }
+  throw new Error(`Timed out waiting for ${label}${lastErr ? `: ${lastErr.message}` : ""}`);
+}
+
+function startHyperverseStub() {
+  const deployed = new Map();
+  const server = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      res.setHeader("content-type", "application/json");
+      const url = new URL(req.url, `http://127.0.0.1:${PLATFORM_PORT}`);
+      if (req.method === "GET" && url.pathname === "/health") {
+        res.writeHead(200);
+        res.end(JSON.stringify({ ok: true }));
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/deployments") {
+        let parsed = {};
+        try { parsed = JSON.parse(body || "{}"); } catch { /* ignore */ }
+        const id = `hv-e2e-${Date.now().toString(36)}`;
+        const record = { id, url: `https://hyperverse.test/worlds/${id}`, status: "live", agentId: parsed.agentId };
+        deployed.set(id, record);
+        res.writeHead(201);
+        res.end(JSON.stringify(record));
+        return;
+      }
+      const m = url.pathname.match(/^\/deployments\/(.+)$/);
+      if (m && req.method === "GET") {
+        const rec = deployed.get(decodeURIComponent(m[1]));
+        res.writeHead(rec ? 200 : 404);
+        res.end(JSON.stringify(rec ?? { error: "not found" }));
+        return;
+      }
+      if (m && req.method === "DELETE") {
+        deployed.delete(decodeURIComponent(m[1]));
+        res.writeHead(200);
+        res.end(JSON.stringify({ ok: true }));
+        return;
+      }
+      res.writeHead(404);
+      res.end(JSON.stringify({ error: "not found" }));
+    });
+  });
+  return new Promise((resolve) => server.listen(PLATFORM_PORT, "127.0.0.1", () => resolve(server)));
+}
+
+async function main() {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "sovereign-e2e-"));
+  const stub = await startHyperverseStub();
+  const anvil = spawn(ANVIL, ["--port", String(ANVIL_PORT), "--chain-id", "31337", "--silent"], { stdio: "ignore", windowsHide: true });
+  const env = {
+    ...process.env,
+    PORT: String(APP_PORT),
+    RPC_URL: RPC,
+    CHAIN_ID: "31337",
+    CHAIN_MODE: "devnet",
+    CHAIN_NAME: "Sovereign E2E Devnet",
+    NEXT_PUBLIC_RPC_URL: "/api/rpc",
+    SOVEREIGN_DATA_DIR: dataDir,
+    SOVEREIGN_ADMIN_ADDRESS: ACCOUNT_0,
+    DEPLOYER_PRIVATE_KEY: "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
+    GENESIS_VOUCHER_PRIVATE_KEY: "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
+    HYPERVERSE_API_URL: `http://127.0.0.1:${PLATFORM_PORT}`,
+    NEXT_TELEMETRY_DISABLED: "1",
+  };
+  const serverLog = [];
+  const app = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", String(APP_PORT)], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
+  app.stdout.on("data", (d) => serverLog.push(d.toString()));
+  app.stderr.on("data", (d) => serverLog.push(d.toString()));
+  let browser;
+  let failed = false;
+  const results = {};
+  try {
+    await waitFor(async () => {
+      const r = await fetch(`${RPC}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }) });
+      return r.ok;
+    }, "anvil", 30000);
+    await waitFor(async () => {
+      const r = await fetch(`${BASE}/api/chain`);
+      if (!r.ok) return false;
+      const j = await r.json();
+      return j.configured && j.contracts?.identity ? j : false;
+    }, "app chain deployment", 120000, 1000);
+    log("stack ready", BASE);
+
+    browser = await chromium.launch({ headless: true, executablePath: CHROMIUM, args: ["--no-sandbox"] });
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+    const page = await context.newPage();
+    const consoleErrors = [];
+    const pageErrors = [];
+    page.on("console", (m) => { if (m.type() === "error") consoleErrors.push(m.text()); });
+    page.on("pageerror", (e) => pageErrors.push(e.message));
+    page.setDefaultTimeout(45000);
+
+    const dialog = () => page.getByRole("dialog").last();
+    const clickButton = async (scope, name, opts = {}) => {
+      const btn = scope.getByRole("button", { name, ...opts }).first();
+      await btn.waitFor({ state: "visible" });
+      await btn.click();
+    };
+    const connectDevnet = async (which) => {
+      await page.getByRole("button", { name: "Connect", exact: true }).first().click();
+      const d = dialog();
+      await d.getByRole("button", { name: new RegExp(`Devnet account #${which}`) }).click();
+      await waitFor(async () => {
+        const btn = page.locator("header button").filter({ hasText: which === 0 ? "0xf39F" : "0x7099" }).first();
+        return (await btn.count()) > 0;
+      }, `wallet #${which} connected`, 30000);
+      // session cookie round-trip
+      const r = await context.request.get(`${BASE}/api/profile`);
+      if (r.status() === 401) throw new Error("Session cookie missing after connect");
+    };
+    const switchWallet = async (to, label) => {
+      const current = to === 0 ? "0x7099" : "0xf39F";
+      const btn = page.locator("header button").filter({ hasText: current }).first();
+      await btn.click();
+      await page.getByRole("button", { name: "Disconnect" }).click();
+      await connectDevnet(to);
+      log(`wallet switched to #${to} (${label})`);
+    };
+    const confirmTxModal = async (extraWait) => {
+      const d = dialog();
+      await d.getByRole("button", { name: /Sign & Send/ }).click();
+      await d.getByText("Transaction confirmed").waitFor({ timeout: 90000 });
+      if (extraWait) await extraWait();
+      await d.getByRole("button", { name: "Done", exact: true }).click();
+      await d.waitFor({ state: "hidden", timeout: 15000 }).catch(() => {});
+    };
+    const getAgent = async (id) => {
+      const r = await context.request.get(`${BASE}/api/agents/${id}`);
+      return (await r.json()).agent;
+    };
+
+    // 1. Connect devnet #0
+    await page.goto(BASE, { waitUntil: "domcontentloaded" });
+    await connectDevnet(0);
+    log("connected wallet #0");
+    results.connect = { ok: true, address: ACCOUNT_0 };
+
+    // 2. Create agent through the Forge
+    await page.goto(`${BASE}/create/identity`, { waitUntil: "domcontentloaded" });
+    const nameInput = page.locator('input[placeholder="e.g. ATLAS-7"]');
+    await nameInput.fill(AGENT_NAME);
+    await page.locator('input[placeholder="One line the metaverse will remember you by"]').fill("Acceptance-tested sovereign agent");
+    await page.locator('textarea[placeholder^="What is this agent"]').fill("A complete end-to-end acceptance agent forged through the live UI, covering mint, transfer, listing, purchase and deploy.");
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.waitForURL("**/create/appearance");
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.waitForURL("**/create/capabilities");
+    await page.getByRole("button", { name: /Coding & Debugging/ }).click();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.waitForURL("**/create/metadata");
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.waitForURL("**/create/review");
+    await page.getByText("Genesis provenance").waitFor();
+    const mintButton = page.getByRole("button", { name: /Mint ERC-721 Identity/ });
+    await mintButton.waitFor({ state: "visible" });
+    await waitFor(async () => !(await mintButton.isDisabled()), "mint button enabled", 15000);
+    const agentRespPromise = page.waitForResponse((r) => /\/api\/agents$/.test(r.url()) && r.request().method() === "POST");
+    await mintButton.click();
+    const agentResp = await agentRespPromise;
+    const created = (await agentResp.json()).agent;
+    const agentId = created.id;
+    log("agent draft created", agentId);
+    await confirmTxModal();
+    await page.getByText("lives on-chain").waitFor({ timeout: 30000 });
+    await waitFor(async () => (await getAgent(agentId)).status === "minted" && (await getAgent(agentId)).tokenId !== undefined, "minted agent persisted", 30000);
+    results.mint = { ok: true, agentId, agent: await getAgent(agentId) };
+    results.mint = { ok: true, agentId, tokenId: (await getAgent(agentId)).tokenId, contract: (await getAgent(agentId)).contract };
+    log("minted token", results.mint.tokenId);
+
+    // 3. Transfer to devnet #1 through agent detail UI
+    await page.goto(`${BASE}/agents/${agentId}`, { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: "Transfer", exact: true }).click();
+    const td = dialog();
+    await td.locator("input").first().fill(ACCOUNT_1);
+    await td.getByRole("button", { name: /Continue to signing/ }).click();
+    await confirmTxModal();
+    await waitFor(async () => (await getAgent(agentId)).owner.toLowerCase() === ACCOUNT_1.toLowerCase(), "ownership transferred on server", 30000);
+    results.transfer = { ok: true, from: ACCOUNT_0, to: ACCOUNT_1, owner: (await getAgent(agentId)).owner };
+    log("transferred to", ACCOUNT_1);
+
+    // 4. Switch to devnet #1 and list for sale (fixed price)
+    await switchWallet(1, "Collector");
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: /List for sale/ }).click();
+    const ld = dialog();
+    await ld.locator('input[placeholder="0.00"]').fill("1.25");
+    await ld.getByRole("button", { name: /Continue to signing/ }).click();
+    const listingRespPromise = page.waitForResponse((r) => r.url().includes("/api/marketplace/listings") && r.request().method() === "POST");
+    await confirmTxModal(async () => {
+      await listingRespPromise;
+    });
+    const listingResp = await listingRespPromise;
+    const listingJson = await listingResp.json();
+    const listingId = listingJson.listing.id;
+    const listingOrder = listingJson.listing.order;
+    results.listing = { ok: true, listingId, hasOrder: !!listingOrder, priceEth: listingJson.listing.priceEth, seller: listingJson.listing.seller };
+    log("listed", listingId, "order", !!listingOrder);
+    if (!listingOrder) throw new Error("Listing has no signed order");
+
+    // 5. Switch to devnet #0 and purchase via BuyConfirmModal
+    await switchWallet(0, "Operator");
+    await page.goto(`${BASE}/marketplace/${listingId}`, { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: /Buy now/ }).click();
+    const bd = dialog();
+    await bd.getByText(/Confirm purchase/).waitFor();
+    const buyTxPromise = page.waitForResponse((r) => /\/api\/tx$/.test(r.url()) && r.request().method() === "POST");
+    await bd.getByRole("button", { name: /Sign & pay/ }).click();
+    await bd.getByText("Purchase finalized").waitFor({ timeout: 90000 });
+    await buyTxPromise;
+    await bd.getByRole("button", { name: "Done", exact: true }).click();
+    await waitFor(async () => (await getAgent(agentId)).owner.toLowerCase() === ACCOUNT_0.toLowerCase(), "purchase ownership on server", 30000);
+    results.purchase = { ok: true, buyer: ACCOUNT_0, owner: (await getAgent(agentId)).owner, priceEth: 1.25 };
+    log("purchased; owner now", results.purchase.owner);
+
+    // 6. Deploy to Hyperverse through the deployment console UI
+    await page.goto(`${BASE}/metaverse/deployments`, { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: /Deploy agent/ }).click();
+    const wd = dialog();
+    await wd.getByRole("button", { name: new RegExp(AGENT_NAME) }).click();
+    await wd.getByRole("button", { name: "Continue", exact: true }).click();
+    await wd.getByRole("button", { name: /Hyperverse/ }).click();
+    await wd.getByRole("button", { name: "Continue", exact: true }).click();
+    const deployBtn = wd.getByRole("button", { name: /^Deploy$/ });
+    await waitFor(async () => !(await deployBtn.isDisabled()), "deploy button enabled after checks", 60000);
+    const deployRespPromise = page.waitForResponse((r) => r.url().endsWith("/api/metaverse/deployments") && r.request().method() === "POST");
+    await deployBtn.click();
+    const deployResp = await deployRespPromise;
+    const deployJson = await deployResp.json();
+    if (!deployResp.ok()) throw new Error(`Deploy failed: ${deployJson.detail ?? deployJson.title ?? deployResp.status()}`);
+    await wd.waitFor({ state: "hidden", timeout: 30000 });
+    results.deploy = { ok: true, deploymentId: deployJson.deployment?.id, platformId: deployJson.deployment?.platformId, status: deployJson.deployment?.status, remoteDeploymentId: deployJson.adapter?.deploymentId, destinationUrl: deployJson.adapter?.destinationUrl };
+    log("deployed", results.deploy.remoteDeploymentId);
+
+    results.consoleErrors = consoleErrors;
+    results.pageErrors = pageErrors;
+    console.log(JSON.stringify({ ok: true, results }, null, 2));
+    if (pageErrors.length > 0) throw new Error(`Page errors: ${pageErrors.join(" | ")}`);
+  } catch (e) {
+    failed = true;
+    console.error("E2E FAILED:", e instanceof Error ? e.stack : e);
+    try {
+      const pages = browser?.contexts()?.[0]?.pages() ?? [];
+      if (pages[0]) {
+        await pages[0].screenshot({ path: path.join(os.tmpdir(), "e2e-failure.png"), fullPage: true });
+        console.error("screenshot:", path.join(os.tmpdir(), "e2e-failure.png"), "url:", pages[0].url());
+        console.error("body text:", (await pages[0].locator("body").innerText()).slice(0, 2500));
+      }
+    } catch { /* ignore */ }
+    if (serverLog.length) console.error("--- server log tail ---\n" + serverLog.join("").slice(-4000));
+  } finally {
+    try { await browser?.close(); } catch { /* ignore */ }
+    try { app.kill(); } catch { /* ignore */ }
+    try { anvil.kill(); } catch { /* ignore */ }
+    await new Promise((r) => stub.close(r));
+    if (!failed) {
+      try { fs.rmSync(dataDir, { recursive: true, force: true }); } catch { /* ignore */ }
+    } else {
+      console.error("dataDir kept for debugging:", dataDir);
+    }
+  }
+  process.exit(failed ? 1 : 0);
+}
+
+main();

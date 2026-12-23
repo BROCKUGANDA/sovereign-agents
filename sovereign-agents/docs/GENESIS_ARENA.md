@@ -55,7 +55,28 @@ MintVoucher(address recipient, bytes32 agentIdHash, bytes32 collectionIdHash,
 
 The contract enforces: recipient == sender, voucher deadline, single-use nonce, single-use edition per collection, tier supply counter, collection supply counter, tier range, paused state and ERC-2981 cap. Counters are updated before minting (checks-effects-interactions + `ReentrancyGuard`). The server signer is `GENESIS_VOUCHER_PRIVATE_KEY` (falls back to `DEPLOYER_PRIVATE_KEY`, then the public devnet key on local devnet only). On deployment, `deploySuite` deploys V2 as the `identity` contract and the devnet bootstrap mints fixture agents through the voucher path as well.
 
-Existing V1 deployments are non-upgradeable: move to V2 by deploying the new suite and updating the deployment config (`setChainDeployment`/env `NEXT_PUBLIC_IDENTITY_CONTRACT`).
+Existing V1 deployments are non-upgradeable: move to V2 by deploying the new suite and switching the deployment config.
+
+### Migrating an existing V1 chain deployment
+
+The app detects the identity generation on-chain (`VOUCHER_SIGNER_ROLE()` probe → V2, revert → V1). `/api/chain` exposes `identityVersion`, `migrationRequired`, `voucherSigner`, `legacyDeployments` and `migration`. While the active identity is V1, `prepare-mint` is blocked with `409 Chain migration required` — it never signs a voucher against the wrong contract.
+
+Two equivalent ways to migrate (owner / deployer key required):
+
+1. **Admin UI / API:** `POST /api/admin/genesis/migrate-v2` (owner-only) or the **Deploy V2 suite & migrate** panel on `/admin/genesis`.
+2. **CLI:** `npx bun scripts/migrate-v2.ts` with `RPC_URL`, `CHAIN_ID`, `DEPLOYER_PRIVATE_KEY`, `GENESIS_VOUCHER_PRIVATE_KEY`, and `DATABASE_URL`/`SOVEREIGN_DATA_DIR` for the state store.
+
+`migrateToV2Suite()` is idempotent and does the following:
+
+- deploys the full V2 suite (identity, marketplace, auction, registries) with `VOUCHER_SIGNER_ROLE` set to the configured voucher signer key;
+- preserves the V1 addresses in `legacyDeployments` (`replacedAt`, `replacedBy`);
+- sets `identityVersion: 2`, `voucherSigner`, `migration` metadata and marks the migrated deployment bootstrapped (so live chains are never fixture-seeded);
+- cancels stale active V1 listings (old orders cannot settle on the new marketplace contract);
+- opens one append-only `MigrationClaim` per existing legacy agent (legacy contract/token/owner preserved, claim status `pending`).
+
+**Replacement claims:** Because V2 enforces `recipient == msg.sender`, the owner mints their replacement token. The Passport shows a **Legacy V1 identity — V2 migration available** panel; `POST /api/agents/[id]/migration-claim` returns a server-signed EIP-712 voucher (shared migration collection per legacy contract, unique edition, tier of the agent's genesis record), the owner submits `mintWithVoucher` on V2 and the server verifies the receipt via `POST /api/tx` with `kind: "migration-claim"`. `confirmMigrationClaim` updates the agent's active `contract`/`tokenId`, appends a `migrated` provenance event and marks the claim `claimed`. The legacy V1 token is never burned or rewritten; the V1 contract and token address stay recorded in the claim and `legacyDeployments`.
+
+**Local proof:** `ANVIL_BIN=<anvil> npx bun scripts/anvil-migration-smoke.ts` deploys a real V1 `AgentIdentityNFT`, mints a legacy V1 token, migrates to V2, submits a replacement claim on-chain, verifies it via the server transaction path, and confirms a post-migration `prepare-mint` voucher targets the new V2 identity.
 
 ## VFX & introductions
 
@@ -121,6 +142,8 @@ Existing V1 deployments are non-upgradeable: move to V2 by deploying the new sui
 | POST/GET | `/api/agents/[id]/genesis/complete` | Owner append-only provenance attestation; list gaps/completions/sealed fields |
 | GET | `/api/agents/[id]/passport` | Canonical Passport JSON including gaps, completions and verified records |
 | GET | `/api/ownership?standard=erc721\|erc1155&contract=&tokenId=&address=` | Read-only ERC-721/ERC-1155 ownership adapter |
+| GET/POST | `/api/admin/genesis/migrate-v2` | Admin migration status / owner-only deploy V2 suite + migrate config + open claims |
+| GET/POST | `/api/agents/[id]/migration-claim` | Legacy V1 → V2 replacement claim status / owner prepares migration voucher |
 
 Admin UI: `/admin/genesis` (collections, templates, lifecycle monitor, recovery queue).
 
@@ -140,13 +163,19 @@ Admin UI: `/admin/genesis` (collections, templates, lifecycle monitor, recovery 
 - **Live verification scripts** (need external services/env, not part of unit tests):
   - `npx bun scripts/live-verified-smoke.ts` / `... strategy` — real OpenAI-compatible provider (`gemini-3.5-flash-lite` via Google AI Studio's OpenAI-compatible endpoint at time of writing), real sandbox, real evaluator; prints scores, signature validity and evidence CID.
   - `ANVIL_BIN=<anvil> npx bun scripts/anvil-v2-smoke.ts` — starts Anvil, deploys the V2 suite, bootstraps fixtures, performs a fresh `mintWithVoucher` transaction, runs the same server verification as `POST /api/tx`, and checks on-chain owner/tier plus lifecycle state.
+  - `ANVIL_BIN=<anvil> npx bun scripts/anvil-migration-smoke.ts` — deploys a real V1 identity, mints a legacy token, migrates to the V2 suite (`legacyDeployments`, listing cancellation, migration claim), submits the V2 replacement claim via `mintWithVoucher`, verifies it with `kind: "migration-claim"`, and confirms a subsequent genesis mint voucher targets the new identity.
 
 ## Other development notes
 
 - **Forge origin UX** lives in the review step: origin selector + required fields, with a "Genesis provenance" readiness checklist item. New drafts persist these fields in `stores/draft.ts`.
 - **Provenance completion** never changes `GenesisRecord`; read paths merge sealed fields + completions (`provenanceGaps`). `completeProvenance` requires the current owner and enforces field-to-origin pairing.
 - **V2 deployment ordering:** the identity voucher signer must be the address derived from `GENESIS_VOUCHER_PRIVATE_KEY` (default deployer). Bootstrap fixture mints use per-agent collection hashes and edition 1 so they cannot collide with creator-genesis editions; creator editions are globally unique per collection hash across all tiers.
-- **Browser/WebGL:** our WebGL stage is covered by registry/unit logic and safe fallback tests; automated end-to-end browser visual testing is still environment-dependent (requires a headless browser with WebGL).
+- **Browser/WebGL:** verified with real headless Chromium (SwiftShader) against a production build: `/genesis/reveal/ag-atlas` hydrated to `data-vfx-mode="webgl"` with a live `<canvas data-engine="three.js r188">` for the ELITE tier. Pixel-level visual review on real GPUs/mobiles is still recommended; reduced-motion/2D fallback behavior is covered by unit tests.
+- **Live verification evidence (this environment):** the live provider smoke ran against Google AI Studio's OpenAI-compatible endpoint (`gemini-3.5-flash-lite`; note `gemini-2.5-flash` was rejected as unavailable to new users) — coding challenge scored 100/100 for both agents and the strategy duel completed 87 vs 27, both issuing signature-valid credentials and evidence CIDs. The Anvil V2 smoke deployed the suite, bootstrapped 15 fixtures and 6 orders, then minted a fresh agent via `mintWithVoucher`: on-chain owner matched, tier matched, server verification passed, metadata verified, lifecycle reached `GENESIS_PENDING` (consumed) and the reveal unlocked.
+- **Loading & error states:** `src/components/ui/loading-states.tsx` defines the theme-native loading language (`ConstellationOrb`, `ShimmerBar`, `ConstellationLoader`, route-specific skeletons for genesis, arena, passport, forge review, admin genesis and marketplace) with `motion-reduce` handling and `role="status"` announcements. `src/components/ui/error-state.tsx` defines the "dark node" segment/inline/compact error states with trace digests, retry callbacks and recovery links. Route-level `loading.tsx` and `error.tsx` boundaries exist for `/genesis` (+ reveal), `/arena`, `/agents/[agentId]` (+ passport), `/create/review`, `/admin/genesis` and `/marketplace`, plus root `error.tsx` and `global-error.tsx`. Client consoles use `InlineErrorState` with refetch handlers and an execution-progress state for verified runtime matches.
+- **Light mode & world glyphs:** agent portraits keep a deep-space plate with boosted saturation/contrast in light mode (and the featured-auction portrait uses a mask instead of a light wash), so agent artwork stays clearly visible. Arena world icons are now custom line/constellation SVG glyphs (`src/components/arena/world-glyph.tsx`) tinted with the world palette — no emoji anywhere in the Arena world UI.
+- **Evaluator signing key:** `EVALUATOR_PRIVATE_KEY_PEM` is now configured in the gitignored `.env.local` (Ed25519 PKCS8, evaluator id `evaluator-e2d3dfb4fb63bb38`). Verified at runtime: the identity loads from env and sign/verify succeeds. Restart any running server process to pick up the env file. The previous generated file key in `.data/keys/` remains gitignored but is no longer used when the env key is present.
+- **Credential hygiene:** the platform provider key was stored only in the gitignored `.env.local`; rotate it because it was shared in chat. `scripts/live-verified-smoke.ts` and `scripts/anvil-v2-smoke.ts` read credentials from environment variables only and never print them.
 
 ## Known operational notes
 

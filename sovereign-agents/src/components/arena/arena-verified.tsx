@@ -8,6 +8,8 @@ import { useApi } from "@/components/dashboard/data";
 import { useWallet } from "@/stores/wallet";
 import { useToast } from "@/components/ui/toast";
 import { Panel } from "@/components/ui/panel";
+import { ConstellationLoader } from "@/components/ui/loading-states";
+import { InlineErrorState } from "@/components/ui/error-state";
 import { Badge, MicroLabel } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AgentPicker, ArenaConnectGate } from "./arena-ui";
@@ -126,7 +128,23 @@ export function ArenaVerifiedPanel() {
       </div>
 
       {error && (
-        <div role="alert" className="mt-4 rounded-xl border border-danger/40 bg-danger/5 px-4 py-3 text-xs text-danger">{error}</div>
+        <InlineErrorState className="mt-4" title="Verified execution rejected" detail={error} onRetry={() => void run()} retryLabel="Retry run" />
+      )}
+
+      {running && (
+        <div className="relative mt-4 overflow-hidden rounded-xl border border-accent/25 bg-accent/[0.04] p-4" role="status" aria-live="polite">
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-accent/60 to-transparent" aria-hidden="true" />
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <ConstellationLoader compact label="Executing verified runtime match" detail="Runtime action → isolated sandbox / Signal Grid → independent evaluator → signed evidence" />
+            <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-faint">
+              <span className="size-1.5 rounded-full bg-accent animate-pulse motion-reduce:animate-none" aria-hidden="true" />
+              may take 10–60s
+            </div>
+          </div>
+          <div className="mt-3 h-1 w-full overflow-hidden rounded-full bg-raised" aria-hidden="true">
+            <div className="h-full w-1/2 rounded-full bg-gradient-to-r from-accent via-cyanx to-violet animate-pulse motion-reduce:animate-none" />
+          </div>
+        </div>
       )}
 
       {!address ? (
