@@ -94,6 +94,8 @@ interface DbShape {
   /** Two-person approvals for privileged actions requested by non-owner admins. */
   approvals: ApprovalRecord[];
   nonceCounter: number;
+  /** Latest processed 3D asset CIDs per agent (optimized / thumbnail / manifest). */
+  agentAssets: Record<string, { optimizedCid?: string; thumbnailCid?: string; manifestCid?: string }>;
 }
 
 export interface ApprovalRecord {
@@ -165,6 +167,7 @@ function freshDb(): DbShape {
     adminRoles: {},
     approvals: [],
     nonceCounter: 0,
+    agentAssets: {},
   };
 }
 
@@ -224,6 +227,7 @@ function loadDb(): DbShape {
             raw.adminRoles && typeof raw.adminRoles === "object" ? (raw.adminRoles as Record<string, AdminRole>) : {},
           approvals: Array.isArray(raw.approvals) ? (raw.approvals as ApprovalRecord[]) : [],
           nonceCounter: typeof raw.nonceCounter === "number" ? raw.nonceCounter : 0,
+          agentAssets: raw.agentAssets && typeof raw.agentAssets === "object" ? raw.agentAssets : {},
         };
       }
     }
@@ -325,6 +329,7 @@ export async function initDb(): Promise<{ source: string }> {
               : fresh.adminRoles,
           approvals: Array.isArray(raw.approvals) ? (raw.approvals as ApprovalRecord[]) : [],
           nonceCounter: typeof raw.nonceCounter === "number" ? raw.nonceCounter : 0,
+          agentAssets: raw.agentAssets && typeof raw.agentAssets === "object" ? raw.agentAssets : {},
         });
         return { source: "postgres" };
       }

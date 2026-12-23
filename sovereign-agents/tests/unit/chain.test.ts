@@ -6,6 +6,7 @@ import { processAsset, MAX_ASSET_BYTES } from "../../src/lib/assets/pipeline";
 import { scopesToBitmask, orderToJSON, LICENSE_ENUM } from "../../src/lib/chain/config";
 import { verifyWebhookSignature, getAdapter } from "../../src/lib/metaverse/adapters";
 import { createApproval, getAdminRole, hasAdminPermission, resolveApproval, setAdminRole, db, resetDb } from "../../src/lib/db";
+import { getAgentAssetState, setAgentAssetState } from "../../src/lib/assets/state";
 
 const FORM = { primary: "#2ee6a8", secondary: "#3fd9ff" };
 
@@ -224,5 +225,20 @@ describe("RBAC roles and two-person approvals", () => {
     expect(r1?.resolvedBy).toBe("0xowner");
     const r2 = resolveApproval(a.id, "rejected", "0xowner2");
     expect(r2).toBeUndefined();
+  });
+});
+
+describe("agent asset state persistence", () => {
+  test("setAgentAssetState merges CIDs into db.agentAssets and resetDb clears it", () => {
+    resetDb();
+    expect(getAgentAssetState("ag-atlas")).toEqual({});
+    setAgentAssetState("ag-atlas", { optimizedCid: "bafkreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" });
+    setAgentAssetState("ag-atlas", { thumbnailCid: "bafkreibbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" });
+    const s = getAgentAssetState("ag-atlas");
+    expect(s.optimizedCid).toBe("bafkreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+    expect(s.thumbnailCid).toBe("bafkreibbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+    expect(db.agentAssets["ag-atlas"].optimizedCid).toBe(s.optimizedCid);
+    resetDb();
+    expect(getAgentAssetState("ag-atlas")).toEqual({});
   });
 });
