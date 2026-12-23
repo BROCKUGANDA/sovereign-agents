@@ -259,3 +259,44 @@ DEPLOYER_PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf
 SOVEREIGN_ADMIN_ADDRESS=0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 \
 npm run build && npm run start
 ```
+
+---
+
+## 7. Multichain, Genesis Protocol, Agent Arena, Runtime Vault & Equipment (this pass)
+
+### 7.1 Multichain foundation
+- `src/lib/networks.ts`: registry of the 8 Alchemy networks (Ethereum, Sepolia, Base, Base Sepolia, Arbitrum One, Arbitrum Sepolia, Polygon, Polygon Amoy) plus the local Sovereign Devnet (31337), with official logos in `public/logos/`.
+- Server-side per-network contract deployment: `src/lib/chain/multichain.ts` (`ensureMultichainDeployments`) deploys the full contract suite per network with per-network deployer keys (`DEPLOYER_PRIVATE_KEY_<KEY>`); deployment records live in `db.chainDeployments`.
+- Live APIs: `GET /api/networks` (RPC status, gas price, latency, deployment, CoinGecko price per network), `GET /api/prices` (CoinGecko primary, Alchemy Prices fallback), `POST/GET /api/rpc/[network]` (allowlisted JSON-RPC proxy per network), `GET /api/wallet/nfts` (Alchemy NFT API), `GET /api/wallet/balance?network=`, `/api/wallet/chain` (per-network).
+- Wallet/UI: wagmi registers all 9 chains, `switchToChain` falls back to `wallet_addEthereumChain`; `NetworkSwitcher`, `/networks` directory page, `NetworkLogo` in footer/filters/settings/scan/chain badges; USD conversions use the live CoinGecko price store (hard-coded 3480 rate removed).
+
+### 7.2 Genesis Protocol (tiers, rarity, reveal, passport)
+- `src/lib/genesis.ts` + `src/lib/genesis-protocol.ts`: five genesis tiers (INITIATE, ASCENDANT, ELITE, SOVEREIGN, TRANSCENDENT), rarity mapping, deterministic identity glyph, authoritative genesis records, supply accounting, EIP-712 mint vouchers, and the persisted mint lifecycle.
+- `contracts/src/AgentIdentityNFTV2.sol`: voucher-enforced identity contract (`mintWithVoucher`) with tier/edition/supply caps; deployed as the `identity` contract by `deploySuite`.
+- Routes: `/genesis`, `/genesis/rarity`, `/genesis/collections`, `/genesis/history`, `/genesis/reveal/[agentId]` (tier-driven reveal with VFX registry, reduced-motion support, replay after refresh without re-minting), and `/genesis/create`.
+- APIs: `GET /api/genesis`, `GET /api/genesis/agents/[agentId]`, `POST /api/genesis/agents/[agentId]/presentation`, `GET|POST|PATCH /api/genesis/collections`, `GET|POST /api/genesis/templates`, `POST /api/agents/[id]/prepare-mint`.
+- Agent Passport: `/agents/[agentId]/passport` aggregates identity, genesis, capabilities, Arena record, evolution, metaverse and ownership from live records.
+- Marketplace: genesis tier badges on agent cards, genesis tier filter chips, and tier badges/filters in the marketplace browser.
+
+### 7.3 Agent Arena (deterministic simulation + independent evaluator + verified runtime execution)
+- `src/lib/arena-core.ts`: six worlds (Combat, Intelligence Lab, Strategy & Economy, Exploration & Survival, Cooperative Missions, Adversarial & Robustness Lab), deterministic seeded simulation engines, independent evaluator scoring, per-world Elo, league tiers, capability ranks and 8 executable challenge specifications.
+- `src/lib/arena.ts`: match persistence, per-world rating ladders (verified `byWorld` vs. exhibition `exhibitionByWorld`), performance credentials, knockout tournaments (2–8 agents) and the overview aggregator.
+- `src/lib/arena/{runtime.ts,runtime-registry.ts,sandbox.ts,strategy-env.ts,verified.ts,capability-registry.ts}`: runtime adapters (OpenAI-compatible + HTTP agent), capability/tool authorization, execution grants, isolated JavaScript sandbox, strategy duel environment, evaluator signing (Ed25519) and verified runtime Arena execution with content-addressed evidence.
+- APIs: `GET /api/arena`, `GET|POST /api/arena/matches`, `GET /api/arena/matches/[id]`, `GET /api/arena/leaderboard`, `GET /api/arena/challenges`, `GET|POST /api/arena/tournaments`, `GET /api/arena/credentials`, `GET /api/arena/agents/[id]`, `POST /api/arena/verified`, `GET|POST|DELETE /api/agents/[id]/grants`, `GET|POST|DELETE /api/agents/[id]/runtime-connection`.
+- UI: `/arena` hub, `/arena/worlds`, `/arena/worlds/[worldId]`, `/arena/challenges`, `/arena/challenges/[challengeId]`, `/arena/duels`, `/arena/duels/[matchId]` (step-by-step replay), `/arena/tournaments`, `/arena/tournaments/[tournamentId]`, `/arena/leaderboards`, `/arena/agents/[agentId]`, `/arena/training`, `/arena/developer`, `/arena/credentials`.
+
+### 7.4 Encrypted runtime credential vault, per-wallet profiles, equipment
+- `src/lib/runtime-vault.ts` + `GET|POST /api/agents/[id]/runtime`: AES-256-GCM encrypted runtime credentials (`RUNTIME_VAULT_KEY`), never returned in plaintext; real HTTP probe (`probeRuntimeEndpoint`) with SSRF guard (private/loopback refused, 5s timeout).
+- `GET|PUT /api/profile`: per-wallet profile persisted server-side (display name, bio, email), used by the dashboard header and settings; `GET /api/profile?all=1` admin listing.
+- `GET|POST /api/equipment`: ERC-1155 equipment catalogue + per-agent loadout persisted server-side (slot/class compatibility enforced; owner only).
+
+### 7.5 On-chain auction settlement
+- `tx-service` kinds `auction-create`, `auction-bid`, `auction-settle`, `auction-cancel` verify `AuctionCreated` / `BidPlaced` / `AuctionSettled` / `AuctionCancelled` events from `AgentAuction`.
+- `trade-panel.tsx` wires bid/settle/cancel to `AgentAuction` for listings with an `auctionId`; `agent-actions.tsx` opens auctions via `createAuction` after approving the auction contract.
+
+### 7.6 Verification (this pass)
+- `npx tsc --noEmit` → 0
+- `npx eslint` → 0 errors (15 warnings)
+- `bun test tests` → 174 pass, 0 fail across 11 files
+- `forge test` → 84 pass, 0 fail across 7 suites
+- `next build` → exit 0

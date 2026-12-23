@@ -48,8 +48,8 @@ export function AgentPortrait({
   }));
 
   return (
-    <div className={cn("relative overflow-hidden", className)}>
-      <svg viewBox="0 0 240 240" className="size-full" role="img" aria-label={`Agent portrait — ${type}`}>
+    <div className={cn("agent-portrait-bg relative overflow-hidden", className)}>
+      <svg viewBox="0 0 240 240" className="agent-portrait-svg size-full" role="img" aria-label={`Agent portrait — ${type}`}>
         <defs>
           <radialGradient id={`${gid}bg`} cx="50%" cy="42%" r="75%">
             <stop offset="0%" stopColor={p} stopOpacity={0.16 * intensity} />

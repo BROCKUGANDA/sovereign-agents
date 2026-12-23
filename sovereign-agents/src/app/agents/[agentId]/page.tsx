@@ -199,6 +199,9 @@ export default async function AgentDetailPage({ params }: { params: Params }) {
                 <StatusPill status={agent.rarity} />
                 <StatusPill status={agent.status} />
                 <ChainBadge chainId={agent.chainId} />
+                <Link href={`/agents/${agent.id}/passport`} className="inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent/10 px-3 py-1 text-[11px] font-medium text-accent transition-colors hover:border-accent/70">
+                  Agent Passport
+                </Link>
                 {collection && (
                   <Link href={`/collections/${collection.id}`}>
                     <Badge tone="violet">{collection.name}</Badge>

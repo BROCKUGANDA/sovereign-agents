@@ -16,6 +16,7 @@ const target = path.join(root, "src", "lib", "chain", "artifacts.json");
 
 const CONTRACTS = [
   "AgentIdentityNFT",
+  "AgentIdentityNFTV2",
   "AgentAssetCollection",
   "AgentMarketplace",
   "AgentAuction",

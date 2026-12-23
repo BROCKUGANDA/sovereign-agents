@@ -6,10 +6,15 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Bell, Check, ChevronDown, Clock, Copy, LogOut, ExternalLink, Settings, Wallet as WalletIcon } from "lucide-react";
 import { useWallet } from "@/stores/wallet";
 import { CHAINS, chainById } from "@/lib/catalog";
+import { NETWORKS, networkByChainId } from "@/lib/networks";
+import { PUBLIC_RPC_PATHS } from "@/lib/chain/public-config";
+import { getWagmiConfig } from "@/lib/chain/wagmi";
+import { switchToChain } from "@/lib/chain/client-tx";
 import { ConnectModal } from "./connect-modal";
 import { TxHistoryModal } from "./tx-history";
 import { BalanceBreakdownModal } from "./balance-breakdown";
 import { Identicon } from "@/components/ui/address";
+import { NetworkLogo } from "@/components/ui/network-logo";
 import { truncateAddress } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { AppNotification } from "@/lib/types";
@@ -20,9 +25,13 @@ import { TimeAgo } from "@/components/ui/time";
 export function NetworkSwitcher({ className }: { className?: string }) {
   const chainId = useWallet((s) => s.chainId);
   const setChain = useWallet((s) => s.setChain);
+  const address = useWallet((s) => s.address);
   const [open, setOpen] = useState(false);
+  const [switching, setSwitching] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const chain = chainById(chainId);
+  const activeNet = networkByChainId(chainId);
 
   useEffect(() => {
     const h = (e: MouseEvent) => {
@@ -32,14 +41,43 @@ export function NetworkSwitcher({ className }: { className?: string }) {
     return () => document.removeEventListener("mousedown", h);
   }, []);
 
+  const choose = async (targetChainId: number) => {
+    if (targetChainId === chainId) {
+      setOpen(false);
+      return;
+    }
+    setSwitching(targetChainId);
+    setError(null);
+    try {
+      // 1. Ask the wallet to switch (adds the chain automatically when missing).
+      if (address) {
+        try {
+          await switchToChain(getWagmiConfig(), targetChainId);
+        } catch (e) {
+          // Wallet rejected or unavailable — the session can still switch to read-only
+          // network state, but we report the wallet error honestly.
+          setError(e instanceof Error ? e.message : "Wallet switch failed");
+        }
+      }
+      // 2. Persist the selected network on the signed session.
+      await setChain(targetChainId);
+      setOpen(false);
+    } finally {
+      setSwitching(null);
+    }
+  };
+
   return (
     <div ref={ref} className={cn("relative", className)}>
       <button
         onClick={() => setOpen((v) => !v)}
-        className="flex h-10 items-center gap-2 rounded-xl border border-line bg-raised/50 px-3.5 text-xs font-medium text-ink transition-colors hover:border-line"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={`Network: ${chain.name}. Switch network`}
+        className="flex h-10 items-center gap-2 rounded-xl border border-line bg-raised/50 px-3 text-xs font-medium text-ink transition-colors hover:border-accent/40"
       >
-        <span className="size-2 rounded-full" style={{ background: chain.color, boxShadow: `0 0 10px ${chain.color}` }} />
-        <span className="hidden sm:inline">{chain.name}</span>
+        <NetworkLogo chainId={chainId} size={16} />
+        <span className="hidden max-w-[104px] truncate sm:inline">{activeNet?.shortName ?? chain.name}</span>
         <ChevronDown className={cn("size-3.5 text-faint transition-transform", open && "rotate-180")} />
       </button>
       <AnimatePresence>
@@ -49,27 +87,41 @@ export function NetworkSwitcher({ className }: { className?: string }) {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 4, scale: 0.98 }}
             transition={{ duration: 0.16 }}
-            className="absolute right-0 top-12 z-50 w-56 overflow-hidden rounded-xl border border-line bg-panel shadow-[0_24px_60px_-16px_rgba(0,0,0,0.85)]"
+            role="listbox"
+            aria-label="Select network"
+            className="absolute right-0 top-12 z-50 max-h-[min(70vh,520px)] w-72 overflow-y-auto rounded-xl border border-line bg-panel shadow-[0_24px_60px_-16px_rgba(0,0,0,0.85)]"
           >
-            <div className="micro border-b border-line px-4 py-2.5">Switch network</div>
-            {CHAINS.map((c) => (
+            <div className="micro border-b border-line px-4 py-2.5">Switch network · multichain</div>
+            {NETWORKS.map((n) => (
               <button
-                key={c.id}
-                onClick={() => {
-                  setChain(c.id);
-                  setOpen(false);
-                }}
+                key={n.key}
+                role="option"
+                aria-selected={n.chainId === chainId}
+                disabled={switching !== null}
+                onClick={() => void choose(n.chainId)}
                 className={cn(
-                  "flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm transition-colors hover:bg-raised/60",
-                  c.id === chainId ? "text-ink" : "text-muted"
+                  "flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm transition-colors hover:bg-raised/60 disabled:opacity-60",
+                  n.chainId === chainId ? "text-ink" : "text-muted"
                 )}
               >
-                <span className="size-2 rounded-full" style={{ background: c.color }} />
-                <span className="flex-1">{c.name}</span>
-                {c.testnet && <span className="micro !text-[8px]">test</span>}
-                {c.id === chainId && <Check className="size-3.5 text-accent" />}
+                <NetworkLogo chainId={n.chainId} size={18} />
+                <span className="flex-1 truncate">{n.name}</span>
+                {switching === n.chainId ? (
+                  <span className="size-3.5 animate-spin rounded-full border-2 border-accent border-t-transparent" aria-label="Switching" />
+                ) : (
+                  <>
+                    {n.testnet && <span className="micro !text-[8px]">{n.chainId === 31337 ? "devnet" : "test"}</span>}
+                    {n.chainId === chainId && <Check className="size-3.5 text-accent" />}
+                  </>
+                )}
               </button>
             ))}
+            <div className="border-t border-line px-4 py-2.5">
+              <Link href="/networks" className="text-[11px] font-medium text-cyanx hover:underline" onClick={() => setOpen(false)}>
+                Live network directory &amp; contract addresses →
+              </Link>
+              {error && <p className="mt-1.5 text-[11px] leading-relaxed text-gold">{error}</p>}
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -218,13 +270,16 @@ export function AccountMenu() {
                 <Identicon seed={address} size={34} />
                 <div className="min-w-0">
                   <p className="truncate font-mono text-xs text-ink">{truncateAddress(address, 6)}</p>
-                  <p className="micro !text-[8px] mt-0.5">{chainById(chainId).name} · {provider ?? "wallet"}</p>
+                  <p className="micro !text-[8px] mt-0.5 flex items-center gap-1.5">
+                    <NetworkLogo chainId={chainId} size={10} />
+                    {networkByChainId(chainId)?.name ?? chainById(chainId).name} · {provider ?? "wallet"}
+                  </p>
                 </div>
               </div>
               <div className="mt-3 flex items-baseline justify-between rounded-lg border border-line bg-obsidian/60 px-3 py-2">
                 <span className="micro !text-[8px]">Balance</span>
                 <span className="font-display text-sm font-semibold text-accent">
-                  {balance !== null ? `${balance.toFixed(2)} ETH` : "…"}
+                  {balance !== null ? `${balance.toFixed(4)} ${networkByChainId(chainId)?.symbol ?? "ETH"}` : "…"}
                 </span>
               </div>
             </div>

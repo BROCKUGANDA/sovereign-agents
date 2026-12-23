@@ -17,10 +17,21 @@ export function formatEth(n?: number, maxDigits = 3): string {
   });
 }
 
-export function ethToUsd(n?: number): string {
-  if (n === undefined || n === null) return "—";
-  const rate = 3480;
+/**
+ * Format a USD value. Pass the live rate (ETH/USD from CoinGecko via the
+ * price store) — there is no hard-coded rate; without a live quote the
+ * value is an em dash rather than a fabricated number.
+ */
+export function ethToUsd(n?: number, rate?: number | null): string {
+  if (n === undefined || n === null || rate === undefined || rate === null) return "—";
   const usd = n * rate;
+  if (usd >= 1000) return `$${usd.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+  return `$${usd.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+}
+
+/** Format a raw USD amount. */
+export function formatUsd(usd?: number | null): string {
+  if (usd === undefined || usd === null || !Number.isFinite(usd)) return "—";
   if (usd >= 1000) return `$${usd.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
   return `$${usd.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
 }

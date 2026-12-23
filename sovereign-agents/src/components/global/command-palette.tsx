@@ -98,6 +98,10 @@ function PaletteDialog() {
       { id: "nav-destinations", group: "Navigate", label: "Metaverse Destinations", icon: <Globe className="size-4" />, run: () => nav("/metaverse/destinations") },
       { id: "nav-deployments", group: "Navigate", label: "Deployments", icon: <BarChart3 className="size-4" />, run: () => nav("/metaverse/deployments") },
       { id: "nav-favorites", group: "Navigate", label: "My Favorites", icon: <Heart className="size-4" />, run: () => nav("/dashboard/favorites") },
+      { id: "nav-arena", group: "Navigate", label: "The Arena", icon: <Sparkles className="size-4" />, run: () => nav("/arena") },
+      { id: "nav-genesis", group: "Navigate", label: "Genesis Protocol", icon: <Sparkles className="size-4" />, run: () => nav("/genesis") },
+      { id: "nav-networks", group: "Navigate", label: "Networks (multichain)", icon: <Globe className="size-4" />, run: () => nav("/networks") },
+      { id: "nav-changelog", group: "Navigate", label: "Changelog & News", icon: <FileText className="size-4" />, run: () => nav("/changelog") },
       { id: "nav-watchlist", group: "Navigate", label: "Watchlist", icon: <BookOpen className="size-4" />, run: () => nav("/dashboard/watchlist") },
       {
         id: "act-theme",
@@ -323,8 +327,8 @@ export function PaletteTrigger({ className }: { className?: string }) {
       )}
     >
       <Search className="size-4" aria-hidden="true" />
-      <span className="hidden text-[13px] xl:inline">Search…</span>
-      <kbd className="hidden rounded-md border border-line bg-raised/60 px-1.5 py-0.5 font-mono text-[10px] text-faint xl:block">
+      <span className="hidden text-[13px] min-[1536px]:inline">Search…</span>
+      <kbd className="hidden rounded-md border border-line bg-raised/60 px-1.5 py-0.5 font-mono text-[10px] text-faint min-[1536px]:block">
         {isMac ? "⌘K" : "Ctrl K"}
       </kbd>
     </button>

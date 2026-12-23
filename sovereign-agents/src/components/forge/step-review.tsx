@@ -22,7 +22,7 @@ import { useTx } from "@/components/providers";
 import { useToast } from "@/components/ui/toast";
 import { useWallet } from "@/stores/wallet";
 import { getWagmiConfig } from "@/lib/chain/wagmi";
-import { mintIdentityOnChain } from "@/lib/chain/client-tx";
+import { mintIdentityWithVoucherOnChain } from "@/lib/chain/client-tx";
 import { useDraft, slugify } from "@/stores/draft";
 import { WizardFooter, useMounted } from "@/components/forge/wizard-shell";
 import { capById, CATEGORIES, RUNTIME_PROVIDERS } from "@/lib/catalog";
@@ -104,6 +104,23 @@ export function ReviewStep() {
         snapshot.agentId = agent.id;
         update({ agentId });
       }
+      // 1. Server-authoritative genesis preparation: resolves the tier from
+      // policy, reserves an edition and signs the EIP-712 supply voucher.
+      const prepRes = await fetch(`/api/agents/${agentId}/prepare-mint`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ source: "creator", idempotencyKey: `forge:${agentId}` }),
+      });
+      const prep = (await prepRes.json().catch(() => ({}))) as {
+        voucher?: import("@/lib/chain/client-tx").MintVoucherInput;
+        voucherSignature?: string;
+        record?: { tier: string; editionNumber: number; supplyCap: number };
+        detail?: string;
+        title?: string;
+      };
+      if (!prepRes.ok || !prep.voucher || !prep.voucherSignature) {
+        throw new Error(prep.detail ?? prep.title ?? "The genesis policy rejected this mint.");
+      }
       const config = getWagmiConfig();
       const metadataURI = `${window.location.origin}/api/agents/${agentId}/metadata`;
       runTx({
@@ -111,13 +128,14 @@ export function ReviewStep() {
         title: `Mint ${draft.name.trim()} as ERC-721`,
         payload: { agentId },
         summary: [
-          { label: "Standard", value: "ERC-721 · AgentIdentityNFT" },
+          { label: "Standard", value: "ERC-721 - AgentIdentityNFTV2 (platform voucher)" },
+          { label: "Genesis tier", value: `${(prep.record?.tier ?? "initiate").toUpperCase()} - edition #${prep.record?.editionNumber ?? 1}${prep.record?.supplyCap ? ` / ${prep.record.supplyCap}` : ""}` },
           { label: "Royalty", value: `${draft.royaltyBps / 100}% (ERC-2981)` },
           { label: "Vessel", value: `${draft.form.type} · ${draft.form.primary}` },
           { label: "Metadata", value: metadataURI },
         ],
         chainId,
-        send: () => mintIdentityOnChain(config, metadataURI, (address ?? "0x0000000000000000000000000000000000000000") as `0x${string}`, draft.royaltyBps),
+        send: () => mintIdentityWithVoucherOnChain(config, prep.voucher!, prep.voucherSignature!, metadataURI, (address ?? "0x0000000000000000000000000000000000000000") as `0x${string}`, draft.royaltyBps),
         onSuccess: async () => {
           try {
             const r = await fetch(`/api/agents/${agentId}`);
@@ -210,13 +228,19 @@ export function ReviewStep() {
             transition={{ delay: 0.45 }}
             className="mt-10 flex flex-wrap items-center justify-center gap-3"
           >
-            <Button variant="primary" size="lg" href={`/agents/${minted.agentId}`} trailing={<ArrowUpRight className="size-4" />}>
+            <Button variant="primary" size="lg" href={`/genesis/reveal/${minted.agentId}`} trailing={<ArrowUpRight className="size-4" />}>
+              Play genesis reveal
+            </Button>
+            <Button variant="secondary" size="lg" href={`/agents/${minted.agentId}`}>
               View your agent
             </Button>
             <Button variant="secondary" size="lg" href={`/studio/${minted.agentId}`}>
               Open in Studio
             </Button>
-            <Button variant="outline" size="lg" href="/metaverse">
+            <Button variant="outline" size="lg" href={`/arena/training`}>
+              Test in the Arena
+            </Button>
+            <Button variant="ghost" size="lg" href="/metaverse">
               Deploy to metaverse
             </Button>
           </motion.div>

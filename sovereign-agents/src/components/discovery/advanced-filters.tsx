@@ -3,6 +3,7 @@
 import { useId, useState, useSyncExternalStore } from "react";
 import { ChevronDown, SlidersHorizontal, X } from "lucide-react";
 import { CAPABILITIES, CHAINS } from "@/lib/catalog";
+import { NetworkLogo } from "@/components/ui/network-logo";
 import { Chip, Select } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
@@ -158,7 +159,10 @@ export function AdvancedFilters({
             </Chip>
             {CHAINS.map((c) => (
               <Chip key={c.id} active={chain === String(c.id)} onClick={() => onChain(String(c.id))}>
-                {c.name}
+                <span className="inline-flex items-center gap-1.5">
+                  <NetworkLogo chainId={c.id} size={12} />
+                  {c.name}
+                </span>
               </Chip>
             ))}
           </div>

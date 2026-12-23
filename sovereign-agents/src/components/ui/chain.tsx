@@ -1,8 +1,11 @@
 import { chainById } from "@/lib/catalog";
+import { networkByChainId } from "@/lib/networks";
 import { cn } from "@/lib/utils";
+import { NetworkLogo } from "./network-logo";
 
 export function ChainBadge({ chainId, className, short = true }: { chainId?: number; className?: string; short?: boolean }) {
   const chain = chainById(chainId);
+  const net = networkByChainId(chainId);
   return (
     <span
       className={cn(
@@ -10,7 +13,11 @@ export function ChainBadge({ chainId, className, short = true }: { chainId?: num
         className
       )}
     >
-      <span className="size-1.5 rounded-full" style={{ background: chain.color, boxShadow: `0 0 8px ${chain.color}` }} />
+      {net ? (
+        <NetworkLogo chainId={chainId} size={12} />
+      ) : (
+        <span className="size-1.5 rounded-full" style={{ background: chain.color, boxShadow: `0 0 8px ${chain.color}` }} />
+      )}
       {short ? chain.name : `${chain.name} · ${chain.symbol}`}
     </span>
   );

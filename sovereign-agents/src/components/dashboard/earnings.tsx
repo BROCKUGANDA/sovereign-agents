@@ -15,7 +15,6 @@ import { AddressChip, EthPrice } from "@/components/ui/address";
 import { Badge, StatusPill } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Chip, Field, Select } from "@/components/ui/input";
-import { hashSeed } from "@/lib/utils";
 import type { ActivityEvent, Agent, License } from "@/lib/types";
 
 interface Portfolio {
@@ -25,8 +24,6 @@ interface Portfolio {
   };
 }
 
-const MONTHLY_REVENUE = [0.42, 0.61, 0.55, 0.83, 0.71, 1.12, 0.96, 1.34, 1.21, 1.58, 1.72, 2.05];
-const PENDING_PAYOUT = 0.84;
 const PERIODS = [7, 30, 90] as const;
 type Period = (typeof PERIODS)[number];
 const DAY_MS = 86_400_000;
@@ -109,7 +106,7 @@ export function Earnings() {
       const idx = Math.floor((new Date(e.at).getTime() - start) / DAY_MS);
       if (idx >= 0 && idx < DAYS) buckets[idx].v += e.amountEth;
     }
-    return buckets.map((b) => ({ t: b.t, v: Math.round((b.v + (hashSeed(`ernd-${b.t}`) % 22) / 1000) * 1000) / 1000 }));
+    return buckets.map((b) => ({ t: b.t, v: Math.round(b.v * 1000) / 1000 }));
   }, [royaltyEvents]);
 
   const sliced = useMemo(() => daily.slice(daily.length - period), [daily, period]);
@@ -131,16 +128,19 @@ export function Earnings() {
   }, [royaltyEvents]);
   const maxAgentRevenue = Math.max(0.001, ...revenueByAgent.map((r) => r.total));
 
+  /* Royalties settle directly on-chain (ERC-2981 distributes at sale time) —
+     nothing is held by the platform, so there is no pending payout balance. */
+  const totalEarned = Math.round((totalRoyalties + licenseRevenue) * 1000) / 1000;
   const withdraw = () => {
     setWithdrawing(true);
     setTimeout(() => {
       setWithdrawing(false);
       toast({
-        kind: "chain",
-        title: "Payout requested",
-        body: `${PENDING_PAYOUT} ETH queued for withdrawal — settlement lands within 2 blocks. Auto-threshold set at ${threshold} ETH.`,
+        kind: "info",
+        title: "No withdrawal required",
+        body: `Royalties settle atomically to your wallet at each sale; license revenue is paid direct. Threshold preference (${threshold} ETH) saved locally.`,
       });
-    }, 900);
+    }, 400);
   };
 
   const loading = analytics.loading || licenses.loading;
@@ -175,10 +175,10 @@ export function Earnings() {
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-          <Stat label="Total royalties" value={<EthPrice eth={totalRoyalties} size="lg" />} delta="+12.4%" sub="30d change" />
+          <Stat label="Total royalties" value={<EthPrice eth={totalRoyalties} size="lg" />} sub="lifetime" />
           <Stat label="License revenue" value={<EthPrice eth={Math.round(licenseRevenue * 100) / 100} size="lg" />} sub={`${issuedLicenses.length} licenses issued`} />
-          <Stat label="Pending payouts" value={<EthPrice eth={PENDING_PAYOUT} size="lg" />} sub="available now" />
-          <Stat label="30d change" value="+12.4%" delta="+12.4%" sub="vs prior 30d" />
+          <Stat label="Total earned" value={<EthPrice eth={totalEarned} size="lg" />} sub="royalties + licenses" />
+          <Stat label="Earnings events" value={royaltyEvents.length} sub="royalties + licenses" />
         </div>
       )}
 
@@ -260,8 +260,8 @@ export function Earnings() {
             <div className="micro">Payout</div>
             <div className="mt-3 flex items-center justify-between">
               <div>
-                <div className="font-display text-2xl font-semibold text-ink">{PENDING_PAYOUT} ETH</div>
-                <div className="mt-1 font-mono text-[10px] uppercase tracking-[0.14em] text-faint">available</div>
+                <div className="font-display text-2xl font-semibold text-ink">{totalEarned} ETH</div>
+                <div className="mt-1 font-mono text-[10px] uppercase tracking-[0.14em] text-faint">total earned</div>
               </div>
               <Coins className="size-8 text-gold" />
             </div>
@@ -285,13 +285,13 @@ export function Earnings() {
 
           <Panel className="p-5">
             <div className="flex items-center justify-between">
-              <div className="micro">Monthly revenue · 12mo</div>
-              <span className="text-sm font-medium text-gold">2.05 ETH</span>
+              <div className="micro">Daily earnings · {period}d</div>
+              <span className="text-sm font-medium text-gold">{Math.round(periodTotal * 1000) / 1000} ETH</span>
             </div>
-            <Sparkline data={MONTHLY_REVENUE} className="mt-4" height={56} color="#f2c76e" />
+            <Sparkline data={sliced.map((p) => p.v)} className="mt-4" height={56} color="#f2c76e" />
             <div className="mt-2 flex justify-between font-mono text-[10px] text-faint">
-              <span>JAN</span>
-              <span>DEC</span>
+              <span>{period}d ago</span>
+              <span>NOW</span>
             </div>
           </Panel>
         </div>

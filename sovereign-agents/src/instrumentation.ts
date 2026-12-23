@@ -22,7 +22,11 @@ export async function register() {
       console.log(
         `[sovereign] boot · db=${result.dbSource} · chain=${result.chain?.deployed ? "deployed" : "not-deployed"}${
           result.chain?.error ? ` (${result.chain.error})` : ""
-        }${result.bootstrap ? ` · bootstrap minted=${result.bootstrap.minted} orders=${result.bootstrap.orders}` : ""}`
+        }${result.bootstrap ? ` · bootstrap minted=${result.bootstrap.minted} orders=${result.bootstrap.orders}` : ""}${
+          result.multichain && result.multichain.length
+            ? ` · multichain=${result.multichain.map((m) => `${m.key}:${m.status}`).join(",")}`
+            : ""
+        }`
       );
     }
   } catch (e) {

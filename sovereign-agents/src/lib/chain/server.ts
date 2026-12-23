@@ -4,6 +4,10 @@
  *
  * No transaction is ever fabricated here. Every hash that reaches the
  * application state must be a confirmed receipt on the configured chain.
+ *
+ * Multichain: the same helpers work against the configured active network
+ * (RPC_URL / CHAIN_ID) and against any network from the registry
+ * (src/lib/networks.ts) when a `chainCtx` is supplied.
  */
 import {
   createPublicClient,
@@ -22,9 +26,51 @@ import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 import { setChainDeployment, isAdminAddress } from "@/lib/db";
 import type { ChainDeployment } from "@/lib/db";
 import artifacts from "./artifacts.json";
+import { NETWORKS, networkByChainId } from "@/lib/networks";
+
+function alchemyRpcUrl(host: string): string | null {
+  const key = process.env.ALCHEMY_API_KEY?.trim();
+  return key ? `https://${host}.g.alchemy.com/v2/${key}` : null;
+}
+
+/** Runtime deployment context for a network: rpc, chain id, name, explorer, symbol. */
+export interface ChainCtx {
+  chainId: number;
+  name: string;
+  rpcUrl: string;
+  explorerUrl: string;
+  symbol: string;
+}
+
+/** Context for the active (primary) chain from env / defaults. */
+export function getChainCtx(): ChainCtx {
+  const net = networkByChainId(chainId());
+  return {
+    chainId: chainId(),
+    name: chainName(),
+    rpcUrl: rpcUrl() || "http://127.0.0.1:8545",
+    explorerUrl: explorerUrl() || net?.explorerUrl || "",
+    symbol: net?.symbol || "ETH",
+  };
+}
+
+/** Context for a registry network (key) — uses Alchemy when ALCHEMY_API_KEY is set. */
+export function getNetworkCtx(key: string): ChainCtx | null {
+  const net = NETWORKS.find((n) => n.key === key);
+  if (!net) return null;
+  if (net.alchemyHost) {
+    const url = alchemyRpcUrl(net.alchemyHost);
+    if (!url) return null;
+    return { chainId: net.chainId, name: net.name, rpcUrl: url, explorerUrl: net.explorerUrl, symbol: net.symbol };
+  }
+  const ctx = getChainCtx();
+  if (ctx.chainId !== net.chainId) return null;
+  return ctx;
+}
 
 export type ContractName =
   | "AgentIdentityNFT"
+  | "AgentIdentityNFTV2"
   | "AgentAssetCollection"
   | "AgentMarketplace"
   | "AgentAuction"
@@ -61,19 +107,21 @@ export function explorerUrl(): string {
   return process.env.EXPLORER_URL || process.env.NEXT_PUBLIC_EXPLORER_URL || "";
 }
 
-export function getChainDefinition() {
+export function getChainDefinition(ctx?: ChainCtx) {
+  const c = ctx ?? getChainCtx();
   return defineChain({
-    id: chainId(),
-    name: chainName(),
-    nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-    rpcUrls: { default: { http: [rpcUrl() || "http://127.0.0.1:8545"] } },
-    blockExplorers: explorerUrl() ? { default: { name: "Explorer", url: explorerUrl() } } : undefined,
+    id: c.chainId,
+    name: c.name,
+    nativeCurrency: { name: "Ether", symbol: c.symbol, decimals: 18 },
+    rpcUrls: { default: { http: [c.rpcUrl] } },
+    blockExplorers: c.explorerUrl ? { default: { name: "Explorer", url: c.explorerUrl } } : undefined,
     testnet: true,
   });
 }
 
 const g = globalThis as unknown as {
   __SA_PUBLIC_CLIENT__?: PublicClient;
+  __SA_PUBLIC_CLIENTS__?: Map<string, PublicClient>;
   __SA_ENSURING__?: Promise<ChainStatus>;
 };
 
@@ -89,16 +137,29 @@ export interface ChainStatus {
   error?: string;
 }
 
-export function getPublicClient(): PublicClient | null {
-  const url = rpcUrl();
-  if (!url) return null;
-  if (!g.__SA_PUBLIC_CLIENT__) {
-    g.__SA_PUBLIC_CLIENT__ = createPublicClient({
-      chain: getChainDefinition(),
-      transport: http(url, { timeout: 10_000, retryCount: 1 }),
-    }) as PublicClient;
+export function getPublicClient(ctx?: ChainCtx): PublicClient | null {
+  if (!ctx) {
+    const url = rpcUrl();
+    if (!url) return null;
+    if (!g.__SA_PUBLIC_CLIENT__) {
+      g.__SA_PUBLIC_CLIENT__ = createPublicClient({
+        chain: getChainDefinition(),
+        transport: http(url, { timeout: 10_000, retryCount: 1 }),
+      }) as PublicClient;
+    }
+    return g.__SA_PUBLIC_CLIENT__;
   }
-  return g.__SA_PUBLIC_CLIENT__;
+  if (!ctx.rpcUrl) return null;
+  g.__SA_PUBLIC_CLIENTS__ ??= new Map();
+  let client = g.__SA_PUBLIC_CLIENTS__.get(ctx.rpcUrl);
+  if (!client) {
+    client = createPublicClient({
+      chain: getChainDefinition(ctx),
+      transport: http(ctx.rpcUrl, { timeout: 15_000, retryCount: 1 }),
+    }) as PublicClient;
+    g.__SA_PUBLIC_CLIENTS__.set(ctx.rpcUrl, client);
+  }
+  return client;
 }
 
 function getDeployerKey(): `0x${string}` | null {
@@ -253,13 +314,14 @@ async function ensureChainReadyInner(): Promise<ChainStatus> {
   }
 }
 
-async function deployOne(name: ContractName, args: unknown[], deployer: PrivateKeyAccount): Promise<`0x${string}`> {
+async function deployOne(name: ContractName, args: unknown[], deployer: PrivateKeyAccount, ctx?: ChainCtx): Promise<`0x${string}`> {
+  const c = ctx ?? getChainCtx();
   const wallet = createWalletClient({
     account: deployer,
-    chain: getChainDefinition(),
-    transport: http(rpcUrl()!),
+    chain: getChainDefinition(c),
+    transport: http(c.rpcUrl),
   });
-  const client = getPublicClient()!;
+  const client = getPublicClient(ctx)!;
   const hash = await wallet.deployContract({
     abi: ARTIFACTS[name].abi as never,
     bytecode: ARTIFACTS[name].bytecode as `0x${string}`,
@@ -272,43 +334,49 @@ async function deployOne(name: ContractName, args: unknown[], deployer: PrivateK
   return receipt.contractAddress;
 }
 
-/** Deploy the entire contract suite. */
-export async function deploySuite(deployer: PrivateKeyAccount): Promise<ChainDeployment> {
-  const client = getPublicClient()!;
+/** Deploy the entire contract suite (on the active chain, or the given network context). */
+export async function deploySuite(deployer: PrivateKeyAccount, ctx?: ChainCtx): Promise<ChainDeployment> {
+  const c = ctx ?? getChainCtx();
+  const client = getPublicClient(ctx)!;
   const admin = deployer.address;
   const minter = deployer.address;
   const treasury = deployer.address;
   const royaltyReceiver = deployer.address;
 
+  // V2 is the live identity contract: every public mint requires a
+  // platform-signed EIP-712 voucher enforcing tier and supply on-chain.
   const identity = await deployOne(
-    "AgentIdentityNFT",
+    "AgentIdentityNFTV2",
     ["Sovereign Agents", "SOVAG", admin, minter, royaltyReceiver, 500, 1000, 0],
-    deployer
+    deployer,
+    ctx
   );
   const assets = await deployOne(
     "AgentAssetCollection",
     ["https://agents.aiazimara.com/api/ipfs/{id}", admin, minter, 1000],
-    deployer
+    deployer,
+    ctx
   );
   const marketplace = await deployOne(
     "AgentMarketplace",
     [identity, admin, treasury, 250, 1000],
-    deployer
+    deployer,
+    ctx
   );
-  const auction = await deployOne("AgentAuction", [identity, admin, treasury, 250, 1000], deployer);
-  const license = await deployOne("AgentLicenseRegistry", [admin, identity], deployer);
-  const delegation = await deployOne("AgentDelegationRegistry", [admin, identity], deployer);
-  const fees = await deployOne("PlatformFeeManager", [admin, treasury, 250, 1000, 172800], deployer);
+  const auction = await deployOne("AgentAuction", [identity, admin, treasury, 250, 1000], deployer, ctx);
+  const license = await deployOne("AgentLicenseRegistry", [admin, identity], deployer, ctx);
+  const delegation = await deployOne("AgentDelegationRegistry", [admin, identity], deployer, ctx);
+  const fees = await deployOne("PlatformFeeManager", [admin, treasury, 250, 1000, 172800], deployer, ctx);
 
   // Sanity: identity has code
   const code = await client.getCode({ address: identity });
   if (!code || code === "0x") throw new Error("Identity contract missing after deployment");
 
   return {
-    chainId: chainId(),
-    name: chainName(),
-    rpcUrl: rpcUrl()!,
-    explorerUrl: explorerUrl(),
+    chainId: c.chainId,
+    name: c.name,
+    rpcUrl: c.rpcUrl,
+    explorerUrl: c.explorerUrl,
     deployedAt: new Date().toISOString(),
     deployer: deployer.address,
     contracts: {

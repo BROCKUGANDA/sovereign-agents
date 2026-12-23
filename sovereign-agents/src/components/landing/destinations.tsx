@@ -103,9 +103,9 @@ export function ExchangeSpotlight({
               description="Signed orders, atomic settlement, ERC-2981 royalties on every sale. Fixed-price, auctions, offers and bundles — with transparent fees and complete receipts."
             />
             <div className="mt-8 grid grid-cols-3 gap-4">
-              <Stat label="24h volume" value={`${Math.round(stats.volumeEth * 0.18 * 10) / 10} ETH`} delta="+12.4%" />
-              <Stat label="Collection floor" value={`${stats.floors} ETH`} delta="+2.1%" />
-              <Stat label="Listed agents" value={`${stats.agents * 3}`} delta="+8" />
+              <Stat label="Exchange volume" value={`${stats.volumeEth} ETH`} />
+              <Stat label="Collection floor" value={`${stats.floors} ETH`} />
+              <Stat label="Agents in registry" value={`${stats.agents}`} />
             </div>
           </div>
           <div className="panel relative overflow-hidden p-6">

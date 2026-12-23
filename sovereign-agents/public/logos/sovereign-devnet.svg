@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" role="img" aria-label="Sovereign Devnet">
+  <defs>
+    <linearGradient id="sd-g" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2ee6a8"/>
+      <stop offset="0.55" stop-color="#3fd9ff"/>
+      <stop offset="1" stop-color="#8f7bff"/>
+    </linearGradient>
+  </defs>
+  <circle cx="12" cy="12" r="9.5" fill="none" stroke="url(#sd-g)" stroke-width="2"/>
+  <ellipse cx="12" cy="12" rx="9.5" ry="3.6" fill="none" stroke="#3fd9ff" stroke-width="1.5" transform="rotate(-24 12 12)"/>
+  <circle cx="12" cy="12" r="3.1" fill="url(#sd-g)"/>
+</svg>

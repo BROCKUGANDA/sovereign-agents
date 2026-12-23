@@ -4,6 +4,7 @@ import { getTx } from "@/lib/db";
 import { StatusPill, Badge } from "@/components/ui/badge";
 import { Panel } from "@/components/ui/panel";
 import { chainById } from "@/lib/catalog";
+import { networkByChainId, explorerTxUrl } from "@/lib/networks";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +13,8 @@ export default async function TxDetailPage({ params }: { params: Promise<{ hash:
   const tx = getTx(hash);
   if (!tx) notFound();
   const chain = chainById(tx.chainId);
+  const net = networkByChainId(tx.chainId);
+  const external = explorerTxUrl(net, tx.hash);
 
   const rows: [string, string][] = [
     ["Transaction hash", tx.hash],
@@ -20,7 +23,8 @@ export default async function TxDetailPage({ params }: { params: Promise<{ hash:
     ["Timestamp", new Date(tx.createdAt).toLocaleString()],
     ["From", tx.from],
     ["To", tx.to ?? "—"],
-    ["Value", `${tx.valueEth} ETH`],
+    ["Value", `${tx.valueEth} ${net?.symbol ?? "ETH"}`],
+    ["Explorer", external ?? "— (devnet — no public explorer)"],
     ["Gas price", tx.gasGwei ? `${tx.gasGwei.toFixed(1)} gwei` : "~14 gwei (est.)"],
     ["Chain", `${chain.name} · chain ID ${chain.id}`],
     ["Chain ID", String(tx.chainId)],

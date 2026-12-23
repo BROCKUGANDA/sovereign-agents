@@ -1,5 +1,6 @@
 import type { Agent, ActivityEvent, ProvenanceEvent } from "@/lib/types";
 import { capById } from "@/lib/catalog";
+import { tierForAgent } from "@/lib/genesis";
 import { TimeAgo } from "@/components/ui/time";
 import { cn, hashSeed } from "@/lib/utils";
 import { AgentPortrait } from "./portrait";
@@ -15,6 +16,12 @@ export function AgentCard({
   listType,
   className,
   compact,
+  verifiedRank = "Unverified",
+  verifiedCapabilities = [],
+  exhibitionOnly = false,
+  originLabel,
+  editionLabel,
+  hasVerifiedRuntime = false,
 }: {
   agent: Agent;
   creatorName?: string;
@@ -22,6 +29,13 @@ export function AgentCard({
   listType?: "fixed" | "auction";
   className?: string;
   compact?: boolean;
+  /** Capability rank derived ONLY from verified runtime matches (never genesis rarity). */
+  verifiedRank?: string;
+  verifiedCapabilities?: string[];
+  exhibitionOnly?: boolean;
+  originLabel?: string;
+  editionLabel?: string;
+  hasVerifiedRuntime?: boolean;
 }) {
   return (
     <a
@@ -37,11 +51,32 @@ export function AgentCard({
         <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-obsidian/90 to-transparent" />
         <div className="absolute left-3 top-3 flex flex-wrap gap-1.5">
           <StatusPill status={agent.rarity} />
+          <span
+            className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-[0.14em]"
+            style={{
+              borderColor: `${tierForAgent(agent).color}66`,
+              color: tierForAgent(agent).color,
+              backgroundColor: `${tierForAgent(agent).color}14`,
+            }}
+            title={`Genesis tier: ${tierForAgent(agent).name}`}
+          >
+            ✦ {tierForAgent(agent).name}
+          </span>
           {agent.status === "deployed" && <StatusPill status="deployed" />}
         </div>
-        {agent.runtime.status === "online" && (
-          <div className="absolute right-3 top-3">
-            <Badge tone="accent" dot>live runtime</Badge>
+        <div className="absolute right-3 top-3 flex flex-col items-end gap-1">
+          {agent.runtime.status === "online" && <Badge tone="accent" dot>live runtime</Badge>}
+          <span title="Capability rank from verified runtime matches only">
+            <Badge tone={verifiedRank === "Unverified" ? "outline" : "accent"}>
+              {verifiedRank}
+            </Badge>
+          </span>
+        </div>
+        {exhibitionOnly && (
+          <div className="absolute bottom-3 left-3">
+            <span title="Only simulated exhibition matches exist for this agent">
+              <Badge tone="gold">Exhibition only - unverified</Badge>
+            </span>
           </div>
         )}
         {priceEth !== undefined && (
@@ -66,11 +101,26 @@ export function AgentCard({
         <div className="mt-3 flex items-center justify-between gap-2">
           <span className="truncate text-xs text-faint">{creatorName ?? "unknown creator"}</span>
           <div className="flex gap-1">
-            {agent.capabilities.slice(0, 2).map((c) => (
-              <Badge key={c} tone="outline">{capById(c)?.short ?? c}</Badge>
-            ))}
+            {agent.capabilities.slice(0, 2).map((c) => {
+              const verified = verifiedCapabilities.includes(c);
+              return (
+                <span key={c} title={verified ? "Verified by a real runtime run" : "Declared only - not verified"}>
+                  <Badge tone={verified ? "accent" : "outline"}>
+                    {verified ? `${capById(c)?.short ?? c} verified` : (capById(c)?.short ?? c)}
+                  </Badge>
+                </span>
+              );
+            })}
           </div>
         </div>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-faint">
+          <span className="truncate">{originLabel ?? "Genesis pending"}</span>
+          <span className="font-mono">
+            {verifiedCapabilities.length} verified cap{verifiedCapabilities.length === 1 ? "" : "s"}
+            {editionLabel ? ` - ${editionLabel}` : ""}
+          </span>
+        </div>
+        {hasVerifiedRuntime && <span className="sr-only">Has current verified runtime credentials</span>}
       </div>
     </a>
   );

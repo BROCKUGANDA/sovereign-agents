@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { LogoMark } from "./logo";
 import { CHAINS } from "@/lib/catalog";
+import { NetworkLogo } from "@/components/ui/network-logo";
 
 const COLS: { title: string; links: { label: string; href: string }[] }[] = [
   {
@@ -31,6 +32,8 @@ const COLS: { title: string; links: { label: string; href: string }[] }[] = [
       { label: "API Reference", href: "/docs#api" },
       { label: "Smart Contracts", href: "/docs#contracts" },
       { label: "Sovereign Scan", href: "/scan" },
+      { label: "Networks", href: "/networks" },
+      { label: "Changelog & News", href: "/changelog" },
       { label: "Admin Console", href: "/admin" },
     ],
   },
@@ -69,10 +72,14 @@ export function Footer() {
             </p>
             <div className="mt-6 flex flex-wrap gap-2">
               {CHAINS.map((c) => (
-                <span key={c.id} className="inline-flex items-center gap-1.5 rounded-full border border-line bg-raised/40 px-2.5 py-1 font-mono text-[9px] uppercase tracking-wider text-muted">
-                  <span className="size-1.5 rounded-full" style={{ background: c.color }} />
+                <Link
+                  key={c.id}
+                  href={`/networks#network-${c.id === 31337 ? "devnet" : c.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-line bg-raised/40 px-2.5 py-1 font-mono text-[9px] uppercase tracking-wider text-muted transition-colors hover:border-accent/40 hover:text-ink"
+                >
+                  <NetworkLogo chainId={c.id} size={12} />
                   {c.name}
-                </span>
+                </Link>
               ))}
             </div>
           </div>
@@ -97,6 +104,10 @@ export function Footer() {
           </p>
           <p className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 font-mono text-[10px] tracking-wider text-faint md:justify-end">
             <span>© 2026 SOVEREIGN AGENTS — EVERY IDENTITY IS SOVEREIGN</span>
+            <span className="hidden text-line md:inline">|</span>
+            <Link href="/policies/privacy" className="hover:text-ink">Privacy</Link>
+            <span className="text-line">·</span>
+            <Link href="/policies/cookies" className="hover:text-ink">Cookies</Link>
             <span className="hidden text-line md:inline">|</span>
             <span>PRESS <kbd className="rounded border border-line bg-raised/50 px-1">⌘K</kbd> TO SEARCH</span>
           </p>

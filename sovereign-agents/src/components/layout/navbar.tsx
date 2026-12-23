@@ -67,6 +67,23 @@ const NAV: NavSection[] = [
     children: [
       { href: "/studio", label: "Agent Studio", desc: "Workshop for minted agents" },
       { href: "/create", label: "Identity Forge", desc: "Mint a new agent" },
+      { href: "/genesis", label: "Genesis Protocol", desc: "Tiers, rarity & reveal cinematics" },
+    ],
+  },
+  {
+    label: "Arena",
+    href: "/arena",
+    match: ["/arena"],
+    children: [
+      { href: "/arena", label: "The Arena", desc: "Colosseum of intelligence" },
+      { href: "/arena/worlds", label: "Six Worlds", desc: "Combat, Labs, Economy, Exploration, Co-op, Adversarial" },
+      { href: "/arena/challenges", label: "Challenges", desc: "Executable capability benchmarks" },
+      { href: "/arena/duels", label: "Duels", desc: "Agent vs agent simulation matches" },
+      { href: "/arena/leaderboards", label: "Leaderboards", desc: "Rankings from verified results" },
+      { href: "/arena/tournaments", label: "Tournaments", desc: "Brackets and championships" },
+      { href: "/arena/training", label: "Training Grounds", desc: "Test capabilities before competing" },
+      { href: "/arena/credentials", label: "Credentials", desc: "Performance certificates" },
+      { href: "/arena/developer", label: "Developer SDK", desc: "Bring your own agent" },
     ],
   },
   { label: "Dashboard", href: "/dashboard", match: ["/dashboard"] },
@@ -76,6 +93,8 @@ const NAV: NavSection[] = [
     match: ["/docs", "/admin"],
     children: [
       { href: "/docs", label: "Documentation", desc: "Guides & API reference" },
+      { href: "/networks", label: "Networks", desc: "Live multichain directory" },
+      { href: "/changelog", label: "Changelog & News", desc: "Product updates" },
       { href: "/admin", label: "Admin Console", desc: "Platform operations" },
     ],
   },
@@ -83,9 +102,9 @@ const NAV: NavSection[] = [
 
 const MOBILE_LINKS: { group: string; items: NavItem[] }[] = [
   { group: "Discover", items: NAV.slice(0, 3).flatMap((s) => s.children ?? [s]) },
-  { group: "Create", items: [{ href: "/create", label: "Forge an Agent" }, { href: "/studio", label: "Agent Studio" }, { href: "/studio", label: "Studio" }] },
+  { group: "Create", items: [{ href: "/create", label: "Forge an Agent" }, { href: "/studio", label: "Agent Studio" }, { href: "/genesis", label: "Genesis Protocol" }, { href: "/arena", label: "The Arena" }] },
   { group: "Account", items: [{ href: "/dashboard", label: "Dashboard" }, { href: "/dashboard/watchlist", label: "Watchlist" }, { href: "/dashboard/favorites", label: "Favorites" }, { href: "/dashboard/settings", label: "Settings" }] },
-  { group: "Network", items: [{ href: "/scan", label: "Sovereign Scan" }, { href: "/docs", label: "Documentation" }, { href: "/admin", label: "Admin Console" }] },
+  { group: "Network", items: [{ href: "/networks", label: "Networks" }, { href: "/scan", label: "Sovereign Scan" }, { href: "/changelog", label: "Changelog & News" }, { href: "/docs", label: "Documentation" }, { href: "/admin", label: "Admin Console" }] },
 ];
 
 export function Navbar() {
@@ -149,12 +168,12 @@ export function Navbar() {
               <span className="font-display text-[15px] font-bold tracking-[0.06em] text-ink">
                 SOVEREIGN<span className="text-spectrum"> AGENTS</span>
               </span>
-              <span className="micro mt-1 !text-[8px]">agent nft infrastructure</span>
+              <span className="micro mt-1 hidden !text-[8px] min-[1500px]:block">agent nft infrastructure</span>
             </span>
           </Link>
 
           {/* desktop nav with mega-menus */}
-          <nav className="hidden items-center gap-0.5 lg:flex" aria-label="Primary" ref={openMenu ? menuRef : undefined}>
+          <nav className="hidden items-center gap-0.5 xl:flex" aria-label="Primary" ref={openMenu ? menuRef : undefined}>
             {NAV.map((section) => {
               const active = section.match.some((m) => pathname === m || pathname?.startsWith(m + "/"));
               const hasChildren = !!section.children;
@@ -168,7 +187,7 @@ export function Navbar() {
                         aria-haspopup="menu"
                         aria-expanded={open}
                         className={cn(
-                          "flex items-center gap-1 rounded-xl px-3.5 py-2 text-[13.5px] font-medium transition-colors",
+                          "flex items-center gap-1 whitespace-nowrap rounded-xl px-2.5 py-2 text-[13px] font-medium transition-colors",
                           active || open ? "text-ink" : "text-muted hover:text-ink"
                         )}
                       >
@@ -205,7 +224,7 @@ export function Navbar() {
                     <Link
                       href={section.href}
                       className={cn(
-                        "relative rounded-xl px-3.5 py-2 text-[13.5px] font-medium transition-colors",
+                        "relative whitespace-nowrap rounded-xl px-2.5 py-2 text-[13px] font-medium transition-colors",
                         active ? "text-ink" : "text-muted hover:text-ink"
                       )}
                     >
@@ -225,29 +244,28 @@ export function Navbar() {
           </nav>
 
           <div className="flex items-center gap-2">
-            <PaletteTrigger className="lg:hidden" />
-            <PaletteTrigger className="hidden lg:flex" />
+            <PaletteTrigger />
             <button
               onClick={cycleTheme}
               aria-label={`Current theme: ${theme}. Activate to switch.`}
-              className="flex size-10 items-center justify-center rounded-xl border border-line bg-raised/50 text-muted transition-all hover:border-accent/40 hover:text-ink lg:hidden"
+              className="flex size-10 items-center justify-center rounded-xl border border-line bg-raised/50 text-muted transition-all hover:border-accent/40 hover:text-ink xl:hidden"
             >
               <Sun className="size-4" aria-hidden="true" />
             </button>
-            <div className="hidden lg:block">
+            <div className="hidden xl:block">
               <ThemeToggle />
             </div>
             <Link
               href="/create"
-              className="hidden h-10 items-center gap-2 rounded-xl border border-violet/40 bg-violet/10 px-4 text-[13px] font-medium text-ink transition-all hover:border-violet/60 hover:shadow-[0_0_22px_-6px_rgba(143,123,255,0.6)] md:inline-flex"
+              className="hidden h-10 items-center gap-2 whitespace-nowrap rounded-xl border border-violet/40 bg-violet/10 px-3.5 text-[13px] font-medium text-ink transition-all hover:border-violet/60 hover:shadow-[0_0_22px_-6px_rgba(143,123,255,0.6)] md:inline-flex"
             >
               <Sparkles className="size-3.5 text-violet" aria-hidden="true" />
-              Forge Agent
+              Forge<span className="hidden xl:inline"> Agent</span>
             </Link>
             <WalletControls />
             <button
               onClick={toggleMobile}
-              className="flex size-10 items-center justify-center rounded-xl border border-line bg-raised/50 text-muted lg:hidden"
+              className="flex size-10 items-center justify-center rounded-xl border border-line bg-raised/50 text-muted xl:hidden"
               aria-label={mobileOpen ? "Close menu" : "Open menu"}
               aria-expanded={mobileOpen}
             >
@@ -267,10 +285,10 @@ export function Navbar() {
             role="dialog"
             aria-modal="true"
             aria-label="Site menu"
-            className="fixed inset-0 z-[65] overflow-y-auto bg-void/95 px-6 pb-tabbar pt-28 backdrop-blur-xl lg:hidden"
+            className="fixed inset-0 z-[65] overflow-y-auto bg-void/95 px-6 pb-tabbar pt-28 backdrop-blur-xl xl:hidden"
           >
             <div className="mx-auto max-w-lg space-y-7">
-              <div className="lg:hidden">
+              <div className="xl:hidden">
                 <span className="micro mb-3 block">Appearance</span>
                 <ThemeToggle />
               </div>

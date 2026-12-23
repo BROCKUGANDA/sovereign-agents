@@ -20,16 +20,18 @@ import {
   getListing,
   getTx,
   issueLicense,
-  mintAgent,
   purchaseListing,
   recordPricePoint,
   transferAgent,
   acceptOffer,
   declineOffer,
+  createListing,
+  placeOffer,
 } from "@/lib/db";
 import { METAVERSE_REGIONS } from "@/lib/catalog";
 import { chainNameById } from "@/lib/chain/registry";
 import type { TxRecord } from "@/lib/types";
+import { confirmGenesisMint, getMintLifecycle, markLifecycleSubmitted, markLifecycleFailed, GenesisError } from "@/lib/genesis-protocol";
 import { saveAnvilSnapshot } from "./anvil-state";
 import { getAdapter } from "@/lib/metaverse/adapters";
 import { getAgentAssetState } from "@/lib/assets/state";
@@ -55,6 +57,10 @@ export const TX_KINDS = [
   "delegate-grant",
   "delegate-revoke",
   "listing-cancel-onchain",
+  "auction-create",
+  "auction-bid",
+  "auction-settle",
+  "auction-cancel",
 ] as const;
 
 export type TxKind = (typeof TX_KINDS)[number];
@@ -125,6 +131,13 @@ export async function verifyAndApplyTx(input: VerifyTxInput, actor: string): Pro
       }
       if (agent.status !== "draft") return { ok: false, status: 409, title: "Already minted", detail: "This agent is already minted" };
 
+      const lifecycle = getMintLifecycle(agent.id);
+      if (!lifecycle) {
+        return { ok: false, status: 409, title: "Prepare the mint first", detail: "Call prepare-mint so the platform assigns a genesis tier and signs a supply-enforcing voucher" };
+      }
+      if (lifecycle.consumed) {
+        return { ok: false, status: 409, title: "Already minted", detail: "This genesis mint is already consumed" };
+      }
       const identity = contractAddress("identity");
       if (receipt.to?.toLowerCase() !== identity.toLowerCase()) {
         return { ok: false, status: 400, title: "Not an identity mint", detail: "Transaction did not call the identity contract" };
@@ -132,7 +145,7 @@ export async function verifyAndApplyTx(input: VerifyTxInput, actor: string): Pro
       const minted = decodeFirstEvent<{ tokenId: bigint; to: string; metadataURI: string; royaltyBps: bigint }>(
         receipt.logs,
         identity,
-        abiOf("AgentIdentityNFT"),
+        abiOf("AgentIdentityNFTV2"),
         "IdentityMinted"
       );
       if (!minted) {
@@ -142,20 +155,58 @@ export async function verifyAndApplyTx(input: VerifyTxInput, actor: string): Pro
       if (to !== actor.toLowerCase()) {
         return { ok: false, status: 403, title: "Mint recipient mismatch", detail: "The token was minted to a different address" };
       }
+      const genesisEvent = decodeFirstEvent<{ tokenId: bigint; to: string; agentIdHash: string; tier: number; edition: number }>(
+        receipt.logs,
+        identity,
+        abiOf("AgentIdentityNFTV2"),
+        "GenesisMinted"
+      );
+      if (!genesisEvent) {
+        return { ok: false, status: 400, title: "Genesis event missing", detail: "The mint did not emit GenesisMinted - it was not a voucher-enforced genesis mint" };
+      }
+      const tiers = ["initiate", "ascendant", "elite", "sovereign", "transcendent"];
+      if (genesisEvent.args.tier !== undefined && Number(genesisEvent.args.tier) !== tiers.indexOf(lifecycle.tier)) {
+        return { ok: false, status: 409, title: "Tier mismatch", detail: "The on-chain tier does not match the authoritative genesis record" };
+      }
+      if (genesisEvent.args.edition !== undefined && Number(genesisEvent.args.edition) !== lifecycle.editionNumber) {
+        return { ok: false, status: 409, title: "Edition mismatch", detail: "The on-chain edition does not match the prepared reservation" };
+      }
       const tokenId = minted.args.tokenId.toString();
+      const metadataURI = String(minted.args.metadataURI ?? "");
+      markLifecycleSubmitted(agent.id, receipt.hash, actor);
+      try {
+        const confirmed = await confirmGenesisMint({
+          agentId: agent.id,
+          actor,
+          txHash: receipt.hash,
+          chainId,
+          tokenId,
+          contractAddress: identity,
+          metadataURI,
+          blockNumber: receipt.blockNumber,
+        });
+        if (!confirmed.metadataVerified) {
+          return { ok: false, status: 409, title: "Metadata verification pending", detail: "Token #" + tokenId + " is confirmed on-chain but metadata verification needs recovery. Visit the Agent Passport or call the genesis recovery action." };
+        }
+      } catch (e) {
+        if (e instanceof GenesisError) return { ok: false, status: e.status, title: e.title, detail: e.message };
+        markLifecycleFailed(agent.id, e instanceof Error ? e.message : String(e), actor);
+        return { ok: false, status: 500, title: "Mint processing failed", detail: e instanceof Error ? e.message : String(e) };
+      }
+      const confirmedAgent = getAgentById(agent.id);
       const tx = createTx({
         ...base,
         to: identity,
         summary: [
-          { label: "Operation", value: `Mint ${agent.name}` },
-          { label: "Standard", value: "ERC-721 · AgentIdentityNFT" },
-          { label: "Token", value: `#${tokenId}` },
+          { label: "Operation", value: "Mint " + (confirmedAgent?.name ?? agent.name) },
+          { label: "Standard", value: "ERC-721 - AgentIdentityNFTV2 (voucher-enforced)" },
+          { label: "Token", value: "#" + tokenId },
+          { label: "Genesis tier", value: lifecycle.tier.toUpperCase() + " - edition #" + lifecycle.editionNumber },
+          { label: "Origin", value: lifecycle.source },
           { label: "Network", value: chainNameById(chainId) },
         ],
       });
-      const res = mintAgent(agent.id, { txHash: tx.hash, chainId, tokenId });
-      if (!res) return { ok: false, status: 409, title: "Mint failed", detail: "The agent could not be minted" };
-      addAudit({ actor, action: "Agent minted", target: `${agent.name} · token #${tokenId}`, category: "contracts", severity: "info" });
+      addAudit({ actor, action: "Agent minted via genesis voucher", target: agent.name + " - token #" + tokenId + " - " + lifecycle.tier, category: "contracts", severity: "info" });
       return settled(tx);
     }
 
@@ -435,6 +486,178 @@ export async function verifyAndApplyTx(input: VerifyTxInput, actor: string): Pro
         category: "security",
         severity: "warn",
       });
+      return settled(tx);
+    }
+
+    case "auction-create": {
+      const agentId = typeof payload.agentId === "string" ? payload.agentId : "";
+      const agent = getAgentById(agentId);
+      if (!agent) return { ok: false, status: 404, title: "Agent not found" };
+      if (agent.owner.toLowerCase() !== actor.toLowerCase()) {
+        return { ok: false, status: 403, title: "Not the owner", detail: "Only the owner can open an auction" };
+      }
+      if (agent.status === "draft") return { ok: false, status: 409, title: "Mint first", detail: "Mint the agent before opening an auction" };
+      if (db.listings.some((l) => l.agentId === agent.id && l.status === "active")) {
+        return { ok: false, status: 409, title: "Already listed", detail: "This agent already has an active listing" };
+      }
+      const auction = contractAddress("auction");
+      if (receipt.to?.toLowerCase() !== auction.toLowerCase()) {
+        return { ok: false, status: 400, title: "Not an auction transaction", detail: "Transaction did not call the auction contract" };
+      }
+      const ev = decodeFirstEvent<{ auctionId: bigint; seller: string; tokenId: bigint; reservePrice: bigint; endsAt: bigint }>(
+        receipt.logs,
+        auction,
+        abiOf("AgentAuction"),
+        "AuctionCreated"
+      );
+      if (!ev) {
+        return { ok: false, status: 400, title: "AuctionCreated event missing", detail: "The transaction did not open an auction" };
+      }
+      if (getAddress(ev.args.seller as string).toLowerCase() !== actor.toLowerCase()) {
+        return { ok: false, status: 403, title: "Seller mismatch", detail: "The auction seller is a different address" };
+      }
+      if (String(ev.args.tokenId) !== String(agent.tokenId)) {
+        return { ok: false, status: 400, title: "Token mismatch", detail: "The auction is for a different token" };
+      }
+      const reserveEth = Number(ev.args.reservePrice as bigint) / 1e18;
+      const auctionId = ev.args.auctionId.toString();
+      const endsAt = new Date(Number(ev.args.endsAt as bigint) * 1000).toISOString();
+      const listing = createListing({
+        agentId: agent.id,
+        seller: actor,
+        type: "auction",
+        priceEth: reserveEth,
+        txHash: receipt.hash,
+        auctionId,
+      });
+      if (!listing) return { ok: false, status: 409, title: "Auction listing failed", detail: "The listing could not be created" };
+      listing.auctionId = auctionId;
+      listing.endsAt = endsAt;
+      const tx = createTx({
+        ...base,
+        to: auction,
+        summary: [
+          { label: "Operation", value: `Open auction · ${agent.name}` },
+          { label: "Auction ID", value: `#${auctionId}` },
+          { label: "Reserve", value: `${reserveEth} ETH` },
+          { label: "Ends", value: endsAt },
+        ],
+      });
+      addAudit({ actor, action: "Auction opened on-chain", target: `${agent.name} · auction #${auctionId}`, category: "marketplace", severity: "info" });
+      return settled(tx);
+    }
+
+    case "auction-bid": {
+      const listingId = typeof payload.listingId === "string" ? payload.listingId : "";
+      const listing = getListing(listingId);
+      if (!listing) return { ok: false, status: 404, title: "Listing not found" };
+      if (listing.status !== "active") return { ok: false, status: 409, title: "Listing is no longer active" };
+      if (!listing.auctionId) return { ok: false, status: 400, title: "Not an on-chain auction", detail: "This listing has no on-chain auction id" };
+      const auction = contractAddress("auction");
+      if (receipt.to?.toLowerCase() !== auction.toLowerCase()) {
+        return { ok: false, status: 400, title: "Not an auction bid", detail: "Transaction did not call the auction contract" };
+      }
+      const ev = decodeFirstEvent<{ auctionId: bigint; bidder: string; amount: bigint }>(
+        receipt.logs,
+        auction,
+        abiOf("AgentAuction"),
+        "BidPlaced"
+      );
+      if (!ev) return { ok: false, status: 400, title: "BidPlaced event missing", detail: "The transaction did not place a bid" };
+      if (String(ev.args.auctionId) !== listing.auctionId) {
+        return { ok: false, status: 400, title: "Auction mismatch", detail: "The bid is for a different auction" };
+      }
+      if (getAddress(ev.args.bidder as string).toLowerCase() !== actor.toLowerCase()) {
+        return { ok: false, status: 403, title: "Bidder mismatch", detail: "The bidder is a different address" };
+      }
+      const amountEth = Number(ev.args.amount as bigint) / 1e18;
+      const tx = createTx({
+        ...base,
+        to: auction,
+        valueEth: amountEth,
+        summary: [
+          { label: "Operation", value: "On-chain auction bid" },
+          { label: "Listing", value: listingId },
+          { label: "Amount", value: `${amountEth} ETH` },
+        ],
+      });
+      const offer = placeOffer(listing.id, actor, amountEth, "On-chain bid");
+      if (!offer) return { ok: false, status: 409, title: "Bid could not be recorded", detail: "The bid event was verified but the offer record could not be stored" };
+      return settled(tx);
+    }
+
+    case "auction-settle": {
+      const listingId = typeof payload.listingId === "string" ? payload.listingId : "";
+      const listing = getListing(listingId);
+      if (!listing) return { ok: false, status: 404, title: "Listing not found" };
+      if (listing.status !== "active") return { ok: false, status: 409, title: "Listing is no longer active" };
+      if (!listing.auctionId) return { ok: false, status: 400, title: "Not an on-chain auction", detail: "This listing has no on-chain auction id" };
+      const auction = contractAddress("auction");
+      if (receipt.to?.toLowerCase() !== auction.toLowerCase()) {
+        return { ok: false, status: 400, title: "Not an auction settlement", detail: "Transaction did not call the auction contract" };
+      }
+      const ev = decodeFirstEvent<{ auctionId: bigint; winner: string; amount: bigint; royaltyAmount: bigint; feeAmount: bigint }>(
+        receipt.logs,
+        auction,
+        abiOf("AgentAuction"),
+        "AuctionSettled"
+      );
+      if (!ev) return { ok: false, status: 400, title: "AuctionSettled event missing", detail: "The transaction did not settle an auction" };
+      if (String(ev.args.auctionId) !== listing.auctionId) {
+        return { ok: false, status: 400, title: "Auction mismatch", detail: "The settlement is for a different auction" };
+      }
+      const winner = getAddress(ev.args.winner as string);
+      const price = Number(ev.args.amount as bigint) / 1e18;
+      const tx = createTx({
+        ...base,
+        to: auction,
+        valueEth: price,
+        summary: [
+          { label: "Operation", value: "Settle on-chain auction" },
+          { label: "Winner", value: winner },
+          { label: "Price", value: `${price} ETH` },
+          { label: "Creator royalty", value: `${Number(ev.args.royaltyAmount as bigint) / 1e18} ETH (ERC-2981)` },
+          { label: "Platform fee", value: `${Number(ev.args.feeAmount as bigint) / 1e18} ETH` },
+        ],
+      });
+      const purchase = purchaseListing(listing.id, winner, tx.hash, price);
+      if (!purchase) {
+        return { ok: false, status: 409, title: "Settlement could not be recorded", detail: "The auction listing could not be settled" };
+      }
+      addAudit({ actor, action: "Auction settled", target: `${purchase.agent.name} → ${winner} for ${price} ETH`, category: "marketplace", severity: "info" });
+      return settled(tx);
+    }
+
+    case "auction-cancel": {
+      const listingId = typeof payload.listingId === "string" ? payload.listingId : "";
+      const listing = getListing(listingId);
+      if (!listing) return { ok: false, status: 404, title: "Listing not found" };
+      if (listing.status !== "active") return { ok: false, status: 409, title: "Listing is no longer active" };
+      if (listing.seller.toLowerCase() !== actor.toLowerCase()) {
+        return { ok: false, status: 403, title: "Not the seller", detail: "Only the seller can cancel this auction" };
+      }
+      if (!listing.auctionId) return { ok: false, status: 400, title: "Not an on-chain auction", detail: "This listing has no on-chain auction id" };
+      const auction = contractAddress("auction");
+      if (receipt.to?.toLowerCase() !== auction.toLowerCase()) {
+        return { ok: false, status: 400, title: "Not an auction cancellation", detail: "Transaction did not call the auction contract" };
+      }
+      const ev = decodeFirstEvent<{ auctionId: bigint }>(receipt.logs, auction, abiOf("AgentAuction"), "AuctionCancelled");
+      if (!ev) return { ok: false, status: 400, title: "AuctionCancelled event missing" };
+      if (String(ev.args.auctionId) !== listing.auctionId) {
+        return { ok: false, status: 400, title: "Auction mismatch" };
+      }
+      const tx = createTx({
+        ...base,
+        to: auction,
+        summary: [
+          { label: "Operation", value: "Cancel on-chain auction" },
+          { label: "Listing", value: listingId },
+          { label: "Auction ID", value: `#${listing.auctionId}` },
+        ],
+      });
+      const cancelled = cancelListing(listingId, tx.hash);
+      if (!cancelled) return { ok: false, status: 409, title: "Cancel failed" };
+      addAudit({ actor, action: "Auction cancelled on-chain", target: listingId, category: "marketplace", severity: "info" });
       return settled(tx);
     }
 

@@ -1,6 +1,9 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
-import { db, getActivity, getAgent, getCreator, getListings, platformStats } from "@/lib/db";
+import { db, getActivity, getAgent, getCreator, getListings } from "@/lib/db";
+import { resolveGenesis } from "@/lib/genesis-protocol";
+import { agentArenaStats } from "@/lib/arena";
+import { verifiedCapabilityIds } from "@/lib/arena/verified";
 import { PageHeader, Skeleton, Stat } from "@/components/ui/panel";
 import { Button } from "@/components/ui/button";
 import { MarketplaceBrowser, type ListingView } from "@/components/marketplace/marketplace-browser";
@@ -52,6 +55,11 @@ async function MarketplaceContent() {
   for (const l of active) {
     const agent = getAgent(l.agentId);
     if (!agent) continue;
+    const genesis = resolveGenesis(agent);
+    const stats = agentArenaStats(agent.id);
+    const verifiedCaps = verifiedCapabilityIds(agent.id);
+    const hasVerified = (db.arenaMatches ?? []).some((m) => (m.agentAId === agent.id || m.agentBId === agent.id) && m.verified === true && m.engine === "runtime");
+    const hasExhibition = (db.arenaMatches ?? []).some((m) => (m.agentAId === agent.id || m.agentBId === agent.id) && !(m.verified === true && m.engine === "runtime"));
     listings.push({
       id: l.id,
       agentId: l.agentId,
@@ -62,8 +70,14 @@ async function MarketplaceContent() {
       offerCount: l.offers.filter((o) => o.status === "active").length,
       status: l.status,
       createdAt: l.createdAt,
-      agent,
+      agent: { ...agent, genesisTier: genesis.tier.id, genesisSource: genesis.source ?? undefined, genesisOrigin: genesis.originLabel },
       creatorName: getCreator(agent.creatorId)?.name ?? "unknown creator",
+      genesisTier: genesis.tier.id,
+      originLabel: genesis.originLabel,
+      editionLabel: genesis.record ? `#${genesis.record.editionNumber}${genesis.record.supplyCap ? ` / ${genesis.record.supplyCap}` : ""}` : "legacy",
+      verifiedRank: stats.rank,
+      verifiedCapabilities: verifiedCaps,
+      exhibitionOnly: !hasVerified && hasExhibition,
     });
   }
 
@@ -71,10 +85,10 @@ async function MarketplaceContent() {
   const agentNames: Record<string, string> = {};
   for (const a of db.agents) agentNames[a.id] = a.name;
 
-  const stats = platformStats();
   const auctions = active.filter((l) => l.type === "auction");
   const floor = active.length ? Math.min(...active.map((l) => l.priceEth)) : 0;
-  const vol24 = Math.max(1.2, Math.round(stats.volumeEth * 0.22 * 100) / 100);
+  const sales24 = db.activity.filter((a) => a.type === "sale" && Date.now() - +new Date(a.at) < 86_400_000);
+  const vol24 = Math.round(sales24.reduce((s, a) => s + (a.amountEth ?? 0), 0) * 100) / 100;
 
   return (
     <>
@@ -99,13 +113,13 @@ async function MarketplaceContent() {
       />
 
       <div className="mt-10 grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Stat label="24h volume" value={`${vol24} ETH`} delta="+18.4%" sub="vs. yesterday" />
+        <Stat label="24h volume" value={`${vol24} ETH`} sub={`${sales24.length} sale${sales24.length === 1 ? "" : "s"} in 24h`} />
         <Stat
           label="Active listings"
           value={listings.length}
           sub={`${listings.filter((l) => l.type === "fixed").length} fixed · ${auctions.length} auction`}
         />
-        <Stat label="Live auctions" value={auctions.length} delta="+2" sub="accepting bids now" />
+        <Stat label="Live auctions" value={auctions.length} sub="accepting bids now" />
         <Stat label="Market floor" value={`${floor} ETH`} sub="lowest active ask" />
       </div>
 

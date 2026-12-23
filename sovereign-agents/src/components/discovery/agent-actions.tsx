@@ -17,7 +17,7 @@ import { Panel } from "@/components/ui/panel";
 import { EthPrice } from "@/components/ui/address";
 import { cn } from "@/lib/utils";
 import { getWagmiConfig } from "@/lib/chain/wagmi";
-import { approveIdentityOnChain, transferIdentityOnChain, cancelOrderOnChain, getChainConfig, signListingOrder } from "@/lib/chain/client-tx";
+import { approveIdentityOnChain, transferIdentityOnChain, cancelOrderOnChain, getChainConfig, signListingOrder, isApprovedForToken, createAuctionOnChain } from "@/lib/chain/client-tx";
 export interface ActionListing {
   id: string;
   type: "fixed" | "auction";
@@ -118,6 +118,15 @@ export function AgentActions({
             <Button variant="secondary" size="md" icon={<Share2 className="size-4" />} onClick={share}>
               Share
             </Button>
+            <Button variant="ghost" size="md" href={`/genesis/reveal/${agent.id}`}>
+              Genesis reveal
+            </Button>
+            <Button variant="ghost" size="md" href={`/agents/${agent.id}/passport`}>
+              Agent passport
+            </Button>
+            <Button variant="ghost" size="md" href={`/arena/agents/${agent.id}`}>
+              Arena profile
+            </Button>
           </div>
 
           {/* right: primary paths */}
@@ -215,12 +224,13 @@ export function AgentActions({
           setListOpen(false);
           const config = getWagmiConfig();
           const tokenId = agent.tokenId ? BigInt(agent.tokenId) : null;
+          const isAuction = type === "auction";
           runTx({
-            kind: "list",
+            kind: isAuction ? "auction-create" : "list",
             title: `List ${agent.name} for ${formatEth(priceEth)} ETH`,
             summary: [
               { label: "Agent", value: agent.name },
-              { label: "Format", value: type === "auction" ? "Auction · 24h window" : "Fixed price" },
+              { label: "Format", value: isAuction ? "Auction · 24h window · AgentAuction" : "Fixed price" },
               { label: "Ask", value: `${formatEth(priceEth)} ETH` },
               { label: "Creator royalty", value: `${agent.royaltyBps / 100}% · ERC-2981` },
               { label: "Exchange fee", value: "2.5% on sale" },
@@ -230,10 +240,26 @@ export function AgentActions({
               ? async () => {
                   const cfg = await getChainConfig();
                   if (!cfg.contracts) throw new Error("Chain contracts are not deployed yet");
+                  if (isAuction) {
+                    // Approve the auction contract (operator for settlement), then open the auction on-chain.
+                    if (!(await isApprovedForToken(config, tokenId, cfg.contracts.auction))) {
+                      await approveIdentityOnChain(config, cfg.contracts.auction, tokenId);
+                    }
+                    return createAuctionOnChain(config, tokenId, String(priceEth), 24 * 3600);
+                  }
                   return approveIdentityOnChain(config, cfg.contracts.marketplace, tokenId);
                 }
               : undefined,
             onSuccess: async (tx) => {
+              if (isAuction) {
+                toast({
+                  kind: "success",
+                  title: "Auction is live",
+                  body: `${agent.name} is open for bids on AgentAuction — bids are escrowed on-chain and settled atomically`,
+                });
+                router.refresh();
+                return;
+              }
               try {
                 let order:
                   | {

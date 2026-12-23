@@ -14,13 +14,32 @@ import { Modal } from "@/components/ui/modal";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SkeletonRows } from "@/components/ui/skeleton";
 import { TimeAgo } from "@/components/ui/time";
-import { Sparkline } from "@/components/ui/agent-card";
 
-const RPC_PROVIDERS = [
-  { name: "LlamaNodes", health: 71, latency: "212ms", note: "degraded — partial traffic shifted" },
-  { name: "Alchemy", health: 96, latency: "88ms", note: "primary · absorbing overflow" },
-  { name: "Public fallback", health: 99, latency: "310ms", note: "cold standby" },
-];
+interface NetworkRow {
+  key: string;
+  name: string;
+  shortName: string;
+  color: string;
+  status: { ok: boolean; blockNumber: number | null; gasGwei: number | null; latencyMs: number | null; error: string | null };
+  deployment: { deployed: boolean };
+  price: number | null;
+}
+
+interface HealthPayload {
+  status: string;
+  uptimeSec: number;
+  persistence: { state: string; postgres: { enabled: boolean; ok: boolean }; redis: { enabled: boolean; ok: boolean } };
+  chain: { chainId: number; name: string; deployed: boolean; rpcOk: boolean; blockNumber: number | null; indexer: { enabled: boolean; lastBlock: number | null; eventCount: number } | null };
+  data: { agents: number; listings: number; deployments: number; txs: number; pendingModeration: number };
+}
+
+interface MetricsPayload {
+  exchange: { activeListings: number; auctions: number; salesTotal: number; salesVolumeEth: number };
+  activity: { last24h: number; eventsPerHour: number };
+  network: { platforms: number; connectedPlatforms: number; liveDeployments: number; avgLatencyMs: number };
+  community: { reviews: number; avgRating: number; openQuestions: number };
+  ops: { pendingModeration: number; activeFlags: number; apiKeys: number };
+}
 
 interface Job {
   id: string;
@@ -31,24 +50,6 @@ interface Job {
   retries: number;
 }
 
-const INITIAL_JOBS: Job[] = [
-  { id: "jb-1", name: "Event indexer run", status: "active", lastRun: "2m ago", duration: "4.2s", retries: 0 },
-  { id: "jb-2", name: "Database backup", status: "active", lastRun: "6h ago", duration: "38.1s", retries: 0 },
-  { id: "jb-3", name: "Asset re-pin sweep", status: "queued", lastRun: "11h ago", duration: "2m 14s", retries: 0 },
-  { id: "jb-4", name: "Royalty settlement batch", status: "active", lastRun: "47m ago", duration: "1.8s", retries: 0 },
-  { id: "jb-5", name: "Notification dispatch", status: "active", lastRun: "4m ago", duration: "0.9s", retries: 0 },
-  { id: "jb-6", name: "Webhook retry queue", status: "failed", lastRun: "23m ago", duration: "timeout 30s", retries: 3 },
-];
-
-const ERRORS = [
-  { id: "er-1", message: "Webhook delivery timeout — Somnium Space endpoint (3 attempts)", at: "23m ago", count: 3 },
-  { id: "er-2", message: "RPC batch rejected by LlamaNodes — 429 rate limit", at: "58m ago", count: 12 },
-  { id: "er-3", message: "Asset validation warn — GLB above size advisory (18.4MB)", at: "3h ago", count: 1 },
-];
-
-const ERROR_SERIES = [0, 0, 1, 0, 0, 2, 0, 1, 0, 3, 1, 0, 0, 2, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0];
-const ERROR_TOTAL = ERROR_SERIES.reduce((s, v) => s + v, 0);
-
 const ANNOUNCEMENT_KIND_TONE: Record<Announcement["kind"], "cyan" | "accent" | "gold"> = {
   info: "cyan",
   success: "accent",
@@ -57,16 +58,64 @@ const ANNOUNCEMENT_KIND_TONE: Record<Announcement["kind"], "cyan" | "accent" | "
 
 export function AdminOperations() {
   const { toast } = useToast();
-  const [jobs, setJobs] = useState(INITIAL_JOBS);
-  const [retrying, setRetrying] = useState<string | null>(null);
+  const health = useApi<HealthPayload>("/api/health");
+  const metrics = useApi<MetricsPayload>("/api/metrics");
+  const networkDir = useApi<{ networks: NetworkRow[] }>("/api/networks");
+  const networks = networkDir.data?.networks ?? [];
+  const indexerLast = health.data?.chain.indexer?.lastBlock ?? null;
+  const chainHead = health.data?.chain.blockNumber ?? null;
+  const indexerLag = indexerLast !== null && chainHead !== null ? Math.max(0, chainHead - indexerLast) : null;
+  const audit = useApi<{ entries: import("@/lib/types").AuditEntry[] }>("/api/audit?limit=200");
+  const audits = audit.data?.entries ?? [];
 
-  const retryJob = (job: Job) => {
-    setRetrying(job.id);
-    setTimeout(() => {
-      setJobs((prev) => prev.map((j) => (j.id === job.id ? { ...j, status: "active", retries: j.retries + 1, duration: "6.4s", lastRun: "just now" } : j)));
-      setRetrying(null);
-      toast({ kind: "success", title: "Job recovered", body: `${job.name} re-run completed successfully — queue drained, backoff reset.` });
-    }, 1600);
+  /* Job rows are derived from live subsystem probes — no fabricated durations or schedules. */
+  const jobs: Job[] = useMemo(() => {
+    const h = health.data;
+    const m = metrics.data;
+    const idx = h?.chain.indexer;
+    const lastAudit = audits[0];
+    return [
+      {
+        id: "jb-indexer",
+        name: "Blockchain event indexer",
+        status: !idx ? "queued" : idx.enabled ? (indexerLag !== null && indexerLag > 60 ? "failed" : "active") : "queued",
+        lastRun: idx?.lastBlock ? `block #${idx.lastBlock}` : "no events",
+        duration: idx ? `${idx.eventCount} events` : "—",
+        retries: 0,
+      },
+      {
+        id: "jb-persistence",
+        name: "Postgres / Redis persistence",
+        status: h?.persistence.postgres.ok || h?.persistence.redis.ok ? "active" : h?.persistence.postgres.enabled || h?.persistence.redis.enabled ? "failed" : "queued",
+        lastRun: h ? `state: ${h.persistence.state}` : "—",
+        duration: `pg ${h?.persistence.postgres.ok ? "ok" : h?.persistence.postgres.enabled ? "error" : "off"} · redis ${h?.persistence.redis.ok ? "ok" : h?.persistence.redis.enabled ? "error" : "off"}`,
+        retries: 0,
+      },
+      {
+        id: "jb-moderation",
+        name: "Moderation queue",
+        status: (m?.ops.pendingModeration ?? h?.data.pendingModeration ?? 0) > 0 ? "queued" : "active",
+        lastRun: `${m?.ops.pendingModeration ?? h?.data.pendingModeration ?? 0} pending`,
+        duration: lastAudit ? `last audit ${new Date(lastAudit.at).toISOString().slice(0, 10)}` : "no audit yet",
+        retries: 0,
+      },
+      {
+        id: "jb-network",
+        name: "Network RPC checks",
+        status: networks.length === 0 ? "queued" : networks.every((n) => n.status.ok) ? "active" : "failed",
+        lastRun: `${networks.filter((n) => n.status.ok).length}/${networks.length} reachable`,
+        duration: networks.length ? `${Math.max(...networks.map((n) => n.status.latencyMs ?? 0))}ms max` : "—",
+        retries: 0,
+      },
+    ];
+  }, [health.data, metrics.data, networks, audits, indexerLag]);
+
+  const refreshJobs = () => {
+    health.refetch();
+    metrics.refetch();
+    networkDir.refetch();
+    audit.refetch();
+    toast({ kind: "info", title: "Refreshing subsystem status", body: "Re-probing health, metrics, networks and audit log." });
   };
 
   return (
@@ -84,50 +133,68 @@ export function AdminOperations() {
         <div className="grid gap-4 md:grid-cols-3">
           <Panel className="p-5">
             <div className="micro">Indexer lag</div>
-            <div className="mt-2 font-display text-2xl font-semibold text-ink">3 blocks</div>
-            <div className="mt-1.5 text-xs text-faint">≈ 36s behind chain head</div>
+            <div className="mt-2 font-display text-2xl font-semibold text-ink">{health.loading ? "…" : indexerLag === null ? "—" : `${indexerLag} blocks`}</div>
+            <div className="mt-1.5 text-xs text-faint">
+              {indexerLast !== null ? `last indexed block ${indexerLast}` : "no indexed events yet"}
+            </div>
             <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-raised">
-              <div className="h-full w-[92%] rounded-full bg-accent" />
+              <div className="h-full rounded-full bg-accent" style={{ width: indexerLag === null ? "4%" : indexerLag < 5 ? "92%" : indexerLag < 50 ? "64%" : "28%" }} />
             </div>
           </Panel>
           <Panel className="p-5">
-            <div className="micro">Queue depth</div>
-            <div className="mt-2 font-display text-2xl font-semibold text-gold">14 jobs</div>
-            <div className="mt-1.5 text-xs text-faint">autoscaling +2 workers</div>
+            <div className="micro">Events (24h)</div>
+            <div className="mt-2 font-display text-2xl font-semibold text-gold">{metrics.loading ? "…" : (metrics.data?.activity.last24h ?? 0)}</div>
+            <div className="mt-1.5 text-xs text-faint">≈ {metrics.data?.activity.eventsPerHour ?? 0} events / hour</div>
             <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-raised">
-              <div className="h-full w-[64%] rounded-full bg-gold" />
+              <div className="h-full rounded-full bg-gold" style={{ width: `${Math.min(100, (metrics.data?.activity.last24h ?? 0) * 4)}%` }} />
             </div>
           </Panel>
           <Panel className="p-5">
-            <div className="micro">Error rate (24h)</div>
-            <div className="mt-2 font-display text-2xl font-semibold text-ink">0.4%</div>
-            <div className="mt-1.5 text-xs text-faint">1 in 250 requests</div>
+            <div className="micro">Persistence</div>
+            <div className="mt-2 font-display text-2xl font-semibold text-ink">
+              {health.loading ? "…" : health.data?.persistence.state === "postgres" ? "Postgres" : health.data?.persistence.state === "redis" ? "Redis" : "File"}
+            </div>
+            <div className="mt-1.5 text-xs text-faint">
+              Postgres {health.data?.persistence.postgres.ok ? "ok" : health.data?.persistence.postgres.enabled ? "error" : "off"} · Redis {health.data?.persistence.redis.ok ? "ok" : health.data?.persistence.redis.enabled ? "error" : "off"}
+            </div>
             <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-raised">
-              <div className="h-full w-[12%] rounded-full bg-accent" />
+              <div className="h-full w-full rounded-full bg-accent" />
             </div>
           </Panel>
         </div>
 
         <Panel className="p-5">
-          <div className="micro mb-4">RPC providers</div>
-          <div className="space-y-4">
-            {RPC_PROVIDERS.map((p) => (
-              <div key={p.name} className="flex flex-wrap items-center gap-4">
-                <span className="w-36 shrink-0 text-sm font-medium text-ink">{p.name}</span>
-                <div className="min-w-[160px] flex-1">
-                  <div className="h-1.5 overflow-hidden rounded-full bg-raised">
-                    <div
-                      className={`h-full rounded-full ${p.health >= 90 ? "bg-accent" : p.health >= 75 ? "bg-gold" : "bg-danger"}`}
-                      style={{ width: `${p.health}%` }}
-                    />
-                  </div>
-                  <div className="mt-1 font-mono text-[10px] text-faint">{p.note}</div>
-                </div>
-                <span className={`font-mono text-xs ${p.health >= 90 ? "text-accent" : p.health >= 75 ? "text-gold" : "text-danger"}`}>{p.health}%</span>
-                <span className="font-mono text-xs text-muted">{p.latency}</span>
-              </div>
-            ))}
+          <div className="flex items-center justify-between">
+            <div className="micro mb-4">Network RPC status</div>
+            <span className="font-mono text-[10px] text-faint">{networks.filter((n) => n.status.ok).length} / {networks.length} reachable</span>
           </div>
+          {networkDir.loading ? (
+            <div className="h-16 animate-pulse rounded-lg bg-raised/70" />
+          ) : networks.length === 0 ? (
+            <p className="text-sm text-faint">Network directory unavailable.</p>
+          ) : (
+            <div className="space-y-4">
+              {networks.map((p) => {
+                const healthPct = p.status.ok ? 100 : 0;
+                return (
+                  <div key={p.key} className="flex flex-wrap items-center gap-4">
+                    <span className="w-40 shrink-0 truncate text-sm font-medium text-ink">{p.name}</span>
+                    <div className="min-w-[160px] flex-1">
+                      <div className="h-1.5 overflow-hidden rounded-full bg-raised">
+                        <div className={`h-full rounded-full ${healthPct === 100 ? "bg-accent" : "bg-danger"}`} style={{ width: healthPct === 100 ? "100%" : "8%" }} />
+                      </div>
+                      <div className="mt-1 font-mono text-[10px] text-faint">
+                        {p.status.ok ? `block #${p.status.blockNumber ?? "—"} · gas ${p.status.gasGwei !== null ? `${p.status.gasGwei.toFixed(3)} gwei` : "—"}` : p.status.error ?? "unreachable"}
+                        {p.deployment.deployed ? " · contracts deployed" : ""}
+                      </div>
+                    </div>
+                    <span className={`font-mono text-xs ${healthPct === 100 ? "text-accent" : "text-danger"}`}>{p.status.ok ? "online" : "offline"}</span>
+                    <span className="font-mono text-xs text-muted">{p.status.latencyMs !== null ? `${p.status.latencyMs}ms` : "—"}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </Panel>
       </section>
 
@@ -151,15 +218,8 @@ export function AdminOperations() {
                 render: (j: Job) => (
                   <div className="flex justify-end">
                     {j.status === "failed" && (
-                      <Button size="sm" variant="outline" icon={<RotateCcw className="size-3.5" />} disabled={retrying === j.id} onClick={() => retryJob(j)}>
-                        {retrying === j.id ? (
-                          <>
-                            <Loader2 className="size-3.5 animate-spin" />
-                            Retrying
-                          </>
-                        ) : (
-                          "Retry"
-                        )}
+                      <Button size="sm" variant="outline" icon={<RotateCcw className="size-3.5" />} onClick={refreshJobs}>
+                        Re-check
                       </Button>
                     )}
                   </div>
@@ -174,32 +234,35 @@ export function AdminOperations() {
 
       <AnnouncementsSection />
 
-      {/* error monitoring */}
+      {/* audit monitoring (live) */}
       <section className="space-y-4">
-        <SectionHeading eyebrow="Observability" title="Error monitoring" className="max-w-lg" />
+        <SectionHeading eyebrow="Observability" title="Recent operator events" className="max-w-lg" />
         <Panel className="p-5">
           <div className="flex items-center justify-between">
-            <div className="micro">Errors · 24h</div>
-            <span className="font-mono text-xs text-danger">{ERROR_TOTAL} total</span>
+            <div className="micro">Audit events</div>
+            <span className="font-mono text-xs text-accent">{audits.length} records</span>
           </div>
-          <Sparkline data={ERROR_SERIES} className="mt-4" height={56} color="#ff6b81" />
-          <div className="mt-2 flex justify-between font-mono text-[10px] text-faint">
-            <span>-24H</span>
-            <span>NOW</span>
-          </div>
-          <div className="mt-5 space-y-3 border-t border-line/60 pt-4">
-            {ERRORS.map((e) => (
-              <div key={e.id} className="flex items-start gap-3">
-                <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-danger" />
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs leading-relaxed text-muted">{e.message}</p>
-                  <span className="mt-1 block font-mono text-[10px] text-faint">
-                    {e.at} · {e.count} occurrence{e.count > 1 ? "s" : ""}
-                  </span>
+          {audit.loading ? (
+            <div className="mt-4 h-20 animate-pulse rounded-lg bg-raised/70" />
+          ) : audits.length === 0 ? (
+            <p className="mt-6 text-xs text-faint">No audit events recorded yet.</p>
+          ) : (
+            <div className="mt-4 space-y-3 border-t border-line/60 pt-4">
+              {audits.slice(0, 8).map((e) => (
+                <div key={e.id} className="flex items-start gap-3">
+                  <span className={`mt-1.5 size-1.5 shrink-0 rounded-full ${e.severity === "critical" ? "bg-danger" : e.severity === "warn" ? "bg-gold" : "bg-cyanx"}`} />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs leading-relaxed text-muted">
+                      <span className="font-medium text-ink">{e.action}</span> — {e.target}
+                    </p>
+                    <span className="mt-1 block font-mono text-[10px] text-faint">
+                      {e.category} · {e.severity} · <TimeAgo at={e.at} />
+                    </span>
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </Panel>
       </section>
     </div>

@@ -4,6 +4,7 @@ import { Check, Copy } from "lucide-react";
 import { useState } from "react";
 import { truncateAddress } from "@/lib/format";
 import { cn, hashSeed } from "@/lib/utils";
+import { usePrices } from "@/stores/prices";
 
 function Identicon({ seed, size = 20 }: { seed: string; size?: number }) {
   const h = hashSeed(seed);
@@ -73,13 +74,20 @@ export function EthPrice({
   size?: "sm" | "md" | "lg";
   usd?: boolean;
 }) {
+  // Live ETH/USD from the price store (CoinGecko) — hooks must run unconditionally.
+  const ethUsd = usePrices((s) => s.ETH);
   if (eth === undefined || eth === null) return <span className={cn("text-faint", className)}>—</span>;
   const sizes = { sm: "text-xs", md: "text-sm", lg: "font-display text-2xl font-semibold tracking-tight" };
+  const usdValue = typeof ethUsd === "number" ? eth * ethUsd : null;
   return (
     <span className={cn("inline-flex items-baseline gap-1.5", sizes[size], className)}>
       <span className="text-ink">{eth.toLocaleString("en-US", { maximumFractionDigits: 3 })}</span>
       <span className="text-[0.72em] font-medium text-accent">ETH</span>
-      {usd && <span className="font-sans text-[0.65em] text-faint">≈ ${(eth * 3480).toLocaleString("en-US", { maximumFractionDigits: 0 })}</span>}
+      {usd && usdValue !== null && (
+        <span className="font-sans text-[0.65em] text-faint">
+          ≈ ${usdValue >= 1000 ? usdValue.toLocaleString("en-US", { maximumFractionDigits: 0 }) : usdValue.toLocaleString("en-US", { maximumFractionDigits: 2 })}
+        </span>
+      )}
     </span>
   );
 }

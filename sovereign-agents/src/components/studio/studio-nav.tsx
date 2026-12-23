@@ -3,7 +3,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowUpRight, Boxes, SlidersHorizontal, UserCog } from "lucide-react";
+import { ArrowUpRight, Boxes, KeyRound, SlidersHorizontal, UserCog } from "lucide-react";
 import { Badge, MicroLabel, StatusPill } from "@/components/ui/badge";
 import { ChainBadge } from "@/components/ui/chain";
 import type { Agent } from "@/lib/types";
@@ -13,6 +13,7 @@ const SUB_TABS = [
   { segment: "", label: "Workshop", icon: SlidersHorizontal },
   { segment: "assets", label: "Assets", icon: Boxes },
   { segment: "permissions", label: "Permissions", icon: UserCog },
+  { segment: "runtime", label: "Runtime", icon: KeyRound },
 ] as const;
 
 export function StudioNav({ agent }: { agent: Agent }) {

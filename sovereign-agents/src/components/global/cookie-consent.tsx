@@ -22,24 +22,27 @@ export function CookieConsent() {
           <Cookie className="size-5" />
         </span>
         <div className="min-w-0 flex-1">
-          <h2 className="text-sm font-semibold text-ink">Local-only preferences</h2>
+          <h2 className="text-sm font-semibold text-ink">Cookies &amp; local preferences</h2>
           <p className="mt-0.5 text-xs leading-relaxed text-muted">
-            Sovereign Agents stores theme, watchlist and accessibility preferences in your browser only.
-            No third-party trackers, no analytics beacons, nothing leaves this device.
+            One required cookie keeps your wallet session signed in (HTTP-only, 12h). Optional local storage keeps theme,
+            watchlist, favorites and accessibility preferences in this browser. No third-party trackers, no analytics
+            beacons. <a href="/policies/cookies" className="text-cyanx underline-offset-2 hover:underline">Cookie policy</a>
+            {" · "}
+            <a href="/policies/privacy" className="text-cyanx underline-offset-2 hover:underline">Privacy notice</a>
           </p>
         </div>
-        <div className="flex shrink-0 gap-2">
+        <div className="flex shrink-0 flex-wrap gap-2">
           <button
             onClick={() => setConsent("declined")}
             className="touch-target rounded-xl border border-line px-4 text-xs font-medium text-muted transition-colors hover:text-ink"
           >
-            Decline
+            Essential only
           </button>
           <button
             onClick={() => setConsent("accepted")}
             className="touch-target rounded-xl border border-accent/40 bg-accent/15 px-4 text-xs font-semibold text-accent transition-colors hover:bg-accent/25"
           >
-            Accept
+            Accept preferences
           </button>
         </div>
       </div>

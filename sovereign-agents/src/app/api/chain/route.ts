@@ -3,14 +3,61 @@ import { db } from "@/lib/db";
 import { activeChain } from "@/lib/chain/registry";
 import { getPublicClient } from "@/lib/chain/server";
 import { indexerStatus } from "@/lib/chain/indexer";
+import { NETWORKS, networkByKey } from "@/lib/networks";
+import { getNetworkStatuses, type NetworkStatus } from "@/lib/markets";
+import { deploymentSummary } from "@/lib/chain/multichain";
 
 export const dynamic = "force-dynamic";
 
 /**
  * Public chain configuration for clients: chain id, name and the deployed
  * contract addresses. Read by the browser before signing transactions.
+ *
+ * `?network=<key>` returns the config of a specific registry network
+ * (deployed addresses from db.chainDeployments, RPC path /api/rpc/<key>).
+ * Without it, returns the active (primary) chain plus a summary of every
+ * network in the registry.
  */
-export async function GET() {
+export async function GET(req: Request) {
+  const { searchParams } = new URL(req.url);
+  const networkKey = searchParams.get("network");
+
+  if (networkKey) {
+    const net = networkByKey(networkKey);
+    if (!net) {
+      return NextResponse.json(
+        { error: "Unknown network", networks: NETWORKS.map((n) => n.key) },
+        { status: 404, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+    const isActive = activeChain().id === net.chainId;
+    const deployment = isActive ? db.chain : db.chainDeployments?.[net.key] ?? null;
+    const statuses = await getNetworkStatuses().catch((): Record<string, NetworkStatus> => ({}));
+    const st = statuses[net.key];
+    return NextResponse.json(
+      {
+        key: net.key,
+        isActive,
+        configured: !!deployment && !!st?.ok,
+        rpcOk: st?.ok ?? false,
+        blockNumber: st?.blockNumber ?? null,
+        chainId: net.chainId,
+        name: net.name,
+        shortName: net.shortName,
+        symbol: net.symbol,
+        explorerUrl: net.explorerUrl,
+        rpcUrl: `/api/rpc/${net.key}`,
+        logo: net.logo,
+        testnet: net.testnet,
+        deployedAt: deployment?.deployedAt ?? null,
+        deployer: deployment?.deployer ?? null,
+        contracts: deployment?.contracts ?? null,
+        indexer: isActive ? await indexerStatus().catch(() => ({ enabled: false, lastBlock: null, eventCount: 0 })) : null,
+      },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   const chain = activeChain();
   const deployment = db.chain;
   const client = getPublicClient();
@@ -38,6 +85,8 @@ export async function GET() {
       deployer: deployment?.deployer ?? null,
       contracts: deployment?.contracts ?? null,
       indexer: idx,
+      networks: NETWORKS.map((n) => ({ key: n.key, chainId: n.chainId, name: n.name, testnet: n.testnet })),
+      deployments: deploymentSummary(),
     },
     { headers: { "Cache-Control": "no-store" } }
   );

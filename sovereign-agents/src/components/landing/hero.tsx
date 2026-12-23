@@ -71,10 +71,10 @@ export function Hero({ stats }: { stats: { agents: number; volumeEth: number; de
 
           <motion.div variants={fade} custom={4} className="mt-14 grid max-w-2xl grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line bg-line/60 backdrop-blur sm:grid-cols-4">
             {[
-              { label: "Agents minted", value: `${stats.agents * 26}+` },
+              { label: "Agents minted", value: `${stats.agents}` },
               { label: "Exchange volume", value: `${stats.volumeEth} ETH` },
-              { label: "Metaverse deployments", value: `${stats.deployments * 12}` },
-              { label: "Verified creators", value: `${stats.creators * 41}` },
+              { label: "Metaverse deployments", value: `${stats.deployments}` },
+              { label: "Creators", value: `${stats.creators}` },
             ].map((s) => (
               <div key={s.label} className="bg-obsidian/80 px-5 py-4">
                 <div className="font-display text-xl font-semibold text-ink">{s.value}</div>
@@ -85,11 +85,14 @@ export function Hero({ stats }: { stats: { agents: number; volumeEth: number; de
         </motion.div>
       </div>
 
+      {/* Scroll hint: only shown on tall viewports where it has clear space
+          below the hero content (never overlaps the stats bar). */}
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ delay: 1.6 }}
-        className="absolute bottom-7 left-1/2 hidden -translate-x-1/2 flex-col items-center gap-2 lg:flex"
+        className="pointer-events-none absolute bottom-5 left-1/2 hidden -translate-x-1/2 flex-col items-center gap-2 [@media(min-height:960px)]:flex"
+        aria-hidden="true"
       >
         <span className="micro !text-[8px]">scroll to enter the constellation</span>
         <div className="h-9 w-px bg-gradient-to-b from-accent/70 to-transparent" />

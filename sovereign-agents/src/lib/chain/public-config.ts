@@ -19,6 +19,11 @@ export const PUBLIC_CHAIN = {
   },
 } as const;
 
+/** Same-origin JSON-RPC proxy path per registry network key. */
+export const PUBLIC_RPC_PATHS: Record<string, string> = {
+  devnet: "/api/rpc",
+};
+
 export const IS_DEVNET = PUBLIC_CHAIN.chainId === 31337;
 
 /** Client-side helper: true when a contract address is configured. */

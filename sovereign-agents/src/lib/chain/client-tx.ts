@@ -121,12 +121,35 @@ export async function disconnectWallet(config: Config): Promise<void> {
 }
 
 export async function switchToAppChain(config: Config): Promise<void> {
+  await switchToChain(config, PUBLIC_CHAIN.chainId);
+}
+
+/**
+ * Ask the connected wallet to switch to any registry network.
+ * Passes an `addEthereumChainParameter` so wallets that do not know the chain
+ * yet (error 4902) are offered to add it with the same-origin RPC proxy.
+ */
+export async function switchToChain(config: Config, chainId: number): Promise<void> {
   const conn = getConnection(config);
-  if (conn.chainId === PUBLIC_CHAIN.chainId) return;
+  if (conn.chainId === chainId) return;
+  const { networkByChainId } = await import("@/lib/networks");
+  const net = networkByChainId(chainId);
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const rpcPath = chainId === 31337 ? "/api/rpc" : `/api/rpc/${net?.key ?? "devnet"}`;
+  const addEthereumChainParameter = net
+    ? {
+        chainName: net.name,
+        nativeCurrency: { name: net.symbol === "POL" ? "POL" : "Ether", symbol: net.symbol, decimals: 18 },
+        rpcUrls: [`${origin}${rpcPath}`],
+        ...(net.explorerUrl ? { blockExplorerUrls: [net.explorerUrl] } : {}),
+      }
+    : undefined;
   try {
-    await wagmiSwitchChain(config, { chainId: PUBLIC_CHAIN.chainId });
-  } catch {
-    /* wallet may not support switching; user must switch manually */
+    await wagmiSwitchChain(config, { chainId: chainId as never, addEthereumChainParameter });
+  } catch (e) {
+    if (conn.chainId !== chainId) {
+      throw e instanceof Error ? e : new Error("The wallet did not switch network");
+    }
   }
 }
 
@@ -236,7 +259,10 @@ export async function signListingOrder(config: Config, seller: Address, tokenId:
   };
 }
 
-/** Mint an agent identity token to the connected wallet (self-service mintOwn). */
+/**
+ * Mint an agent identity token to the connected wallet.
+ * @deprecated V2 contracts reject unvouchered mints. Use mintIdentityWithVoucherOnChain.
+ */
 export async function mintIdentityOnChain(config: Config, metadataURI: string, royaltyReceiver: Address, royaltyBps: number): Promise<`0x${string}`> {
   await ensureChainConnection(config);
   const { c } = await contracts();
@@ -246,6 +272,55 @@ export async function mintIdentityOnChain(config: Config, metadataURI: string, r
     abi: IDENTITY_ABI,
     functionName: "mintOwn",
     args: [metadataURI, royaltyReceiver, BigInt(royaltyBps)],
+  });
+}
+
+/** Voucher shape produced by POST /api/agents/[id]/prepare-mint (server-assigned tier and supply). */
+export interface MintVoucherInput {
+  recipient: string;
+  agentIdHash: string;
+  collectionIdHash: string;
+  tier: number;
+  edition: number;
+  supplyCap: number;
+  collectionSupplyCap: number;
+  deadline: string;
+  nonce: string;
+}
+
+/** Submit a server-signed EIP-712 genesis voucher to AgentIdentityNFTV2. */
+export async function mintIdentityWithVoucherOnChain(
+  config: Config,
+  voucher: MintVoucherInput,
+  signature: string,
+  metadataURI: string,
+  royaltyReceiver: Address,
+  royaltyBps: number
+): Promise<`0x${string}`> {
+  await ensureChainConnection(config);
+  const { c } = await contracts();
+  await switchToAppChain(config);
+  return wagmiWriteContract(config, {
+    address: c.identity,
+    abi: IDENTITY_ABI,
+    functionName: "mintWithVoucher",
+    args: [
+      {
+        recipient: voucher.recipient as Address,
+        agentIdHash: voucher.agentIdHash as `0x${string}`,
+        collectionIdHash: voucher.collectionIdHash as `0x${string}`,
+        tier: voucher.tier,
+        edition: voucher.edition,
+        supplyCap: voucher.supplyCap,
+        collectionSupplyCap: voucher.collectionSupplyCap,
+        deadline: BigInt(voucher.deadline),
+        nonce: BigInt(voucher.nonce),
+      },
+      signature as `0x${string}`,
+      metadataURI,
+      royaltyReceiver,
+      BigInt(royaltyBps),
+    ],
   });
 }
 
@@ -415,6 +490,32 @@ export async function bidOnChain(config: Config, auctionId: bigint, amountEth: s
     functionName: "placeBid",
     args: [auctionId],
     value: parseEther(amountEth),
+  });
+}
+
+/** Settle an ended on-chain auction: pays royalty + fee + seller and transfers the NFT. */
+export async function settleAuctionOnChain(config: Config, auctionId: bigint): Promise<`0x${string}`> {
+  await ensureChainConnection(config);
+  const { c } = await contracts();
+  await switchToAppChain(config);
+  return wagmiWriteContract(config, {
+    address: c.auction,
+    abi: AUCTION_ABI,
+    functionName: "settleAuction",
+    args: [auctionId],
+  });
+}
+
+/** Cancel an on-chain auction (seller only, before any bid). */
+export async function cancelAuctionOnChain(config: Config, auctionId: bigint): Promise<`0x${string}`> {
+  await ensureChainConnection(config);
+  const { c } = await contracts();
+  await switchToAppChain(config);
+  return wagmiWriteContract(config, {
+    address: c.auction,
+    abi: AUCTION_ABI,
+    functionName: "cancelAuction",
+    args: [auctionId],
   });
 }
 

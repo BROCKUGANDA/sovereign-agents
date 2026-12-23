@@ -1,10 +1,10 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, Coins, Hammer, Scale, Rocket, Store } from "lucide-react";
 import { useWallet } from "@/stores/wallet";
-import { useApi, series } from "@/components/dashboard/data";
+import { useApi } from "@/components/dashboard/data";
 import { PageHeader, Panel, SectionHeading, Skeleton, Stat, EmptyState } from "@/components/ui/panel";
 import { AreaChart, type ChartPoint } from "@/components/ui/area-chart";
 import { Badge, MicroLabel } from "@/components/ui/badge";
@@ -12,7 +12,6 @@ import { Button } from "@/components/ui/button";
 import { AddressChip, EthPrice } from "@/components/ui/address";
 import { AgentPortrait } from "@/components/ui/portrait";
 import { ActivityRow, Sparkline } from "@/components/ui/agent-card";
-import { hashSeed } from "@/lib/utils";
 import type { ActivityEvent, Agent, License } from "@/lib/types";
 
 interface Portfolio {
@@ -26,15 +25,26 @@ interface Portfolio {
   };
 }
 
-const PORTFOLIO_SERIES = [18.4, 19.2, 18.7, 20.1, 21.6, 20.9, 22.4, 23.1, 22.7, 24.2, 25.0, 26.4];
-const VOLUME_SERIES = [3.2, 5.8, 4.1, 7.4, 6.2, 9.1, 8.3, 11.7, 9.8, 13.2, 12.4, 15.6];
-const EARNINGS_SERIES = [0.4, 0.6, 0.5, 0.9, 0.8, 1.2, 1.1, 1.6, 1.4, 1.9, 2.2, 2.6];
+/* 12-week (84-day) series derived from real activity events — no invented points. */
+function weeklySeries(events: ActivityEvent[], type: ActivityEvent["type"], asOf: number): number[] {
+  const WEEKS = 12;
+  const WEEK = 7 * 86_400_000;
+  const buckets = Array.from({ length: WEEKS }, () => 0);
+  for (const e of events) {
+    if (e.type !== type) continue;
+    const t = +new Date(e.at);
+    const idx = WEEKS - 1 - Math.floor((asOf - t) / WEEK);
+    if (idx >= 0 && idx < WEEKS) buckets[idx] += e.amountEth ?? 0;
+  }
+  return buckets.map((v) => Math.round(v * 1000) / 1000);
+}
 
 export function CommandDeck() {
   const address = useWallet((s) => s.address);
   const owner = address ?? "";
 
   const analytics = useApi<Portfolio>(owner ? `/api/analytics?address=${encodeURIComponent(owner)}` : null);
+  const profile = useApi<{ profile: { displayName: string; bio: string } }>(owner ? "/api/profile" : null);
   const agents = useApi<{ agents: Agent[] }>("/api/agents");
   const activity = useApi<{ activity: ActivityEvent[] }>("/api/activity?limit=100");
   const licenses = useApi<{ licenses: License[] }>("/api/licenses");
@@ -58,17 +68,31 @@ export function CommandDeck() {
       const idx = Math.floor((new Date(l.issuedAt).getTime() - start) / dayMs);
       if (idx >= 0 && idx < DAYS) buckets[idx].v += l.revenueEth;
     }
-    return buckets.map((b) => ({ t: b.t, v: Math.round((b.v + (hashSeed(`earn-${b.t}`) % 22) / 1000) * 1000) / 1000 }));
+      return buckets.map((b) => ({ t: b.t, v: Math.round(b.v * 1000) / 1000 }));
   }, [licenses.data]);
 
   const earnings30d = earningsSeries.reduce((s, p) => s + p.v, 0);
+
+  /* real 12-week series from indexed activity (sale volume + mint/transfer counts) */
+  const [seriesClock, setSeriesClock] = useState<number | null>(null);
+  useEffect(() => {
+    const t = setTimeout(() => setSeriesClock(Date.now()), 0);
+    return () => clearTimeout(t);
+  }, []);
+  const activityEvents = activity.data?.activity ?? [];
+  const asOf = seriesClock ?? 0;
+  const portfolioSeries = useMemo(() => weeklySeries(activityEvents, "transfer", asOf), [activityEvents, asOf]);
+  const volumeSeries = useMemo(() => weeklySeries(activityEvents, "sale", asOf), [activityEvents, asOf]);
+  const latestVolume = volumeSeries[volumeSeries.length - 1] ?? 0;
+  const latestPortfolio = portfolioSeries[portfolioSeries.length - 1] ?? 0;
+  const hasSeries = activityEvents.length > 0;
 
   return (
     <div className="space-y-10">
       <PageHeader
         eyebrow="Command deck"
-        title="Welcome back, Operator"
-        description="Your sovereign portfolio at a glance — holdings, royalties, live deployments and exchange signals across the network."
+        title={`Welcome back, ${profile.data?.profile.displayName || "Operator"}`}
+        description={profile.data?.profile.bio || "Your sovereign portfolio at a glance — holdings, royalties, live deployments and exchange signals across the network."}
         actions={
           address ? (
             <AddressChip address={address} />
@@ -90,14 +114,12 @@ export function CommandDeck() {
           <Stat
             label="Portfolio value"
             value={<EthPrice eth={portfolio?.holdingsValueEth ?? 0} size="lg" />}
-            delta="+8.2%"
-            sub="30d"
+            sub="sum of last sale prices"
           />
           <Stat label="Holdings" value={portfolio?.agents.length ?? 0} sub="minted agents" />
           <Stat
             label="Royalties earned"
             value={<EthPrice eth={portfolio?.royaltiesEth ?? 0} size="lg" />}
-            delta="+12.4%"
             sub="lifetime"
           />
           <Stat label="Active listings" value={portfolio?.listings.length ?? 0} sub="on exchange" />
@@ -105,42 +127,46 @@ export function CommandDeck() {
         </div>
       )}
 
-      {/* charts row */}
-      <div className="grid gap-4 md:grid-cols-3">
-        <Panel className="p-5">
-          <div className="flex items-center justify-between">
-            <MicroLabel bright>Portfolio value · 12w</MicroLabel>
-            <EthPrice eth={26.4} size="sm" />
-          </div>
-          <Sparkline data={PORTFOLIO_SERIES} className="mt-4" height={64} color="#2ee6a8" />
-          <div className="mt-2 flex justify-between font-mono text-[10px] text-faint">
-            <span>W1</span>
-            <span>NOW</span>
-          </div>
-        </Panel>
-        <Panel className="p-5">
-          <div className="flex items-center justify-between">
-            <MicroLabel bright>Exchange volume · 12w</MicroLabel>
-            <span className="text-sm font-medium text-cyanx">15.6 ETH</span>
-          </div>
-          <Sparkline data={VOLUME_SERIES} className="mt-4" height={64} color="#3fd9ff" />
-          <div className="mt-2 flex justify-between font-mono text-[10px] text-faint">
-            <span>W1</span>
-            <span>NOW</span>
-          </div>
-        </Panel>
-        <Panel className="p-5">
-          <div className="flex items-center justify-between">
-            <MicroLabel bright>Earnings · 12w</MicroLabel>
-            <span className="text-sm font-medium text-violet">2.6 ETH</span>
-          </div>
-          <Sparkline data={EARNINGS_SERIES} className="mt-4" height={64} color="#8f7bff" />
-          <div className="mt-2 flex justify-between font-mono text-[10px] text-faint">
-            <span>W1</span>
-            <span>NOW</span>
-          </div>
-        </Panel>
-      </div>
+      {/* charts row — real activity series (empty states when no events exist) */}
+      {hasSeries ? (
+        <div className="grid gap-4 md:grid-cols-3">
+          <Panel className="p-5">
+            <div className="flex items-center justify-between">
+              <MicroLabel bright>Transfers · 12w</MicroLabel>
+              <EthPrice eth={latestPortfolio} size="sm" />
+            </div>
+            <Sparkline data={portfolioSeries} className="mt-4" height={64} color="#2ee6a8" />
+            <div className="mt-2 flex justify-between font-mono text-[10px] text-faint">
+              <span>W1</span>
+              <span>NOW</span>
+            </div>
+          </Panel>
+          <Panel className="p-5">
+            <div className="flex items-center justify-between">
+              <MicroLabel bright>Exchange volume · 12w</MicroLabel>
+              <span className="text-sm font-medium text-cyanx">{latestVolume} ETH</span>
+            </div>
+            <Sparkline data={volumeSeries} className="mt-4" height={64} color="#3fd9ff" />
+            <div className="mt-2 flex justify-between font-mono text-[10px] text-faint">
+              <span>W1</span>
+              <span>NOW</span>
+            </div>
+          </Panel>
+          <Panel className="p-5">
+            <div className="flex items-center justify-between">
+              <MicroLabel bright>Earnings · 30d</MicroLabel>
+              <span className="text-sm font-medium text-violet">{Math.round(earnings30d * 1000) / 1000} ETH</span>
+            </div>
+            <Sparkline data={earningsSeries.map((p) => p.v)} className="mt-4" height={64} color="#8f7bff" />
+            <div className="mt-2 flex justify-between font-mono text-[10px] text-faint">
+              <span>D1</span>
+              <span>NOW</span>
+            </div>
+          </Panel>
+        </div>
+      ) : (
+        <Panel className="p-5 text-xs text-faint">Activity series appear once mints, sales or transfers are recorded.</Panel>
+      )}
 
       {/* earnings trend — 30 days */}
       <section className="space-y-4">
@@ -217,13 +243,8 @@ export function CommandDeck() {
                     {agent.status}
                     {agent.lastSaleEth !== undefined && <span className="ml-1 text-accent">{agent.lastSaleEth} ETH</span>}
                   </div>
-                  {/* portfolio value sparkline — deterministic per agent */}
-                  <div className="mt-2.5" aria-hidden="true">
-                    <Sparkline
-                      data={series(hashSeed(agent.id), 12, Math.max(0.6, agent.lastSaleEth ?? 1), 0.5)}
-                      height={24}
-                      color="var(--color-accent)"
-                    />
+                  <div className="mt-2 font-mono text-[10px] text-faint">
+                    {agent.tokenId ? `ERC-721 #${agent.tokenId}` : "not minted"} · v{agent.version}
                   </div>
                 </div>
               </Link>
@@ -279,8 +300,8 @@ export function CommandDeck() {
         </div>
         <div className="flex items-center gap-4">
           <div className="text-right">
-            <div className="micro">Pending payout</div>
-            <div className="mt-1 font-display text-2xl font-semibold text-ink">0.84 ETH</div>
+            <div className="micro">Royalties earned</div>
+            <div className="mt-1 font-display text-2xl font-semibold text-ink">{(portfolio?.royaltiesEth ?? 0).toFixed(2)} ETH</div>
           </div>
           <Button href="/dashboard/earnings" variant="gold" icon={<Coins className="size-4" />} trailing={<ArrowUpRight className="size-4" />}>
             Open earnings

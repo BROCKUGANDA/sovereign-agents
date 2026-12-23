@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertTriangle, Wallet } from "lucide-react";
 import { useWallet } from "@/stores/wallet";
 import { useToast } from "@/components/ui/toast";
 import { CHAINS } from "@/lib/catalog";
+import { NetworkLogo } from "@/components/ui/network-logo";
 import { PageHeader, Panel, SectionHeading } from "@/components/ui/panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,7 +19,10 @@ export function SettingsView() {
   const { address, provider, chainId, disconnect, setChain } = useWallet();
   const { toast } = useToast();
 
-  const [profile, setProfile] = useState({ name: "Operator", bio: "Collector and creator of sovereign agents.", email: "operator@sovereign.xyz" });
+  const [profile, setProfile] = useState({ name: "", bio: "", email: "" });
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [profileSaving, setProfileSaving] = useState(false);
   const [notifications, setNotifications] = useState({
     sales: true,
     offers: true,
@@ -29,8 +33,59 @@ export function SettingsView() {
   const [currency, setCurrency] = useState("ETH");
   const [deactivateOpen, setDeactivateOpen] = useState(false);
 
-  const saveProfile = () =>
-    toast({ kind: "success", title: "Profile saved", body: "Your creator profile has been updated." });
+  /* Load this wallet's own profile from the server (each wallet has a unique profile). */
+  useEffect(() => {
+    if (!address) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setProfile({ name: "", bio: "", email: "" });
+      setProfileError(null);
+      return;
+    }
+    let alive = true;
+    setProfileLoading(true);
+    fetch("/api/profile")
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`Request failed (${res.status})`);
+        return (await res.json()) as { profile: { displayName: string; bio: string; email?: string } };
+      })
+      .then((j) => {
+        if (!alive) return;
+        setProfile({ name: j.profile.displayName ?? "", bio: j.profile.bio ?? "", email: j.profile.email ?? "" });
+        setProfileError(null);
+      })
+      .catch((e: unknown) => {
+        if (alive) setProfileError(e instanceof Error ? e.message : "Could not load your profile");
+      })
+      .finally(() => {
+        if (alive) setProfileLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [address]);
+
+  const saveProfile = async () => {
+    if (!address) {
+      toast({ kind: "info", title: "Connect a wallet", body: "Connect a wallet to save your profile." });
+      return;
+    }
+    setProfileSaving(true);
+    try {
+      const res = await fetch("/api/profile", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ displayName: profile.name, bio: profile.bio, email: profile.email }),
+      });
+      const j = (await res.json().catch(() => ({}))) as { profile?: { displayName: string; bio: string; email?: string }; detail?: string; title?: string };
+      if (!res.ok || !j.profile) throw new Error(j.detail ?? j.title ?? `Request failed (${res.status})`);
+      setProfile({ name: j.profile.displayName, bio: j.profile.bio, email: j.profile.email ?? "" });
+      toast({ kind: "success", title: "Profile saved", body: "Your profile is stored for this wallet only." });
+    } catch (e) {
+      toast({ kind: "error", title: "Could not save profile", body: e instanceof Error ? e.message : "Try again." });
+    } finally {
+      setProfileSaving(false);
+    }
+  };
 
   const toggleNotification = (key: keyof typeof notifications, label: string, value: boolean) => {
     setNotifications((n) => ({ ...n, [key]: value }));
@@ -51,24 +106,26 @@ export function SettingsView() {
         <SectionHeading eyebrow="Identity" title="Profile" className="max-w-lg" />
         <Panel className="space-y-5 p-6">
           <div className="grid gap-5 md:grid-cols-2">
-            <Field label="Display name" hint="shown on your creator page">
-              <Input value={profile.name} onChange={(e) => setProfile((p) => ({ ...p, name: e.target.value }))} />
+            <Field label="Display name" hint={address ? "shown on your creator page" : "connect a wallet"}>
+              <Input value={profile.name} disabled={!address || profileLoading} onChange={(e) => setProfile((p) => ({ ...p, name: e.target.value }))} placeholder={profileLoading ? "Loading…" : "Your display name"} />
             </Field>
             <Field label="Email" hint="notifications only">
-              <Input type="email" value={profile.email} onChange={(e) => setProfile((p) => ({ ...p, email: e.target.value }))} />
+              <Input type="email" value={profile.email} disabled={!address || profileLoading} onChange={(e) => setProfile((p) => ({ ...p, email: e.target.value }))} placeholder={profileLoading ? "Loading…" : "you@example.com"} />
             </Field>
           </div>
-          <Field label="Bio" hint={`${profile.bio.length}/280`}>
+          <Field label="Bio" hint={`${profile.bio.length}/280`} error={profileError ?? undefined}>
             <Textarea
               value={profile.bio}
               maxLength={280}
+              disabled={!address || profileLoading}
               onChange={(e) => setProfile((p) => ({ ...p, bio: e.target.value }))}
               className="min-h-20"
             />
           </Field>
-          <div className="flex justify-end">
-            <Button variant="primary" onClick={saveProfile}>
-              Save profile
+          <div className="flex items-center justify-end gap-3">
+            {profileError && <span className="text-xs text-danger">{profileError}</span>}
+            <Button variant="primary" onClick={() => void saveProfile()} disabled={!address || profileLoading || profileSaving}>
+              {profileSaving ? "Saving…" : "Save profile"}
             </Button>
           </div>
         </Panel>
@@ -177,20 +234,24 @@ export function SettingsView() {
         <SectionHeading eyebrow="Defaults" title="Preferences" className="max-w-lg" />
         <Panel className="grid gap-5 p-6 md:grid-cols-2">
           <Field label="Default chain" hint="used for new transactions">
-            <Select
-              value={String(chainId)}
-              onChange={(e) => {
-                const id = Number(e.target.value);
-                void setChain(id);
-                toast({ kind: "chain", title: "Default chain updated", body: `New transactions will target ${CHAINS.find((c) => c.id === id)?.name}.` });
-              }}
-            >
-              {CHAINS.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}{c.testnet ? " (testnet)" : ""}
-                </option>
-              ))}
-            </Select>
+            <div className="flex items-center gap-2">
+              <NetworkLogo chainId={chainId} size={18} />
+              <Select
+                value={String(chainId)}
+                onChange={async (e) => {
+                  const id = Number(e.target.value);
+                  await setChain(id);
+                  toast({ kind: "chain", title: "Default chain updated", body: `New transactions will target ${CHAINS.find((c) => c.id === id)?.name}.` });
+                }}
+                className="flex-1"
+              >
+                {CHAINS.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}{c.testnet ? " (testnet)" : ""}
+                  </option>
+                ))}
+              </Select>
+            </div>
           </Field>
           <Field label="Display currency" hint="price formatting">
             <Select value={currency} onChange={(e) => setCurrency(e.target.value)}>

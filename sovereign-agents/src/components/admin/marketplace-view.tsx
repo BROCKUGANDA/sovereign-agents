@@ -172,9 +172,26 @@ export function AdminMarketplace() {
                         variant="ghost"
                         icon={<Flag className="size-3.5" />}
                         disabled={flagged.includes(l.id)}
-                        onClick={() => {
+                        onClick={async () => {
                           setFlagged((f) => [...f, l.id]);
-                          toast({ kind: "info", title: "Listing flagged", body: `Listing ${l.id} queued for review — seller notified.` });
+                          try {
+                            const res = await fetch("/api/moderation", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                kind: "listing",
+                                refId: l.id,
+                                refLabel: `${nameMap.get(l.agentId) ?? l.agentId} · ${l.priceEth} ETH`,
+                                reason: "Flagged by administrator",
+                                detail: `Listing ${l.id} flagged from the admin marketplace console for review.`,
+                              }),
+                            });
+                            if (!res.ok) throw new Error(`Request failed (${res.status})`);
+                            toast({ kind: "info", title: "Listing flagged", body: `Listing ${l.id} queued for review in moderation — seller notified.` });
+                          } catch (e) {
+                            setFlagged((f) => f.filter((x) => x !== l.id));
+                            toast({ kind: "error", title: "Flag failed", body: e instanceof Error ? e.message : "Try again." });
+                          }
                         }}
                       >
                         Flag

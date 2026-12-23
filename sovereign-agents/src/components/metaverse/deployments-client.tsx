@@ -301,7 +301,7 @@ export function DeploymentsConsole({
       />
 
       <div className="mt-10 grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Stat label="Live" value={counts.live} delta="+1" sub="agents in-world" />
+        <Stat label="Live" value={counts.live} sub="agents in-world" />
         <Stat label="Paused" value={counts.paused} sub="holding position" />
         <Stat label="Errors" value={counts.error} delta={counts.error > 0 ? `-${counts.error}` : undefined} sub={counts.error > 0 ? "need attention" : "none open"} />
         <Stat label="Sync health" value={`${syncHealth}%`} sub={`${operational.filter((r) => r.syncStatus === "synced").length}/${operational.length} synced`} />

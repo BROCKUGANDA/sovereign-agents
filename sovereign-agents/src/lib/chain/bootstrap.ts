@@ -6,9 +6,10 @@
  * Runs once per fresh chain deployment (flagged via `db.chain.bootstrapped`)
  * and is idempotent: existing tokens are detected by reading `ownerOf`.
  */
-import { createWalletClient, http, parseEther } from "viem";
+import { createWalletClient, http, parseEther, keccak256, toBytes } from "viem";
 import { db, persistNow } from "@/lib/db";
 import type { ChainDeployment } from "@/lib/db";
+import { resolveGenesis, VOUCHER_DOMAIN_NAME, VOUCHER_DOMAIN_VERSION, TIER_INDEX } from "@/lib/genesis-protocol";
 import {
   abiOf,
   getDeployerAccount,
@@ -58,9 +59,23 @@ export async function bootstrapChain(deployment: ChainDeployment): Promise<Boots
   let skipped = 0;
 
   try {
-    // 1. Mint every seeded non-draft agent to the deployer wallet (devnet fixture owner).
-    const identityAbi = abiOf("AgentIdentityNFT") as never;
-    void marketplace;
+    // 1. Mint every seeded non-draft agent to the deployer wallet (devnet fixture owner)
+    // using the V2 voucher path, so even fixture mints are supply-checked on-chain.
+    const identityAbi = abiOf("AgentIdentityNFTV2") as never;
+    const VOUCHER_TYPES = {
+      MintVoucher: [
+        { name: "recipient", type: "address" },
+        { name: "agentIdHash", type: "bytes32" },
+        { name: "collectionIdHash", type: "bytes32" },
+        { name: "tier", type: "uint8" },
+        { name: "edition", type: "uint32" },
+        { name: "supplyCap", type: "uint32" },
+        { name: "collectionSupplyCap", type: "uint32" },
+        { name: "deadline", type: "uint256" },
+        { name: "nonce", type: "uint256" },
+      ],
+    } as const;
+    let editionCounter = 0;
     for (const agent of db.agents) {
       if (agent.status === "draft") continue;
       let tokenId: bigint | null = null;
@@ -82,15 +97,38 @@ export async function bootstrapChain(deployment: ChainDeployment): Promise<Boots
       }
       if (tokenId === null) {
         const metadataURI = `https://agents.aiazimara.com/api/agents/${agent.id}/metadata`;
+        const tier = resolveGenesis(agent).tier;
+        editionCounter += 1;
+        const voucher = {
+          recipient: owner,
+          agentIdHash: keccak256(toBytes(agent.id)),
+          collectionIdHash: keccak256(toBytes("")),
+          tier: TIER_INDEX[tier.id],
+          edition: editionCounter,
+          supplyCap: 0,
+          collectionSupplyCap: 0,
+          deadline: BigInt(Math.floor(Date.now() / 1000) + 365 * 24 * 3600),
+          nonce: BigInt(keccak256(toBytes(`bootstrap:${agent.id}:${deployment.chainId}`))),
+        } as const;
+        const signature = await deployer.signTypedData({
+          domain: {
+            name: VOUCHER_DOMAIN_NAME,
+            version: VOUCHER_DOMAIN_VERSION,
+            chainId: deployment.chainId,
+            verifyingContract: identity,
+          },
+          types: VOUCHER_TYPES,
+          primaryType: "MintVoucher",
+          message: voucher,
+        });
         const hash = await wallet.writeContract({
           address: identity,
           abi: identityAbi,
-          functionName: "mint",
-          args: [owner, metadataURI, owner, BigInt(agent.royaltyBps)],
+          functionName: "mintWithVoucher",
+          args: [voucher, signature, metadataURI, owner, BigInt(agent.royaltyBps)],
         });
         const receipt = await client.waitForTransactionReceipt({ hash, timeout: 60_000 });
         if (receipt.status !== "success") throw new Error(`mint failed for ${agent.id}`);
-        // tokenId = nextTokenId - 1; read totalMinted
         const total = (await client.readContract({
           address: identity,
           abi: identityAbi,

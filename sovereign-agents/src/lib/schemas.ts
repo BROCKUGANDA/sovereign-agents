@@ -34,6 +34,7 @@ export const listingCreateSchema = z.object({
   type: z.enum(["fixed", "auction"]).optional(),
   seller: address.optional(),
   txHash: z.string().max(80).optional(),
+  auctionId: z.string().regex(/^\d+$/).optional(),
   order: z
     .object({
       seller: address,
@@ -69,6 +70,10 @@ export const txVerifySchema = z.object({
     "delegate-grant",
     "delegate-revoke",
     "listing-cancel-onchain",
+    "auction-create",
+    "auction-bid",
+    "auction-settle",
+    "auction-cancel",
   ]),
   hash: txHash,
   title: z.string().max(140).optional(),

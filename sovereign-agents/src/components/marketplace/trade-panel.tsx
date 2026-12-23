@@ -20,7 +20,7 @@ import { Countdown, useCountdownMs } from "./countdown";
 import { BuyConfirmModal } from "./buy-confirm";
 import { PUBLIC_CHAIN } from "@/lib/chain/public-config";
 import { getWagmiConfig } from "@/lib/chain/wagmi";
-import { cancelOrderOnChain, orderFromListing, transferIdentityOnChain } from "@/lib/chain/client-tx";
+import { bidOnChain, cancelAuctionOnChain, cancelOrderOnChain, orderFromListing, settleAuctionOnChain, transferIdentityOnChain } from "@/lib/chain/client-tx";
 
 const BID_STEP = 0.05;
 const PLATFORM_FEE = 0.025;
@@ -83,19 +83,43 @@ export function TradePanel({
   const cancel = () => {
     const config = getWagmiConfig();
     const order = listing.order;
+    const isOnChainAuction = isAuction && !!listing.auctionId;
     runTx({
-      kind: "cancel-listing",
-      title: "Cancel listing",
+      kind: isOnChainAuction ? "auction-cancel" : "cancel-listing",
+      title: isOnChainAuction ? "Cancel on-chain auction" : "Cancel listing",
       summary: [
         { label: "Listing", value: listing.id },
-        { label: "Action", value: order ? "Burn order nonce on-chain + withdraw" : "Withdraw from exchange" },
+        { label: "Action", value: isOnChainAuction ? "Cancel AgentAuction auction on-chain" : order ? "Burn order nonce on-chain + withdraw" : "Withdraw from exchange" },
       ],
-      payload: { listingId: listing.id },
-      send: order
-        ? () => cancelOrderOnChain(config, orderFromListing(order).order.nonce, orderFromListing(order).order.tokenId)
-        : undefined,
+      payload: { listingId: listing.id, auctionId: listing.auctionId },
+      send: isOnChainAuction
+        ? () => cancelAuctionOnChain(config, BigInt(listing.auctionId!))
+        : order
+          ? () => cancelOrderOnChain(config, orderFromListing(order).order.nonce, orderFromListing(order).order.tokenId)
+          : undefined,
       onSuccess: () => {
-        toast({ kind: "info", title: "Listing cancelled", body: `${agentName} returns to your portfolio, unlisted.` });
+        toast({ kind: "info", title: isOnChainAuction ? "Auction cancelled" : "Listing cancelled", body: `${agentName} returns to your portfolio, unlisted.` });
+        router.refresh();
+      },
+    });
+  };
+
+  const settleAuction = () => {
+    if (!listing.auctionId) return;
+    const config = getWagmiConfig();
+    runTx({
+      kind: "auction-settle",
+      title: `Settle auction · ${agentName}`,
+      summary: [
+        { label: "Listing", value: listing.id },
+        { label: "Auction ID", value: `#${listing.auctionId}` },
+        { label: "Action", value: "Pay royalty, fee and seller; transfer NFT to winner" },
+        { label: "Top bid", value: `${formatEth(topBid)} ETH` },
+      ],
+      payload: { listingId: listing.id, auctionId: listing.auctionId },
+      send: () => settleAuctionOnChain(config, BigInt(listing.auctionId!)),
+      onSuccess: () => {
+        toast({ kind: "success", title: "Auction settled", body: `${agentName} transferred to the winner with royalties settled on-chain.` });
         router.refresh();
       },
     });
@@ -152,6 +176,29 @@ export function TradePanel({
       return;
     }
     setBidError(undefined);
+    if (listing.auctionId) {
+      // On-chain auction: bid is escrowed by AgentAuction (5% increment enforced on-chain).
+      const config = getWagmiConfig();
+      const auctionId = BigInt(listing.auctionId);
+      runTx({
+        kind: "auction-bid",
+        title: `Bid ${formatEth(amount)} ETH on ${agentName}`,
+        valueEth: amount,
+        summary: [
+          { label: "Auction", value: `#${listing.auctionId}` },
+          { label: "Bid", value: `${formatEth(amount)} ETH (escrowed on-chain)` },
+          { label: "Minimum increment", value: "+5% over the previous bid" },
+        ],
+        payload: { listingId: listing.id, auctionId: listing.auctionId, amountEth: amount },
+        send: () => bidOnChain(config, auctionId, String(amount)),
+        onSuccess: () => {
+          toast({ kind: "success", title: "Bid placed on-chain", body: `You are the top bidder on ${agentName}.` });
+          router.refresh();
+        },
+      });
+      setBidAmount("");
+      return;
+    }
     setSubmitting(true);
     try {
       await postOffer(amount, true);
@@ -277,11 +324,22 @@ export function TradePanel({
               </p>
             </div>
           ) : auctionEnded && isAuction ? (
-            <div className="flex items-start gap-3 rounded-xl border border-gold/30 bg-gold/5 p-4">
-              <Gavel className="mt-0.5 size-4 shrink-0 text-gold" />
-              <p className="text-xs leading-relaxed text-muted">
-                Auction window closed. The top bid awaits settlement by the seller.
-              </p>
+            <div className="space-y-3">
+              <div className="flex items-start gap-3 rounded-xl border border-gold/30 bg-gold/5 p-4">
+                <Gavel className="mt-0.5 size-4 shrink-0 text-gold" />
+                <p className="text-xs leading-relaxed text-muted">
+                  Auction window closed. The top bid awaits settlement by the seller.
+                </p>
+              </div>
+              {isSeller && listing.auctionId ? (
+                <Button variant="gold" size="lg" full onClick={settleAuction}>
+                  Settle auction on-chain · {formatEth(topBid)} ETH
+                </Button>
+              ) : (
+                <p className="text-center text-xs text-faint">
+                  {listing.auctionId ? "Waiting for the seller to settle on AgentAuction." : "The top bid awaits settlement by the seller."}
+                </p>
+              )}
             </div>
           ) : !address ? (
             <ConnectPrompt

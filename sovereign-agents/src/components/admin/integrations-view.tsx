@@ -15,14 +15,6 @@ import { TimeAgo } from "@/components/ui/time";
 import { formatNumber } from "@/lib/format";
 import type { ApiKey, Platform } from "@/lib/types";
 
-const LAST_SYNC: Record<string, string> = {
-  "pf-hyperverse": "2m ago",
-  "pf-decentraland": "14m ago",
-  "pf-somnium": "—",
-  "pf-voxels": "—",
-  "pf-spatial": "—",
-};
-
 const API_SCOPES = [
   "agents:read",
   "agents:write",
@@ -56,27 +48,42 @@ export function AdminIntegrations() {
   const keys = keysApi.data?.keys ?? [];
   const activeKeys = keys.filter((k) => !k.revoked);
 
-  const testWebhook = (p: Platform) => {
+  const [adapterChecks, setAdapterChecks] = useState<Record<string, { authenticated: boolean; detail: string | null; latencyMs: number; checkedAt: string }>>({});
+
+  const testWebhook = async (p: Platform) => {
     setTesting(p.id);
-    setTimeout(() => {
-      setTesting(null);
+    try {
+      const res = await fetch(`/api/metaverse/adapters?platformId=${encodeURIComponent(p.id)}`, { cache: "no-store" });
+      const json = (await res.json().catch(() => ({}))) as { authenticated?: boolean; detail?: string | null; latencyMs?: number; checkedAt?: string; error?: string };
+      if (!res.ok) throw new Error(json.error ?? `Request failed (${res.status})`);
+      const check = {
+        authenticated: !!json.authenticated,
+        detail: json.detail ?? null,
+        latencyMs: json.latencyMs ?? 0,
+        checkedAt: json.checkedAt ?? new Date().toISOString(),
+      };
+      setAdapterChecks((prev) => ({ ...prev, [p.id]: check }));
       toast({
-        kind: "success",
-        title: `Webhook test — ${p.name}`,
-        body: `Delivery succeeded in ${(p.latencyMs || 120) + 38}ms with a 200 response. Signature verified.`,
+        kind: check.authenticated ? "success" : "error",
+        title: `${p.name} adapter — ${check.authenticated ? "reachable" : "not reachable"}`,
+        body: check.detail ?? (check.authenticated ? `Responded in ${check.latencyMs}ms` : "No detail returned"),
       });
-    }, 1500);
+    } catch (e) {
+      toast({ kind: "error", title: `${p.name} check failed`, body: e instanceof Error ? e.message : "Could not reach the adapter check" });
+    } finally {
+      setTesting(null);
+    }
   };
 
   const toggleConnection = (p: Platform) => {
     const next = !isConnected(p);
     setConnected((c) => ({ ...c, [p.id]: next }));
     toast({
-      kind: next ? "success" : "info",
-      title: next ? `${p.name} connected` : `${p.name} disconnected`,
+      kind: next ? "info" : "info",
+      title: next ? `${p.name} re-enabled locally` : `${p.name} hidden from deployment picker`,
       body: next
-        ? `Adapter handshake complete — formats ${p.formats.join(", ")} available for deployment.`
-        : `Adapter detached. Existing deployments are paused until reconnection.`,
+        ? `Formats ${p.formats.join(", ")} shown in the deployment flow. Platform connection state is managed by the adapter configuration.`
+        : "Existing deployments are unaffected.",
     });
   };
 
@@ -209,7 +216,22 @@ export function AdminIntegrations() {
                   <span className="font-mono text-xs text-muted">{p.latencyMs ? `${p.latencyMs}ms` : "—"}</span>
                 ),
               },
-              { key: "sync", label: "Last sync", render: (p: Platform) => <span className="font-mono text-xs text-muted">{LAST_SYNC[p.id] ?? "—"}</span> },
+              {
+                key: "sync",
+                label: "Adapter check",
+                render: (p: Platform) => {
+                  const chk = adapterChecks[p.id];
+                  if (!chk) return <span className="font-mono text-xs text-muted">not checked</span>;
+                  return (
+                    <span className="flex flex-col gap-0.5 font-mono text-[10px]">
+                      <span className={chk.authenticated ? "text-accent" : "text-danger"}>
+                        {chk.authenticated ? "reachable" : "unreachable"} · {chk.latencyMs}ms
+                      </span>
+                      <span className="max-w-[220px] truncate text-faint" title={chk.detail ?? ""}>{chk.detail ?? "—"}</span>
+                    </span>
+                  );
+                },
+              },
               {
                 key: "actions",
                 label: "Actions",
@@ -228,7 +250,7 @@ export function AdminIntegrations() {
                           Testing
                         </>
                       ) : (
-                        "Test webhook"
+                        "Test adapter"
                       )}
                     </Button>
                     <Button

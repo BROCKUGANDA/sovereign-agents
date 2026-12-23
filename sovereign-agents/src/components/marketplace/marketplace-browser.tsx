@@ -6,6 +6,7 @@ import { motion } from "framer-motion";
 import { Search, SlidersHorizontal } from "lucide-react";
 import type { ActivityEvent, Agent } from "@/lib/types";
 import { CATEGORIES } from "@/lib/catalog";
+import { GENESIS_TIERS, tierForAgent } from "@/lib/genesis";
 import { AgentCard, ActivityRow } from "@/components/ui/agent-card";
 import { AgentPortrait } from "@/components/ui/portrait";
 import { Badge, MicroLabel } from "@/components/ui/badge";
@@ -31,6 +32,13 @@ export interface ListingView {
   createdAt: string;
   agent: Agent;
   creatorName: string;
+  /** Server-resolved genesis metadata (authoritative tier/source/edition). */
+  genesisTier?: string;
+  originLabel?: string;
+  editionLabel?: string;
+  verifiedRank?: string;
+  verifiedCapabilities?: string[];
+  exhibitionOnly?: boolean;
 }
 
 const RARITIES = ["standard", "rare", "epic", "mythic"] as const;
@@ -62,6 +70,10 @@ export function MarketplaceBrowser({
   const [type, setType] = useState<"all" | "fixed" | "auction">("all");
   const [category, setCategory] = useState("all");
   const [rarities, setRarities] = useState<string[]>([]);
+  const [tiers, setTiers] = useState<string[]>([]);
+  const [origin, setOrigin] = useState("all");
+  const [capability, setCapability] = useState("all");
+  const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [sort, setSort] = useState("newest");
 
   /* live activity — polled so the feed keeps streaming */
@@ -110,6 +122,10 @@ export function MarketplaceBrowser({
       if (type !== "all" && l.type !== type) return false;
       if (category !== "all" && l.agent.category !== category) return false;
       if (rarities.length && !rarities.includes(l.agent.rarity)) return false;
+      if (tiers.length && !tiers.includes(l.genesisTier ?? tierForAgent(l.agent).id)) return false;
+      if (origin !== "all" && (l.agent.genesisSource ?? "legacy") !== origin) return false;
+      if (capability !== "all" && !(l.verifiedCapabilities ?? []).includes(capability)) return false;
+      if (verifiedOnly && (l.verifiedCapabilities ?? []).length === 0) return false;
       if (q) {
         const hay = `${l.agent.name} ${l.agent.tagline} ${l.creatorName} ${l.agent.capabilities.join(" ")}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -130,10 +146,13 @@ export function MarketplaceBrowser({
       return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
     });
     return out;
-  }, [listings, query, type, category, rarities, sort]);
+  }, [listings, query, type, category, rarities, tiers, origin, capability, verifiedOnly, sort]);
 
   const toggleRarity = (r: string) =>
     setRarities((prev) => (prev.includes(r) ? prev.filter((x) => x !== r) : [...prev, r]));
+
+  const toggleTier = (t: string) =>
+    setTiers((prev) => (prev.includes(t) ? prev.filter((x) => x !== t) : [...prev, t]));
 
   return (
     <div>
@@ -190,12 +209,40 @@ export function MarketplaceBrowser({
               </div>
             </div>
             <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-4">
+              <label className="flex items-center gap-1.5 text-[11px] text-muted">
+                <span className="micro text-faint">origin</span>
+                <Select value={origin} onChange={(e) => setOrigin(e.target.value)} aria-label="Filter by genesis origin" className="h-8 w-44 text-xs">
+                  <option value="all">All origins</option>
+                  <option value="creator">Creator Genesis</option>
+                  <option value="official_collection">Official Collection</option>
+                  <option value="template">Template Genesis</option>
+                  <option value="import">External Import</option>
+                  <option value="collaborative">Collaborative Genesis</option>
+                  <option value="legacy">Legacy (pre-policy)</option>
+                </Select>
+              </label>
+              <label className="flex items-center gap-1.5 text-[11px] text-muted">
+                <span className="micro text-faint">verified capability</span>
+                <Select value={capability} onChange={(e) => setCapability(e.target.value)} aria-label="Filter by verified capability" className="h-8 w-40 text-xs">
+                  <option value="all">Any</option>
+                  {["coding", "game", "reasoning", "research", "content", "assistant"].map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </Select>
+              </label>
+              <Chip active={verifiedOnly} onClick={() => setVerifiedOnly((v) => !v)}>Verified only</Chip>
               <span className="micro flex items-center gap-1.5 text-faint">
                 <SlidersHorizontal className="size-3" /> rarity
               </span>
               {RARITIES.map((r) => (
                 <Chip key={r} active={rarities.includes(r)} onClick={() => toggleRarity(r)}>
                   {r}
+                </Chip>
+              ))}
+              <span className="ml-3 micro flex items-center gap-1.5 text-faint">genesis</span>
+              {GENESIS_TIERS.map((t) => (
+                <Chip key={t.id} active={tiers.includes(t.id)} onClick={() => toggleTier(t.id)}>
+                  ✦ {t.name}
                 </Chip>
               ))}
               <span className="ml-auto font-mono text-[10px] uppercase tracking-wider text-faint">
@@ -241,6 +288,10 @@ export function MarketplaceBrowser({
                     setType("all");
                     setCategory("all");
                     setRarities([]);
+                    setTiers([]);
+                    setOrigin("all");
+                    setCapability("all");
+                    setVerifiedOnly(false);
                     setSort("newest");
                   }}
                 >
@@ -327,6 +378,11 @@ function ListingCard({ listing }: { listing: ListingView }) {
         creatorName={listing.creatorName}
         priceEth={displayPrice(listing)}
         listType={listing.type}
+        verifiedRank={listing.verifiedRank}
+        verifiedCapabilities={listing.verifiedCapabilities}
+        exhibitionOnly={listing.exhibitionOnly}
+        originLabel={listing.originLabel}
+        editionLabel={listing.editionLabel}
       />
       {/* watchlist toggle — floats above the card link overlay */}
       <WatchButton

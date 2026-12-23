@@ -16,6 +16,8 @@ import { CookieConsent } from "@/components/global/cookie-consent";
 import { BackToTop } from "@/components/global/back-to-top";
 import { RouteProgress } from "@/components/global/route-progress";
 import { OfflineBanner } from "@/components/global/offline-banner";
+import { usePrices } from "@/stores/prices";
+import { useNetworks } from "@/lib/networks-client";
 
 const TxCtx = createContext<{ runTx: (req: TxRequest) => void }>({ runTx: () => {} });
 export const useTx = () => useContext(TxCtx);
@@ -45,6 +47,10 @@ function InnerProviders({ children }: { children: ReactNode }) {
     // Rehydrate persisted stores AFTER first client render so SSR HTML matches.
     useWallet.persist.rehydrate();
     usePrefs.persist.rehydrate();
+    // Live USD quotes (CoinGecko via /api/prices) — not hard-coded anywhere.
+    void usePrices.getState().load();
+    // Live network directory (Alchemy RPC status + deployments).
+    void useNetworks.getState().load();
   }, []);
 
   /* ── theme + WCAG preference application ── */

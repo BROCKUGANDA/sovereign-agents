@@ -23,7 +23,8 @@ import { Modal } from "@/components/ui/modal";
 import { AgentAvatar3D } from "@/components/three/agent-avatar-3d";
 import { StudioNav } from "@/components/studio/studio-nav";
 import { useToast } from "@/components/ui/toast";
-import type { Agent, FormType } from "@/lib/types";
+import { useEffect } from "react";
+import type { Agent, FormType, EquipmentItem as SharedEquipmentItem } from "@/lib/types";
 import { timeAgo } from "@/lib/format";
 import { cn, clamp } from "@/lib/utils";
 
@@ -31,36 +32,13 @@ import { cn, clamp } from "@/lib/utils";
 
 type SlotId = "core" | "halo" | "trail" | "sigil";
 
-interface EquipmentItem {
-  id: string;
-  name: string;
-  slot: SlotId;
-  supply: number;
-  compatible: FormType[] | "all";
-  color: string;
-  note: string;
-}
+type EquipmentItem = SharedEquipmentItem;
 
 const SLOTS: { id: SlotId; label: string; icon: typeof Cpu }[] = [
   { id: "core", label: "Core", icon: Cpu },
   { id: "halo", label: "Halo", icon: CircleDot },
   { id: "trail", label: "Trail", icon: Wind },
   { id: "sigil", label: "Sigil", icon: Star },
-];
-
-const BASE_LIBRARY: EquipmentItem[] = [
-  { id: "eq-core-obsidian", name: "Obsidian Plating", slot: "core", supply: 999, compatible: ["sentinel", "warden"], color: "#8f7bff", note: "Layered ablative shells that drink incoming light." },
-  { id: "eq-core-iris", name: "Iris Bloom Core", slot: "core", supply: 640, compatible: "all", color: "#e879f9", note: "A phased plasma heart that shifts hue with intent." },
-  { id: "eq-core-driftwood", name: "Driftwood Charm Core", slot: "core", supply: 888, compatible: ["nomad"], color: "#7dffd4", note: "Salvaged wayfarer lattice, warm to the touch." },
-  { id: "eq-halo-aurora", name: "Aurora Halo Array", slot: "halo", supply: 512, compatible: "all", color: "#2ee6a8", note: "Twin orbital rings tuned to the vessel's palette." },
-  { id: "eq-halo-meridian", name: "Meridian Ring", slot: "halo", supply: 320, compatible: "all", color: "#f2c76e", note: "A single gold band that tracks the local star." },
-  { id: "eq-halo-helix", name: "Helix Crown", slot: "halo", supply: 210, compatible: ["oracle", "warden"], color: "#3fd9ff", note: "Spiraling ice-blue filaments with deep-scan focus." },
-  { id: "eq-trail-comet", name: "Comet Trail", slot: "trail", supply: 256, compatible: ["nomad", "oracle"], color: "#3fd9ff", note: "Ionized wake that lingers a half-second longer." },
-  { id: "eq-trail-solar", name: "Solar Wake", slot: "trail", supply: 200, compatible: ["nomad"], color: "#f2c76e", note: "Golden particle surf for high-velocity cruising." },
-  { id: "eq-trail-void", name: "Void Anchor Trail", slot: "trail", supply: 144, compatible: ["sentinel", "warden"], color: "#ff6b81", note: "Gravity droplets that bend the grid behind you." },
-  { id: "eq-sigil-deepscan", name: "Sigil of Deep Scan", slot: "sigil", supply: 128, compatible: ["oracle"], color: "#3fd9ff", note: "Optic rune that widens perception radius." },
-  { id: "eq-sigil-wardens", name: "Warden's Cage Sigil", slot: "sigil", supply: 96, compatible: ["warden"], color: "#8f7bff", note: "Miniature containment lattice over the core." },
-  { id: "eq-sigil-passage", name: "Sigil of Quiet Passage", slot: "sigil", supply: 176, compatible: ["sentinel", "nomad"], color: "#2ee6a8", note: "Softens attention signatures in dense crowds." },
 ];
 
 const UPLOAD_STEPS = ["Upload", "Validate", "Optimize", "Thumbnail"] as const;
@@ -101,12 +79,12 @@ interface ServerAssetResult {
   manifest: Record<string, unknown>;
 }
 
-function defaultEquipped(formType: FormType): Record<SlotId, string> {
+function defaultEquipped(formType: FormType, library: EquipmentItem[]): Record<SlotId, string> {
   const out = {} as Record<SlotId, string>;
   for (const slot of SLOTS) {
     const item =
-      BASE_LIBRARY.find((i) => i.slot === slot.id && (i.compatible === "all" || i.compatible.includes(formType))) ??
-      BASE_LIBRARY.find((i) => i.slot === slot.id);
+      library.find((i) => i.slot === slot.id && (i.compatible === "all" || i.compatible.includes(formType))) ??
+      library.find((i) => i.slot === slot.id);
     if (item) out[slot.id] = item.id;
   }
   return out;
@@ -114,10 +92,42 @@ function defaultEquipped(formType: FormType): Record<SlotId, string> {
 
 export function AssetsWorkshop({ agent }: { agent: Agent }) {
   const { toast } = useToast();
-  const [library, setLibrary] = useState<EquipmentItem[]>(BASE_LIBRARY);
-  const [equipped, setEquipped] = useState<Record<SlotId, string>>(() => defaultEquipped(agent.form.type));
+  const [library, setLibrary] = useState<EquipmentItem[]>([]);
+  const [equipped, setEquipped] = useState<Partial<Record<SlotId, string>>>({});
+  const [equipLoading, setEquipLoading] = useState(true);
+  const [equipError, setEquipError] = useState<string | null>(null);
   const [openSlot, setOpenSlot] = useState<SlotId | null>(null);
   const [pulse, setPulse] = useState(0);
+
+  /* Load the ERC-1155 catalogue + this agent's persisted loadout from the server. */
+  useEffect(() => {
+    let alive = true;
+    // Loading starts true in initial state; if the agent changes we re-enter loading via the fetch lifecycle below.
+    fetch(`/api/equipment?agentId=${encodeURIComponent(agent.id)}`)
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`Request failed (${res.status})`);
+        return (await res.json()) as { items: EquipmentItem[]; equipped: Partial<Record<SlotId, string>> };
+      })
+      .then((json) => {
+        if (!alive) return;
+        const items = json.items ?? [];
+        setLibrary(items);
+        const stored = json.equipped ?? {};
+        const defaults = defaultEquipped(agent.form.type, items);
+        setEquipped({ ...defaults, ...stored });
+        setEquipError(null);
+      })
+      .catch((e: unknown) => {
+        if (!alive) return;
+        setEquipError(e instanceof Error ? e.message : "Failed to load equipment");
+      })
+      .finally(() => {
+        if (alive) setEquipLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [agent.id, agent.form.type]);
 
   /* upload pipeline (real server-side processing via /api/agents/[id]/assets) */
   const fileInput = useRef<HTMLInputElement>(null);
@@ -149,15 +159,26 @@ export function AssetsWorkshop({ agent }: { agent: Agent }) {
     armor: clamp(agent.form.armor * (tuning.metallic / 1.5 + 0.3), 0, 1),
   };
 
-  const equip = (item: EquipmentItem) => {
-    setEquipped((e) => ({ ...e, [item.slot]: item.id }));
-    setPulse((p) => p + 1);
-    setTimeout(() => setPulse((p) => Math.max(0, p - 1)), 1600);
-    toast({
-      kind: "chain",
-      title: `${item.name} equipped`,
-      body: `ERC-1155 · edition of ${item.supply} · ${item.slot} slot — vessel recalibrating.`,
-    });
+  const equip = async (item: EquipmentItem) => {
+    try {
+      const res = await fetch("/api/equipment", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "equip", agentId: agent.id, slot: item.slot, itemId: item.id }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { equipped?: Record<SlotId, string>; detail?: string; title?: string; error?: string };
+      if (!res.ok) throw new Error(json.detail ?? json.title ?? json.error ?? `Request failed (${res.status})`);
+      setEquipped((e) => ({ ...e, [item.slot]: item.id }));
+      setPulse((p) => p + 1);
+      setTimeout(() => setPulse((p) => Math.max(0, p - 1)), 1600);
+      toast({
+        kind: "chain",
+        title: `${item.name} equipped`,
+        body: `ERC-1155 · edition of ${item.supply} · ${item.slot} slot — loadout saved.`,
+      });
+    } catch (e) {
+      toast({ kind: "error", title: "Equip failed", body: e instanceof Error ? e.message : "The server rejected the equip request" });
+    }
   };
 
   /**
@@ -242,9 +263,22 @@ export function AssetsWorkshop({ agent }: { agent: Agent }) {
           </div>
           <span className="micro !text-[8px]">slots bind at the contract level</span>
         </div>
+        {equipError && (
+          <div role="alert" className="mt-6 rounded-xl border border-danger/40 bg-danger/5 px-4 py-3 text-xs text-danger">
+            Equipment catalogue unavailable: {equipError}
+          </div>
+        )}
+        {equipLoading ? (
+          <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-busy="true" aria-label="Loading equipment">
+            {SLOTS.map((slot) => (
+              <div key={slot.id} className="h-[104px] animate-pulse rounded-2xl bg-raised/70" />
+            ))}
+          </div>
+        ) : (
         <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {SLOTS.map((slot) => {
-            const item = equipped[slot.id] ? itemById(equipped[slot.id]) : undefined;
+            const equippedId = equipped[slot.id];
+            const item = equippedId ? itemById(equippedId) : undefined;
             const SlotIcon = slot.icon;
             return (
               <button
@@ -282,6 +316,7 @@ export function AssetsWorkshop({ agent }: { agent: Agent }) {
           })}
         </div>
 
+        )}
         {/* ── stage + library ── */}
         <div className="mt-10 grid gap-8 lg:grid-cols-[0.95fr_1.05fr]">
           {/* live stage */}
@@ -312,7 +347,8 @@ export function AssetsWorkshop({ agent }: { agent: Agent }) {
               <div className="absolute inset-x-0 bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 px-7 py-5">
                 <div className="flex flex-wrap gap-1.5">
                   {SLOTS.map((s) => {
-                    const item = equipped[s.id] ? itemById(equipped[s.id]) : undefined;
+                    const equippedId = equipped[s.id];
+                    const item = equippedId ? itemById(equippedId) : undefined;
                     return (
                       <span
                         key={s.id}
@@ -632,12 +668,26 @@ export function AssetsWorkshop({ agent }: { agent: Agent }) {
             {equipped[openSlot] && (
               <button
                 type="button"
-                onClick={() => {
-                  const next = { ...equipped };
-                  delete next[openSlot];
-                  setEquipped(next);
-                  setOpenSlot(null);
-                  toast({ kind: "info", title: "Slot cleared", body: `${SLOTS.find((s) => s.id === openSlot)?.label} slot is now empty.` });
+                onClick={async () => {
+                  const slotToClear = openSlot;
+                  try {
+                    const res = await fetch("/api/equipment", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ action: "unequip", agentId: agent.id, slot: slotToClear }),
+                    });
+                    if (!res.ok) {
+                      const j = (await res.json().catch(() => ({}))) as { detail?: string; title?: string };
+                      throw new Error(j.detail ?? j.title ?? `Request failed (${res.status})`);
+                    }
+                    const next = { ...equipped };
+                    delete next[slotToClear];
+                    setEquipped(next);
+                    setOpenSlot(null);
+                    toast({ kind: "info", title: "Slot cleared", body: `${SLOTS.find((s) => s.id === slotToClear)?.label} slot is now empty.` });
+                  } catch (e) {
+                    toast({ kind: "error", title: "Unequip failed", body: e instanceof Error ? e.message : "The server rejected the request" });
+                  }
                 }}
                 className="flex w-full items-center gap-3 rounded-xl border border-dashed border-line px-4 py-3 text-left transition-colors hover:border-danger/40"
               >

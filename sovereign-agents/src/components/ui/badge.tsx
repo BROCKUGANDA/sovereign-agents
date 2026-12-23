@@ -19,14 +19,17 @@ export function Badge({
   children,
   className,
   dot,
+  title,
 }: {
   tone?: Tone;
   children: ReactNode;
   className?: string;
   dot?: boolean;
+  title?: string;
 }) {
   return (
     <span
+      title={title}
       className={cn(
         "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-[0.14em]",
         tones[tone],

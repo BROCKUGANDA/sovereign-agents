@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowLeft, Blocks, KeyRound, LayoutDashboard, Plug, ScrollText, Server, Shield, ShieldCheck, Store, Users } from "lucide-react";
+import { ArrowLeft, Blocks, Dna, KeyRound, LayoutDashboard, Plug, ScrollText, Server, Shield, ShieldCheck, Store, Users } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
@@ -17,6 +17,7 @@ const NAV = [
   { href: "/admin/users", label: "Users", icon: Users },
   { href: "/admin/marketplace", label: "Marketplace", icon: Store },
   { href: "/admin/contracts", label: "Contracts", icon: Blocks },
+  { href: "/admin/genesis", label: "Genesis", icon: Dna },
   { href: "/admin/integrations", label: "Integrations", icon: Plug },
   { href: "/admin/audit", label: "Audit log", icon: ScrollText },
   { href: "/admin/operations", label: "Operations", icon: Server },

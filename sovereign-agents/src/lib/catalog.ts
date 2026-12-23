@@ -1,4 +1,5 @@
 import type { FormType, LicenseType } from "./types";
+import { NETWORKS } from "@/lib/networks";
 
 /**
  * Configurable deployment constants. Every value lives here so the platform
@@ -14,14 +15,15 @@ export const PLATFORM = {
   defaultRoyaltyBps: 500,
 } as const;
 
-export const CHAINS = [
-  { id: 31337, name: "Sovereign Devnet", symbol: "ETH", color: "#f2c76e", testnet: true },
-  { id: 1, name: "Ethereum", symbol: "ETH", color: "#8f9bff", testnet: false },
-  { id: 8453, name: "Base", symbol: "ETH", color: "#3f6fff", testnet: false },
-  { id: 137, name: "Polygon", symbol: "POL", color: "#a78bfa", testnet: false },
-  { id: 42161, name: "Arbitrum", symbol: "ETH", color: "#3fd9ff", testnet: false },
-  { id: 11155111, name: "Sepolia", symbol: "ETH", color: "#f2c76e", testnet: true },
-] as const;
+/** Every network in the multichain registry (src/lib/networks.ts). */
+export const CHAINS = NETWORKS.map((n) => ({
+  id: n.chainId,
+  name: n.name,
+  symbol: n.symbol,
+  color: n.color,
+  testnet: n.testnet,
+  logo: n.logo,
+}));
 
 export function chainById(id?: number) {
   return CHAINS.find((c) => c.id === id) ?? CHAINS[0];
@@ -62,6 +64,8 @@ export const CAPABILITIES = [
   { id: "translation", label: "Multilingual Translation", short: "Linguist", icon: "Languages" },
   { id: "prediction", label: "Predictive Modeling", short: "Foresight", icon: "TrendingUp" },
   { id: "negotiation", label: "Negotiation & Deals", short: "Negotiate", icon: "Handshake" },
+  { id: "coding", label: "Coding & Debugging", short: "Code", icon: "Code2" },
+  { id: "reasoning", label: "Reasoning & Analysis", short: "Reason", icon: "BrainCircuit" },
 ] as const;
 
 export const CAPABILITY_IDS: string[] = CAPABILITIES.map((c) => c.id);

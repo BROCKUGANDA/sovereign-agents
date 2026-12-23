@@ -1,0 +1,188 @@
+/**
+ * Network registry — every EVM network the platform can talk to.
+ *
+ * Eight public networks are served through Alchemy (keyed by ALCHEMY_API_KEY)
+ * and one self-hosted devnet (Anvil, chain 31337) is launched alongside the
+ * app. Each network entry describes its chain, currency, explorer, logo,
+ * Alchemy host and CoinGecko native-token id.
+ *
+ * This module is imported by both server and client code, so it reads only
+ * NEXT_PUBLIC_* values at build time; the server-side key is resolved in
+ * src/lib/markets.ts.
+ */
+
+export interface NetworkDef {
+  /** Stable key used in URLs (`/api/rpc/<key>`, `/networks#<key>`). */
+  key: string;
+  chainId: number;
+  name: string;
+  shortName: string;
+  symbol: string;
+  /** CoinGecko coin id for the native token (USD price feeds). */
+  coingeckoId: string;
+  /** Alchemy subdomain (e.g. eth-sepolia) or null for the local devnet. */
+  alchemyHost: string | null;
+  /** Public explorer base URL (no trailing slash) when one exists. */
+  explorerUrl: string;
+  /** Logo served from /public/logos. */
+  logo: string;
+  /** Brand colour for the network. */
+  color: string;
+  testnet: boolean;
+  /** Default active networks for on-chain deployment / settlement. */
+  deployTarget: boolean;
+}
+
+export const DEVNET_KEY = "devnet";
+
+export const NETWORKS: NetworkDef[] = [
+  {
+    key: "devnet",
+    chainId: 31337,
+    name: "Sovereign Devnet",
+    shortName: "Devnet",
+    symbol: "ETH",
+    coingeckoId: "ethereum",
+    alchemyHost: null,
+    explorerUrl: "",
+    logo: "/logos/sovereign-devnet.svg",
+    color: "#2ee6a8",
+    testnet: true,
+    deployTarget: true,
+  },
+  {
+    key: "ethereum",
+    chainId: 1,
+    name: "Ethereum",
+    shortName: "Ethereum",
+    symbol: "ETH",
+    coingeckoId: "ethereum",
+    alchemyHost: "eth-mainnet",
+    explorerUrl: "https://etherscan.io",
+    logo: "/logos/ethereum.svg",
+    color: "#8f9bff",
+    testnet: false,
+    deployTarget: false,
+  },
+  {
+    key: "sepolia",
+    chainId: 11155111,
+    name: "Ethereum Sepolia",
+    shortName: "Sepolia",
+    symbol: "ETH",
+    coingeckoId: "ethereum",
+    alchemyHost: "eth-sepolia",
+    explorerUrl: "https://sepolia.etherscan.io",
+    logo: "/logos/ethereum.svg",
+    color: "#8f9bff",
+    testnet: true,
+    deployTarget: true,
+  },
+  {
+    key: "base",
+    chainId: 8453,
+    name: "Base",
+    shortName: "Base",
+    symbol: "ETH",
+    coingeckoId: "ethereum",
+    alchemyHost: "base-mainnet",
+    explorerUrl: "https://basescan.org",
+    logo: "/logos/base.svg",
+    color: "#0052ff",
+    testnet: false,
+    deployTarget: false,
+  },
+  {
+    key: "base-sepolia",
+    chainId: 84532,
+    name: "Base Sepolia",
+    shortName: "Base Sepolia",
+    symbol: "ETH",
+    coingeckoId: "ethereum",
+    alchemyHost: "base-sepolia",
+    explorerUrl: "https://sepolia.basescan.org",
+    logo: "/logos/base.svg",
+    color: "#0052ff",
+    testnet: true,
+    deployTarget: true,
+  },
+  {
+    key: "arbitrum",
+    chainId: 42161,
+    name: "Arbitrum One",
+    shortName: "Arbitrum",
+    symbol: "ETH",
+    coingeckoId: "ethereum",
+    alchemyHost: "arb-mainnet",
+    explorerUrl: "https://arbiscan.io",
+    logo: "/logos/arbitrum.svg",
+    color: "#12aaff",
+    testnet: false,
+    deployTarget: false,
+  },
+  {
+    key: "arbitrum-sepolia",
+    chainId: 421614,
+    name: "Arbitrum Sepolia",
+    shortName: "Arb Sepolia",
+    symbol: "ETH",
+    coingeckoId: "ethereum",
+    alchemyHost: "arb-sepolia",
+    explorerUrl: "https://sepolia.arbiscan.io",
+    logo: "/logos/arbitrum.svg",
+    color: "#12aaff",
+    testnet: true,
+    deployTarget: true,
+  },
+  {
+    key: "polygon",
+    chainId: 137,
+    name: "Polygon",
+    shortName: "Polygon",
+    symbol: "POL",
+    coingeckoId: "polygon-ecosystem-token",
+    alchemyHost: "polygon-mainnet",
+    explorerUrl: "https://polygonscan.com",
+    logo: "/logos/polygon.svg",
+    color: "#8247e5",
+    testnet: false,
+    deployTarget: false,
+  },
+  {
+    key: "polygon-amoy",
+    chainId: 80002,
+    name: "Polygon Amoy",
+    shortName: "Amoy",
+    symbol: "POL",
+    coingeckoId: "polygon-ecosystem-token",
+    alchemyHost: "polygon-amoy",
+    explorerUrl: "https://amoy.polygonscan.com",
+    logo: "/logos/polygon.svg",
+    color: "#8247e5",
+    testnet: true,
+    deployTarget: true,
+  },
+];
+
+export function networkByKey(key: string | null | undefined): NetworkDef | undefined {
+  if (!key) return undefined;
+  return NETWORKS.find((n) => n.key === key);
+}
+
+export function networkByChainId(chainId: number | null | undefined): NetworkDef | undefined {
+  if (chainId === null || chainId === undefined) return undefined;
+  return NETWORKS.find((n) => n.chainId === chainId);
+}
+
+/** Networks where the contract suite is deployed/settled (testnets + devnet). */
+export const DEPLOY_TARGETS: NetworkDef[] = NETWORKS.filter((n) => n.deployTarget);
+
+export function explorerTxUrl(net: NetworkDef | undefined, hash: string): string | null {
+  if (!net?.explorerUrl || !hash) return null;
+  return `${net.explorerUrl}/tx/${hash}`;
+}
+
+export function explorerAddressUrl(net: NetworkDef | undefined, address: string): string | null {
+  if (!net?.explorerUrl || !address) return null;
+  return `${net.explorerUrl}/address/${address}`;
+}

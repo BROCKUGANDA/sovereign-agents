@@ -3,6 +3,11 @@
 /**
  * Wagmi configuration for the Sovereign Agents app.
  *
+ * Every network in the multichain registry (src/lib/networks.ts) is
+ * registered with the config, so injected wallets can be asked to switch to
+ * any of them (`wallet_switchEthereumChain` + automatic `wallet_addEthereumChain`
+ * on error 4902 through `addEthereumChainParameter`).
+ *
  * Connectors:
  *  - injected(): any browser wallet (MetaMask, Rabby, ...) on the configured chain.
  *  - devnet(): a local EIP-1193 provider backed by the public Anvil test keys,
@@ -12,18 +17,26 @@ import { createConfig, createConnector, createStorage, http, type Config, type C
 import { injected } from "wagmi/connectors";
 import { createDevnetProvider } from "./devnet-provider";
 import { DEVNET_ACCOUNTS } from "./devnet";
-import { PUBLIC_CHAIN, IS_DEVNET } from "./public-config";
+import { PUBLIC_RPC_PATHS, PUBLIC_CHAIN, IS_DEVNET } from "./public-config";
+import { NETWORKS, networkByChainId, type NetworkDef } from "@/lib/networks";
 
-export const APP_CHAIN = {
-  id: PUBLIC_CHAIN.chainId,
-  name: PUBLIC_CHAIN.name,
-  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-  rpcUrls: { default: { http: [PUBLIC_CHAIN.rpcUrl] } },
-  ...(PUBLIC_CHAIN.explorerUrl
-    ? { blockExplorers: { default: { name: "Explorer", url: PUBLIC_CHAIN.explorerUrl } } }
-    : {}),
-  testnet: true,
-} as const;
+/** viem-compatible chain definition for a registry network (browser RPC = same-origin proxy). */
+export function chainDefFor(net: NetworkDef) {
+  const rpc = net.key === "devnet" ? PUBLIC_RPC_PATHS.devnet : PUBLIC_RPC_PATHS[net.key] ?? `/api/rpc/${net.key}`;
+  return {
+    id: net.chainId,
+    name: net.name,
+    nativeCurrency: { name: net.symbol === "POL" ? "POL" : "Ether", symbol: net.symbol, decimals: 18 },
+    rpcUrls: { default: { http: [rpc] } },
+    ...(net.explorerUrl
+      ? { blockExplorers: { default: { name: "Explorer", url: net.explorerUrl } } }
+      : {}),
+    testnet: net.testnet,
+  } as const;
+}
+
+const activeNet = networkByChainId(PUBLIC_CHAIN.chainId) ?? NETWORKS[0];
+export const APP_CHAIN = chainDefFor(activeNet);
 
 const DEVNET_STORAGE_KEY = "sa-devnet-address";
 let currentDevnetAddress: string = DEVNET_ACCOUNTS[0].address;
@@ -112,12 +125,16 @@ export function buildWagmiConfig(): Config {
       connectors.push(devnetConnector(acct.address) as unknown as CreateConnectorFn);
     }
   }
+  const chains = NETWORKS.map((n) => chainDefFor(n));
+  const transports: Record<number, ReturnType<typeof http>> = {};
+  for (const net of NETWORKS) {
+    const rpc = net.key === "devnet" ? PUBLIC_RPC_PATHS.devnet : PUBLIC_RPC_PATHS[net.key] ?? `/api/rpc/${net.key}`;
+    transports[net.chainId] = http(rpc);
+  }
   return createConfig({
-    chains: [APP_CHAIN] as unknown as readonly [typeof APP_CHAIN, ...(typeof APP_CHAIN)[]],
+    chains: chains as unknown as readonly [ReturnType<typeof chainDefFor>, ...ReturnType<typeof chainDefFor>[]],
     connectors,
-    transports: {
-      [APP_CHAIN.id]: http(PUBLIC_CHAIN.rpcUrl),
-    },
+    transports: transports as never,
     storage: createStorage({ storage: typeof window !== "undefined" ? window.localStorage : undefined }),
     ssr: true,
     multiInjectedProviderDiscovery: false,

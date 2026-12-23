@@ -1,6 +1,14 @@
 import fs from "fs";
 import path from "path";
 import type {
+  EquipmentItem,
+  EquipmentSlot,
+  ArenaMatchRecord,
+  ArenaRatingRecord,
+  ArenaCredential,
+  ArenaTournamentRecord,
+  UserProfile,
+  RuntimeVaultEntry,
   ActivityEvent,
   Agent,
   Announcement,
@@ -26,6 +34,14 @@ import type {
   AuditCategory,
   AuditSeverity,
   AgentPermissions,
+  GenesisRecord,
+  GenesisEvent,
+  GenesisCollection,
+  GenesisTemplate,
+  MintLifecycle,
+  RuntimeConnection,
+  RuntimeGrant,
+  VerifiedEvidenceRecord,
 } from "./types";
 import { DEMO_ADDRESS, SEED_VERSION, seedActivity, seedAgents, seedCollections, seedCreators, seedDeployments, seedLicenses, seedListings, seedNotifications, seedPlatforms } from "./seed";
 import {
@@ -87,6 +103,8 @@ interface DbShape {
   offers: Offer[];
   /** Live on-chain deployment configuration (filled by the deploy script / startup). */
   chain: ChainDeployment | null;
+  /** Additional contract-suite deployments keyed by network key (sepolia, base-sepolia, ...). */
+  chainDeployments: Record<string, ChainDeployment>;
   /** Address → admin role (owner | admin | operator | viewer) for RBAC. */
   adminRoles: Record<string, AdminRole>;
   /** Timestamp of the last successful Postgres write. */
@@ -96,6 +114,28 @@ interface DbShape {
   nonceCounter: number;
   /** Latest processed 3D asset CIDs per agent (optimized / thumbnail / manifest). */
   agentAssets: Record<string, { optimizedCid?: string; thumbnailCid?: string; manifestCid?: string }>;
+  /** Arena matches, ratings, credentials and tournaments. */
+  arenaMatches: ArenaMatchRecord[];
+  arenaRatings: Record<string, ArenaRatingRecord>;
+  arenaCredentials: ArenaCredential[];
+  arenaTournaments: ArenaTournamentRecord[];
+  /** User profiles (per wallet address). */
+  profiles: Record<string, UserProfile>;
+  /** Encrypted runtime credentials per agent (AES-256-GCM). */
+  runtimeVault: Record<string, RuntimeVaultEntry>;
+  /** ERC-1155 equipment catalogue and per-agent equipped loadout. */
+  equipment: EquipmentItem[];
+  equipped: Record<string, Partial<Record<EquipmentSlot, string>>>;
+  /** Server-authoritative genesis records, collections, templates and lifecycle audit events. */
+  genesisRecords: GenesisRecord[];
+  genesisEvents: GenesisEvent[];
+  genesisCollections: GenesisCollection[];
+  genesisTemplates: GenesisTemplate[];
+  mintLifecycles: MintLifecycle[];
+  /** Connected agent runtimes, execution grants and signed evaluator evidence. */
+  runtimeConnections: Record<string, RuntimeConnection>;
+  runtimeGrants: RuntimeGrant[];
+  evidenceRecords: VerifiedEvidenceRecord[];
 }
 
 export interface ApprovalRecord {
@@ -164,10 +204,27 @@ function freshDb(): DbShape {
     promptTemplates: seedPromptTemplates(),
     offers: [],
     chain: null,
+    chainDeployments: {},
     adminRoles: {},
     approvals: [],
     nonceCounter: 0,
     agentAssets: {},
+    arenaMatches: [],
+    arenaRatings: {},
+    arenaCredentials: [],
+    arenaTournaments: [],
+    profiles: {},
+    runtimeVault: {},
+    equipment: [],
+    equipped: {},
+    genesisRecords: [],
+    genesisEvents: [],
+    genesisCollections: [],
+    genesisTemplates: [],
+    mintLifecycles: [],
+    runtimeConnections: {},
+    runtimeGrants: [],
+    evidenceRecords: [],
   };
 }
 
@@ -228,6 +285,23 @@ function loadDb(): DbShape {
           approvals: Array.isArray(raw.approvals) ? (raw.approvals as ApprovalRecord[]) : [],
           nonceCounter: typeof raw.nonceCounter === "number" ? raw.nonceCounter : 0,
           agentAssets: raw.agentAssets && typeof raw.agentAssets === "object" ? raw.agentAssets : {},
+          chainDeployments: raw.chainDeployments && typeof raw.chainDeployments === "object" ? raw.chainDeployments : {},
+          arenaMatches: Array.isArray(raw.arenaMatches) ? raw.arenaMatches : [],
+          arenaRatings: raw.arenaRatings && typeof raw.arenaRatings === "object" ? raw.arenaRatings : {},
+          arenaCredentials: Array.isArray(raw.arenaCredentials) ? raw.arenaCredentials : [],
+          arenaTournaments: Array.isArray(raw.arenaTournaments) ? raw.arenaTournaments : [],
+          profiles: raw.profiles && typeof raw.profiles === "object" ? raw.profiles : {},
+          runtimeVault: raw.runtimeVault && typeof raw.runtimeVault === "object" ? raw.runtimeVault : {},
+          equipment: Array.isArray(raw.equipment) ? raw.equipment : [],
+          equipped: raw.equipped && typeof raw.equipped === "object" ? raw.equipped : {},
+          genesisRecords: Array.isArray(raw.genesisRecords) ? raw.genesisRecords : [],
+          genesisEvents: Array.isArray(raw.genesisEvents) ? raw.genesisEvents : [],
+          genesisCollections: Array.isArray(raw.genesisCollections) ? raw.genesisCollections : [],
+          genesisTemplates: Array.isArray(raw.genesisTemplates) ? raw.genesisTemplates : [],
+          mintLifecycles: Array.isArray(raw.mintLifecycles) ? raw.mintLifecycles : [],
+          runtimeConnections: raw.runtimeConnections && typeof raw.runtimeConnections === "object" ? raw.runtimeConnections : {},
+          runtimeGrants: Array.isArray(raw.runtimeGrants) ? raw.runtimeGrants : [],
+          evidenceRecords: Array.isArray(raw.evidenceRecords) ? raw.evidenceRecords : [],
         };
       }
     }
@@ -330,6 +404,23 @@ export async function initDb(): Promise<{ source: string }> {
           approvals: Array.isArray(raw.approvals) ? (raw.approvals as ApprovalRecord[]) : [],
           nonceCounter: typeof raw.nonceCounter === "number" ? raw.nonceCounter : 0,
           agentAssets: raw.agentAssets && typeof raw.agentAssets === "object" ? raw.agentAssets : {},
+          chainDeployments: raw.chainDeployments && typeof raw.chainDeployments === "object" ? raw.chainDeployments : {},
+          arenaMatches: Array.isArray(raw.arenaMatches) ? raw.arenaMatches : [],
+          arenaRatings: raw.arenaRatings && typeof raw.arenaRatings === "object" ? raw.arenaRatings : {},
+          arenaCredentials: Array.isArray(raw.arenaCredentials) ? raw.arenaCredentials : [],
+          arenaTournaments: Array.isArray(raw.arenaTournaments) ? raw.arenaTournaments : [],
+          profiles: raw.profiles && typeof raw.profiles === "object" ? raw.profiles : {},
+          runtimeVault: raw.runtimeVault && typeof raw.runtimeVault === "object" ? raw.runtimeVault : {},
+          equipment: Array.isArray(raw.equipment) ? raw.equipment : [],
+          equipped: raw.equipped && typeof raw.equipped === "object" ? raw.equipped : {},
+          genesisRecords: Array.isArray(raw.genesisRecords) ? raw.genesisRecords : [],
+          genesisEvents: Array.isArray(raw.genesisEvents) ? raw.genesisEvents : [],
+          genesisCollections: Array.isArray(raw.genesisCollections) ? raw.genesisCollections : [],
+          genesisTemplates: Array.isArray(raw.genesisTemplates) ? raw.genesisTemplates : [],
+          mintLifecycles: Array.isArray(raw.mintLifecycles) ? raw.mintLifecycles : [],
+          runtimeConnections: raw.runtimeConnections && typeof raw.runtimeConnections === "object" ? raw.runtimeConnections : {},
+          runtimeGrants: Array.isArray(raw.runtimeGrants) ? raw.runtimeGrants : [],
+          evidenceRecords: Array.isArray(raw.evidenceRecords) ? raw.evidenceRecords : [],
         });
         return { source: "postgres" };
       }
@@ -373,6 +464,17 @@ export function setChainDeployment(chain: ChainDeployment | null) {
   db.chain = chain;
   persist();
   return db.chain;
+}
+
+/** Persist an additional network's contract deployment (keyed by network key). */
+export function setChainDeploymentForNetwork(key: string, deployment: ChainDeployment): ChainDeployment {
+  db.chainDeployments = { ...(db.chainDeployments ?? {}), [key]: deployment };
+  persist();
+  return deployment;
+}
+
+export function getChainDeployments(): Record<string, ChainDeployment> {
+  return db.chainDeployments ?? {};
 }
 
 /* ── admin roles (RBAC) ─────────────────────────────── */
@@ -770,6 +872,7 @@ export function createListing(input: {
   type: "fixed" | "auction";
   priceEth: number;
   txHash?: string;
+  auctionId?: string;
 }): Listing | undefined {
   const agent = getAgentById(input.agentId);
   if (!agent || agent.status === "draft") return undefined;
@@ -786,6 +889,7 @@ export function createListing(input: {
     offers: [],
     endsAt: input.type === "auction" ? new Date(Date.now() + 24 * 3600_000).toISOString() : undefined,
     txHash: input.txHash,
+    auctionId: input.auctionId,
   };
   db.listings.unshift(listing);
   agent.provenance.push({

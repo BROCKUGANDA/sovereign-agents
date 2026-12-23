@@ -51,7 +51,7 @@ export function MyAgents() {
 
   const owned = (data?.agents ?? []).filter((a) => a.status !== "draft");
   const drafts = (data?.agents ?? []).filter((a) => a.status === "draft");
-  const portfolioValue = owned.reduce((s, a) => s + (a.lastSaleEth ?? 1), 0);
+  const portfolioValue = owned.reduce((s, a) => s + (a.lastSaleEth ?? 0), 0);
   const addressValid = ADDRESS_RE.test(toAddress);
   const addressError = touched && !addressValid ? "Enter a valid 0x address (40 hex characters)" : undefined;
 

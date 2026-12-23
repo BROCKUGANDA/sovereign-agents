@@ -114,7 +114,7 @@ async function HubContent() {
 
       {/* stats */}
       <div className="mt-10 grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Stat label="Live deployments" value={live.length} delta="+1" sub="agents resident in-world" />
+        <Stat label="Live deployments" value={live.length} sub="agents resident in-world" />
         <Stat label="Connected worlds" value={connected.length} sub={`of ${platforms.length} in catalog`} />
         <Stat label="Total deployments" value={deployments.length} sub="lifetime across the network" />
         <Stat

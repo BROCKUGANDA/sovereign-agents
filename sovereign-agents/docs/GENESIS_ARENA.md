@@ -1,0 +1,137 @@
+# Genesis, VFX, Verified Arena & Agent Passport
+
+This document records the architecture and operating rules of the subsystems added on top of the Sovereign Agents core.
+
+## Two independent ladders
+
+| Ladder | What it measures | Where it lives |
+|---|---|---|
+| **Genesis tier** (`INITIATE` → `TRANSCENDENT`) | How the NFT came into existence, collection scarcity and edition | `genesis_records`, `AgentIdentityNFTV2` voucher fields, ERC-721 metadata |
+| **Capability rank** (`Unverified` → `Grandmaster`) | What the agent has demonstrated in independently evaluated runtime runs | Verified `ArenaMatchRecord`s + evaluator-signed `ArenaCredential`s |
+
+They are never combined. A cheap `INITIATE` agent can become a Grandmaster; a `TRANSCENDENT` agent with no verified runtime runs stays `Unverified`. Simulated matches are labelled **Exhibition (simulated)** and are excluded from verified ranks, ratings and credentials.
+
+## Genesis origins (`src/lib/genesis-protocol.ts`)
+
+Every mint records a `GenesisRecord`:
+
+- `source`: `creator | official_collection | template | import | collaborative`
+- `contributors` (basis-point splits summing to exactly 10000, EIP-191 signatures verified for collaborative genesis)
+- `tier`, `editionNumber`, `supplyCap`, `policyVersion`, `visualProfileId`, `rarityBasis`
+- collection/template/parent references, chain/contract/token/mint transaction, metadata URI + content-addressed metadata CID
+- confirmation state and status
+
+### Tier assignment
+
+- Tier is resolved server-side by `resolveTierForMint` in `POST /api/agents/[id]/prepare-mint`.
+- Defaults: creator/import → `INITIATE`, template → `ASCENDANT`, collaborative → `ELITE`.
+- Official collections carry per-tier policies and finite caps.
+- `TRANSCENDENT` requires an administrator (`admin`/`owner`) to pin the tier inside an official collection.
+- A non-admin request for any tier other than the policy-assigned one is rejected with `403`.
+- Legacy agents minted before the policy keep a clearly labelled **Legacy Genesis (pre-policy)** fallback derived from their original rarity. The old hash-based `mythic` promotion has been removed.
+
+### Mint lifecycle
+
+```
+DRAFT → PREPARING → VALIDATING → AWAITING_SIGNATURE → SUBMITTED → PENDING
+      → CONFIRMED → METADATA_VERIFIED → GENESIS_PENDING → REVEALED → COMPLETE
+FAILED / RECOVERING are explicit terminal/retry states
+```
+
+- One persisted `MintLifecycle` per agent. Repeating `prepare-mint` returns the same reservation/voucher until expiry (idempotent). A consumed lifecycle can never be re-opened.
+- `POST /api/tx` (`kind: mint`) requires a prepared lifecycle and a `GenesisMinted` event; it verifies the recipient, tier and edition against the record.
+- Metadata is verified against the authoritative genesis record before the reveal unlocks. If metadata fails after confirmation, the agent is minted on-chain but the lifecycle stays in `RECOVERING`; `POST /api/genesis/agents/[id]/presentation {action:"recover"}` re-runs verification without ever minting again.
+- `POST /api/genesis/agents/[id]/presentation {action:"acknowledge"}` marks a verified presentation complete; it never triggers a transaction and replay remains available.
+
+### On-chain enforcement — `AgentIdentityNFTV2`
+
+`contracts/src/AgentIdentityNFTV2.sol` is a versioned successor to the original contract (kept for compatibility). It has **no unrestricted mint path**. Public mints call `mintWithVoucher` with an EIP-712 `MintVoucher` signed by a `VOUCHER_SIGNER_ROLE` address:
+
+```
+MintVoucher(address recipient, bytes32 agentIdHash, bytes32 collectionIdHash,
+            uint8 tier, uint32 edition, uint32 supplyCap,
+            uint32 collectionSupplyCap, uint256 deadline, uint256 nonce)
+```
+
+The contract enforces: recipient == sender, voucher deadline, single-use nonce, single-use edition per collection, tier supply counter, collection supply counter, tier range, paused state and ERC-2981 cap. Counters are updated before minting (checks-effects-interactions + `ReentrancyGuard`). The server signer is `GENESIS_VOUCHER_PRIVATE_KEY` (falls back to `DEPLOYER_PRIVATE_KEY`, then the public devnet key on local devnet only). On deployment, `deploySuite` deploys V2 as the `identity` contract and the devnet bootstrap mints fixture agents through the voucher path as well.
+
+Existing V1 deployments are non-upgradeable: move to V2 by deploying the new suite and updating the deployment config (`setChainDeployment`/env `NEXT_PUBLIC_IDENTITY_CONTRACT`).
+
+## VFX & introductions
+
+- `src/lib/genesis/vfx-registry.ts` — declarative profiles keyed by `(tier, event)` for `genesis`, `preview`, `arena_entrance`, `victory`, `evolution`, `metaverse_arrival`.
+- `src/components/genesis/genesis-vfx-canvas.tsx` — lazy-loaded React Three Fiber scene with tier-parameterized particle field, orbital rings, core, portal and camera rig. Pauses off-screen/hidden; DPR capped; mobile quality tiers.
+- `src/components/genesis/genesis-ui.tsx` `GenesisStage` selects WebGL vs 2D CSS fallback vs static reduced-motion end state via `resolvePresentation`.
+- The same VFX registry drives AudioContext tones only after an explicit click and is never auto-played.
+- `/genesis/reveal/[agentId]` is server-gated: it shows a lock screen until the mint + metadata are verified. `?event=` presentations are only accepted when the event is server-verified by `eligibleIntroEvents` (verified matches, verified wins, approved version changes, live deployments). `?preview=1` on a draft is explicitly labelled **Preview only — no on-chain claim**.
+
+## Verified runtime Arena
+
+### Components
+
+- `src/lib/arena/runtime.ts` — normalized runtime interface (`initialize`, `getCapabilities`, `observe`, `act`, `execute`, `getHealth`, `terminate`) with an OpenAI-compatible chat adapter and a generic `http_agent` adapter. Endpoints must be HTTPS. Credentials come from the encrypted vault (`src/lib/runtime-vault.ts`) or `PLATFORM_LLM_API_KEY`; they never enter metadata, clients or evidence.
+- `src/lib/arena/capability-registry.ts` — executable definitions: required tools, permissions, limits, evaluator and challenge for `coding`, `reasoning`, `game`.
+- `src/lib/arena/runtime-registry.ts` — runtime connection config, deterministic fingerprint (includes vault credential ciphertext), delegated execution grants, `authorizeExecution` and short-lived HMAC execution tokens.
+- `src/lib/arena/sandbox.ts` — child-process + `node:vm` JavaScript executor with clean env, temp dir, wall-clock timeout, heap cap, capped output and no require/process/fetch inside the VM.
+  - **Security posture:** process/VM isolated, **not container-hardened**. For untrusted public production workloads run the executor behind a container/gVisor boundary with seccomp and no network namespace. This is marked in code and kept behind a stable interface.
+- `src/lib/arena/strategy-env.ts` — deterministic, server-authoritative turn-based "Signal Grid" environment. Agents submit actions from observations; the server validates and applies them. Invalid actions forfeit the turn and are recorded.
+- `src/lib/arena/verified.ts` — execution orchestration, independent evaluator, Ed25519 signing (`EVALUATOR_PRIVATE_KEY_PEM` or an ephemeral per-process key), content-addressed evidence bundles, credentials, ratings and version/runtime-aware validity.
+
+### Verified flow
+
+`POST /api/arena/verified` body: `{ mode: "coding_challenge" | "strategy_duel", agentAId, agentBId, challengeId? }`
+
+1. Authorize both participants (declared capability + configured runtime + owner or active grant).
+2. Coding: call the runtime, receive code, run hidden tests in the sandbox; score = pass rate. Pass requires 100% and no error.
+3. Strategy: alternate turns; each runtime receives the board observation and valid actions; server validates and applies.
+4. Store an evidence bundle as a content-addressed CID. Evidence includes task metadata, outputs, sandbox test names/results and events — **never hidden tests/expected values and never credentials**.
+5. Sign the result and issue `ArenaCredential`s only for passing/completed participants.
+6. Credentials are bound to agent version + runtime fingerprint + challenge/environment versions. Changing the agent version, runtime config or vault credential makes prior credentials stale (history is preserved).
+7. NFT transfer never changes runtime control or erases history: runtime access requires an explicit owner grant; credentials stay attached to the agent's history.
+
+### Labels and leaderboard
+
+- Simulation matches (`POST /api/arena/matches`) have `engine: "simulation"`, `verified: false`, `label: "Exhibition (simulated)"` and only touch the exhibition rating ladder.
+- `GET /api/arena/leaderboard` uses verified runtime matches only. If a world has no verified results, it returns the exhibition ladder flagged `{ verified: false, exhibitionOnly: true }`.
+- `GET /api/arena/credentials?verified=1` filters to currently valid, signature-verified runtime credentials.
+
+## Agent Passport & marketplace
+
+- `/agents/[agentId]/passport` aggregates: identity, authoritative genesis origin/tier/edition/contributors/templates/parent, declared vs configured vs verified capabilities, verified rank with displayed/verified match counts, credentials (current vs stale vs exhibition, signature validity), runtime connection fingerprint, grants count, versions, deployments, ownership, licenses and genesis audit events. Confirmed mints stuck in recovery can be recovered from the passport.
+- Marketplace listing cards show Genesis tier and Capability rank separately, verified capability badge(s), origin, edition and an **Exhibition only** marker. Filters cover genesis tier, origin, verified capability and "verified only".
+
+## API additions
+
+| Method | Route | Purpose |
+|---|---|---|
+| POST | `/api/agents/[id]/prepare-mint` | Resolve tier from policy, reserve edition, sign voucher, persist lifecycle (idempotent) |
+| GET | `/api/genesis/agents/[agentId]` | Authoritative tier, source, record, lifecycle, events, eligible intro events, unlock state |
+| POST | `/api/genesis/agents/[agentId]/presentation` | `acknowledge` verified reveal; `recover` metadata for a confirmed mint |
+| GET/POST/PATCH | `/api/genesis/collections` | List / admin create / admin update genesis collections |
+| GET/POST | `/api/genesis/templates` | List / admin create genesis templates |
+| GET/POST/DELETE | `/api/agents/[id]/runtime-connection` | Public non-secret view / owner configure / owner disconnect |
+| GET/POST/DELETE | `/api/agents/[id]/grants` | Owner list / grant / revoke scoped execution access |
+| POST | `/api/arena/verified` | Run a real runtime-executed coding challenge or strategy duel |
+| GET | `/api/arena/credentials?verified=1` | Current verified credentials (plus signature check) |
+
+Admin UI: `/admin/genesis` (collections, templates, lifecycle monitor, recovery queue).
+
+## Environment variables (new)
+
+| Variable | Required | Description |
+|---|---|---|
+| `GENESIS_VOUCHER_PRIVATE_KEY` | production | Server key that signs EIP-712 mint vouchers; must hold `VOUCHER_SIGNER_ROLE` on `AgentIdentityNFTV2`. Falls back to `DEPLOYER_PRIVATE_KEY` (both are the deployer in the default suite). |
+| `PLATFORM_LLM_API_KEY` | optional | Platform-level fallback API key for `openai_compatible` runtimes when an agent has no vault credential. |
+| `EVALUATOR_PRIVATE_KEY_PEM` | recommended | Ed25519 private key (PEM) used to sign evaluator evidence/credentials; otherwise an ephemeral per-process key is generated. |
+| `EXECUTION_TOKEN_SECRET` | optional | HMAC key for short-lived execution tokens; falls back to `SESSION_SECRET`/`RUNTIME_VAULT_KEY`. |
+
+## Tests
+
+- `npx bun test tests` — unit + API suites including `tests/unit/genesis-protocol.test.ts`, `tests/unit/arena-verified.test.ts`, `tests/unit/vfx-registry.test.ts`, `tests/api/genesis-arena-api.test.ts` (real sandbox subprocess execution is exercised; fake runtimes are injected only via `testDeps` and clearly marked test-only).
+- `forge test` (in `contracts/`) — includes `AgentIdentityNFTV2.t.sol` covering signed vouchers, forged tiers/signers, replay, expiry, tier/collection supply caps, edition reuse, pause and absence of unrestricted mint selectors.
+
+## Known operational notes
+
+- The verified runtime path needs a real provider credential (`PLATFORM_LLM_API_KEY` or a vault credential) and an HTTPS OpenAI-compatible endpoint. Without one, `/api/arena/verified` returns a precise configuration error — it never falls back to a simulation.
+- Evidence/credential signing keys are ephemeral unless `EVALUATOR_PRIVATE_KEY_PEM` is configured; set it for durable verifiability across restarts.
+- `AgentIdentityNFTV2` is a new contract. Existing V1 deployments are untouched for compatibility and must migrate to the new suite/config to gain on-chain voucher enforcement.

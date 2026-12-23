@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { getListing, getAgentById, placeOffer, declineOffer, cancelListing } from "@/lib/db";
-import { cleanString, jsonProblem, ok, parseBody, getSession } from "@/lib/api-utils";
+import { addAudit, getListing, getAgentById, placeOffer, declineOffer, cancelListing } from "@/lib/db";
+import { cleanString, jsonProblem, ok, parseBody, getSession, requireAdmin } from "@/lib/api-utils";
 
 export const dynamic = "force-dynamic";
 
@@ -88,11 +88,22 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
   if (!listing) return jsonProblem(404, "Listing not found");
   const session = getSession(req);
   if (!session) return jsonProblem(401, "Wallet required");
-  if (listing.seller.toLowerCase() !== session.address.toLowerCase()) {
-    return jsonProblem(403, "Not the seller", "Only the listing seller can cancel it");
+  const isSeller = listing.seller.toLowerCase() === session.address.toLowerCase();
+  const admin = isSeller ? null : requireAdmin(req, "operator");
+  if (!isSeller) {
+    if (!admin || !admin.ok) return jsonProblem(403, "Not the seller", "Only the listing seller or an administrator can cancel it");
   }
   const agent = getAgentById(listing.agentId);
   const cancelled = cancelListing(id);
   if (!cancelled) return jsonProblem(409, "Listing is not active");
-  return ok({ listing: cancelled, agentId: agent?.id });
+  if (!isSeller && admin && admin.ok) {
+    addAudit({
+      actor: admin.address,
+      action: "Listing cancelled by administrator",
+      target: `${agent?.name ?? listing.agentId} · ${listing.id}`,
+      category: "marketplace",
+      severity: "warn",
+    });
+  }
+  return ok({ listing: cancelled, agentId: agent?.id, cancelledBy: isSeller ? "seller" : "admin" });
 }
