@@ -113,7 +113,7 @@ export function AreaChart({
             style={{ left: `${(focusIdx! / (data.length - 1)) * 100}%`, transform: "translateX(-50%)" }}
           >
             <span className="font-mono text-ink">{formatValue(focused.v)}</span>
-            <span className="ml-2 text-faint">{new Date(focused.t).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>
+            <span className="ml-2 text-faint">{new Date(focused.t).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}</span>
           </div>
         )}
       </div>

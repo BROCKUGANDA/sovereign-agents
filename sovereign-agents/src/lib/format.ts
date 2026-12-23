@@ -54,10 +54,12 @@ export function timeUntil(iso: string | number | Date): string {
 }
 
 export function formatDate(iso: string | number | Date): string {
+  /* UTC keeps server-rendered and hydrated output identical in every timezone */
   return new Date(iso).toLocaleDateString("en-US", {
     year: "numeric",
     month: "short",
     day: "numeric",
+    timeZone: "UTC",
   });
 }
 

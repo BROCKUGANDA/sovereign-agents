@@ -73,7 +73,10 @@ export function TransactionFlow({
           payload: { ...request.payload, actor: address },
         }),
       });
-      if (!res.ok) throw new Error((await res.json()).error ?? "Transaction reverted");
+      if (!res.ok) {
+        const problem = (await res.json().catch(() => ({}))) as { detail?: string; title?: string; error?: string };
+        throw new Error(problem.detail ?? problem.title ?? problem.error ?? "Transaction reverted");
+      }
       const { tx: newTx } = (await res.json()) as { tx: TxRecord };
       setTx(newTx);
       setPhase("confirming");

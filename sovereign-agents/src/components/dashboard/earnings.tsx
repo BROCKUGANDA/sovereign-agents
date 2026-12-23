@@ -102,8 +102,9 @@ export function Earnings() {
      deterministic ambient volume on quiet days so the trend stays readable */
   const daily = useMemo<ChartPoint[]>(() => {
     const DAYS = 90;
-    const start =
-      new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()).getTime() - (DAYS - 1) * DAY_MS;
+    /* UTC day boundary so SSR (server TZ) and the browser agree during hydration */
+    const now = new Date();
+    const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - (DAYS - 1) * DAY_MS;
     const buckets = Array.from({ length: DAYS }, (_, i) => ({ t: start + i * DAY_MS, v: 0 }));
     for (const e of royaltyEvents) {
       const idx = Math.floor((new Date(e.at).getTime() - start) / DAY_MS);

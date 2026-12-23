@@ -50,8 +50,9 @@ export function CommandDeck() {
   const earningsSeries = useMemo<ChartPoint[]>(() => {
     const DAYS = 30;
     const dayMs = 86_400_000;
-    const start =
-      new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()).getTime() - (DAYS - 1) * dayMs;
+    /* UTC day boundary so SSR (server TZ) and the browser agree during hydration */
+    const now = new Date();
+    const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - (DAYS - 1) * dayMs;
     const buckets = Array.from({ length: DAYS }, (_, i) => ({ t: start + i * dayMs, v: 0 }));
     for (const l of licenses.data?.licenses ?? []) {
       if (!l.revenueEth) continue;

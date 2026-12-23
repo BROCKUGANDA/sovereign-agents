@@ -24,7 +24,7 @@ export function BackToTop() {
           exit={{ opacity: 0, scale: 0.8, y: 10 }}
           onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
           aria-label="Back to top"
-          className="glass fixed bottom-[calc(var(--tabbar-h)+4.5rem)] right-4 z-[100] flex size-11 items-center justify-center rounded-xl text-muted shadow-[0_16px_40px_-14px_rgba(0,0,0,0.8)] transition-colors hover:text-accent sm:bottom-24"
+          className="glass fixed bottom-[calc(var(--tabbar-h)+4.5rem)] right-4 z-[84] flex size-11 items-center justify-center rounded-xl text-muted shadow-[0_16px_40px_-14px_rgba(0,0,0,0.8)] transition-colors hover:text-accent sm:bottom-24"
         >
           <ArrowUp className="size-4" aria-hidden="true" />
         </motion.button>

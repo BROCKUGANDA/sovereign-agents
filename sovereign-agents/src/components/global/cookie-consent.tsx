@@ -15,7 +15,7 @@ export function CookieConsent() {
     <div
       role="region"
       aria-label="Cookie consent"
-      className="fixed inset-x-3 bottom-[calc(var(--tabbar-h)+0.75rem)] z-[110] mx-auto max-w-2xl sm:inset-x-6"
+      className="fixed inset-x-3 bottom-[calc(var(--tabbar-h)+0.75rem)] z-[82] mx-auto max-w-2xl sm:inset-x-6"
     >
       <div className="glass flex flex-col gap-4 rounded-2xl p-4 shadow-[0_30px_80px_-20px_rgba(0,0,0,0.8)] sm:flex-row sm:items-center">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-line bg-raised/50 text-gold" aria-hidden="true">
