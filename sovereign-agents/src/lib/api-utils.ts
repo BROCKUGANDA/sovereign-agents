@@ -38,6 +38,26 @@ export async function parseBody(req: Request, maxBytes = 64 * 1024): Promise<Par
 }
 
 /**
+ * Parse the JSON body and validate it with a Zod schema.
+ * Returns 400 problem+json with the first validation issue when invalid.
+ */
+export async function parseWithSchema<T>(
+  req: Request,
+  schema: { safeParse: (v: unknown) => { success: true; data: T } | { success: false; error: { issues: readonly { path: readonly PropertyKey[]; message: string }[] } } },
+  maxBytes = 64 * 1024
+): Promise<{ ok: true; body: T } | { ok: false; response: Response }> {
+  const parsed = await parseBody(req, maxBytes);
+  if (!parsed.ok) return parsed;
+  const result = schema.safeParse(parsed.body);
+  if (!result.success) {
+    const issue = result.error.issues[0];
+    const field = issue?.path?.length ? issue.path.map(String).join(".") : "body";
+    return { ok: false, response: jsonProblem(400, "Validation failed", `${field}: ${issue?.message ?? "invalid input"}`) };
+  }
+  return { ok: true, body: result.data };
+}
+
+/**
  * Resolve the signed-in wallet from the HMAC-signed session cookie. Routes
  * must use this (never a request-supplied address) for actor identity.
  */

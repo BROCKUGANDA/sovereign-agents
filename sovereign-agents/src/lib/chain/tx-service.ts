@@ -72,7 +72,7 @@ export type VerifyTxResult =
 /** Persist the chain snapshot right away so a restart cannot lose this transaction. */
 function settled(tx: TxRecord): VerifyTxResult {
   void saveAnvilSnapshot().catch(() => {});
-  return settled(tx);
+  return { ok: true, tx };
 }
 
 function gweiFrom(receipt: VerifiedReceipt): number {

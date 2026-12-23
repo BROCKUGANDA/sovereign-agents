@@ -1,0 +1,98 @@
+/**
+ * Zod schemas for API request bodies (runtime validation).
+ * Used through `parseWithSchema` in src/lib/api-utils.ts.
+ */
+import { z } from "zod";
+
+const address = z.string().regex(/^0x[0-9a-fA-F]{40}$/, "must be a 0x-prefixed 40-hex address");
+const txHash = z.string().regex(/^0x[0-9a-fA-F]{64}$/, "must be a 32-byte 0x-prefixed hash");
+
+export const walletConnectSchema = z.object({
+  address,
+  chainId: z.number().int().positive().optional(),
+  provider: z.enum(["browser", "devnet"]).optional(),
+  nonce: z.string().min(8).max(128),
+  message: z.string().min(20).max(4000),
+  signature: z.string().regex(/^0x[0-9a-fA-F]+$/, "must be a hex signature"),
+});
+
+export const platformConfigSchema = z.object({
+  platformFeeBps: z.number().finite().min(0).max(10000).optional(),
+  mintingPaused: z.boolean().optional(),
+  approvalId: z.string().max(64).optional(),
+  decision: z.enum(["approved", "rejected"]).optional(),
+});
+
+export const adminRoleSchema = z.object({
+  address,
+  role: z.enum(["owner", "admin", "operator", "viewer"]).nullable(),
+});
+
+export const listingCreateSchema = z.object({
+  agentId: z.string().min(1).max(64),
+  priceEth: z.number().finite().positive().max(100_000),
+  type: z.enum(["fixed", "auction"]).optional(),
+  seller: address.optional(),
+  txHash: z.string().max(80).optional(),
+  order: z
+    .object({
+      seller: address,
+      tokenId: z.string().regex(/^\d+$/),
+      paymentToken: address,
+      price: z.string().regex(/^\d+$/),
+      nonce: z.string().regex(/^\d+$/),
+      deadline: z.string().regex(/^\d+$/),
+      signature: z.string().regex(/^0x[0-9a-fA-F]+$/),
+    })
+    .optional(),
+});
+
+export const offerActionSchema = z.object({
+  action: z.enum(["offer", "decline", "cancel"]),
+  amountEth: z.number().finite().positive().max(100_000).optional(),
+  from: z.string().max(64).optional(),
+  message: z.string().max(300).optional(),
+  offerId: z.string().max(64).optional(),
+});
+
+export const txVerifySchema = z.object({
+  kind: z.enum([
+    "mint",
+    "list",
+    "buy",
+    "accept-offer",
+    "deploy",
+    "transfer",
+    "cancel-listing",
+    "approve",
+    "license-issue",
+    "delegate-grant",
+    "delegate-revoke",
+    "listing-cancel-onchain",
+  ]),
+  hash: txHash,
+  title: z.string().max(140).optional(),
+  valueEth: z.number().finite().min(0).max(100_000).optional(),
+  chainId: z.number().int().positive().optional(),
+  summary: z.array(z.object({ label: z.string().max(60), value: z.string().max(200) })).max(12).optional(),
+  payload: z.record(z.string(), z.unknown()).optional(),
+});
+
+export const assetsStateSchema = z.object({
+  optimizedCid: z.string().max(120).optional(),
+  thumbnailCid: z.string().max(120).optional(),
+  manifestCid: z.string().max(120).optional(),
+});
+
+export const rpcCallSchema = z.object({
+  jsonrpc: z.string().optional(),
+  id: z.union([z.string(), z.number(), z.null()]).optional(),
+  method: z.string().min(1).max(80),
+  params: z.array(z.unknown()).max(20).optional(),
+});
+
+export const rpcRequestSchema = z.union([rpcCallSchema, z.array(rpcCallSchema).min(1).max(20)]);
+
+export type WalletConnectInput = z.infer<typeof walletConnectSchema>;
+export type PlatformConfigInput = z.infer<typeof platformConfigSchema>;
+export type TxVerifyInput = z.infer<typeof txVerifySchema>;

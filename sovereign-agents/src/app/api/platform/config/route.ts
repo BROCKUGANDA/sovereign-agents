@@ -9,7 +9,8 @@ import {
   hasAdminPermission,
   resolveApproval,
 } from "@/lib/db";
-import { jsonProblem, ok, parseBody, getSession, requireAdmin } from "@/lib/api-utils";
+import { jsonProblem, ok, getSession, requireAdmin, parseWithSchema } from "@/lib/api-utils";
+import { platformConfigSchema } from "@/lib/schemas";
 import { PLATFORM } from "@/lib/catalog";
 
 export const dynamic = "force-dynamic";
@@ -40,7 +41,7 @@ export async function GET(req: Request) {
 export async function PATCH(req: Request) {
   const gate = requireAdmin(req, "admin");
   if (!gate.ok) return gate.response;
-  const parsed = await parseBody(req);
+  const parsed = await parseWithSchema(req, platformConfigSchema);
   if (!parsed.ok) return parsed.response;
   const body = parsed.body;
 

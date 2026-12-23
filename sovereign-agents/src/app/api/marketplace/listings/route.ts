@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createListing, db, getListing, getListings } from "@/lib/db";
-import { cleanString, jsonProblem, ok, parseBody, requireAddress, getSession } from "@/lib/api-utils";
+import { cleanString, jsonProblem, ok, parseWithSchema, requireAddress, getSession } from "@/lib/api-utils";
+import { listingCreateSchema } from "@/lib/schemas";
 import { MAX_ETH } from "@/lib/db";
 import { verifyListingOrder } from "@/lib/chain/orders";
 import type { SignedListingOrder } from "@/lib/types";
@@ -24,9 +25,9 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const parsed = await parseBody(req);
+  const parsed = await parseWithSchema(req, listingCreateSchema);
   if (!parsed.ok) return parsed.response;
-  const body = parsed.body;
+  const body = parsed.body as Record<string, unknown>;
 
   const agentId = typeof body.agentId === "string" ? body.agentId : "";
   if (!agentId) return jsonProblem(400, "agentId required");

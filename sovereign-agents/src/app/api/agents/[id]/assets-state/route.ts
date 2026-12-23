@@ -1,5 +1,6 @@
 import { addActivity, getAgentById } from "@/lib/db";
-import { getSession, isOwner, jsonProblem, ok, parseBody } from "@/lib/api-utils";
+import { getSession, isOwner, jsonProblem, ok, parseWithSchema } from "@/lib/api-utils";
+import { assetsStateSchema } from "@/lib/schemas";
 import { isValidCid } from "@/lib/content";
 import { getAgentAssetState, setAgentAssetState } from "@/lib/assets/state";
 
@@ -21,7 +22,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const session = getSession(req);
   if (!session) return jsonProblem(401, "Wallet required");
   if (!isOwner(agent, session.address)) return jsonProblem(403, "Not the owner");
-  const parsed = await parseBody(req);
+  const parsed = await parseWithSchema(req, assetsStateSchema);
   if (!parsed.ok) return parsed.response;
   const { optimizedCid, thumbnailCid, manifestCid } = parsed.body;
   for (const cid of [optimizedCid, thumbnailCid, manifestCid]) {

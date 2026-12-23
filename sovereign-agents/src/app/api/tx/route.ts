@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getTxs } from "@/lib/db";
-import { cleanString, getSession, jsonProblem, ok, parseBody } from "@/lib/api-utils";
+import { cleanString, getSession, jsonProblem, ok, parseWithSchema } from "@/lib/api-utils";
+import { txVerifySchema } from "@/lib/schemas";
 import { sanitizeText } from "@/lib/security";
 import { TX_KINDS, verifyAndApplyTx, type TxKind } from "@/lib/chain/tx-service";
 
@@ -41,9 +42,9 @@ function sanitizeSummary(v: unknown): { label: string; value: string }[] | undef
  * There is no simulated/fabricated transaction path.
  */
 export async function POST(req: Request) {
-  const parsed = await parseBody(req, 128 * 1024);
+  const parsed = await parseWithSchema(req, txVerifySchema, 128 * 1024);
   if (!parsed.ok) return parsed.response;
-  const body = parsed.body;
+  const body = parsed.body as Record<string, unknown>;
 
   const kind = body.kind;
   if (typeof kind !== "string" || !(TX_KINDS as readonly string[]).includes(kind)) {

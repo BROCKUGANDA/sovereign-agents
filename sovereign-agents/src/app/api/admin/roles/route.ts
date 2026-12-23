@@ -1,5 +1,6 @@
 import { addAudit, ADMIN_ROLES, db, getAdminRole, setAdminRole, type AdminRole } from "@/lib/db";
-import { getSession, jsonProblem, ok, parseBody, requireAdmin } from "@/lib/api-utils";
+import { getSession, jsonProblem, ok, requireAdmin, parseWithSchema } from "@/lib/api-utils";
+import { adminRoleSchema } from "@/lib/schemas";
 import { isAddress } from "@/lib/security";
 
 export const dynamic = "force-dynamic";
@@ -22,7 +23,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const gate = requireAdmin(req, "owner");
   if (!gate.ok) return gate.response;
-  const parsed = await parseBody(req);
+  const parsed = await parseWithSchema(req, adminRoleSchema);
   if (!parsed.ok) return parsed.response;
   const { address, role } = parsed.body;
   if (!isAddress(address)) return jsonProblem(400, "Invalid address", "Expected a 0x address");

@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { verifyMessage } from "viem";
 import { connectWallet } from "@/lib/db";
-import { jsonProblem, parseBody, requireAddress } from "@/lib/api-utils";
+import { jsonProblem, requireAddress } from "@/lib/api-utils";
+import { parseWithSchema } from "@/lib/api-utils";
+import { walletConnectSchema } from "@/lib/schemas";
 import { buildSignInMessage, consumeNonceShared, createSessionToken, sessionCookie } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +21,7 @@ const PROVIDERS = ["browser", "devnet"] as const;
  * The session is returned as an HttpOnly, SameSite=Lax, HMAC-signed cookie.
  */
 export async function POST(req: Request) {
-  const parsed = await parseBody(req);
+  const parsed = await parseWithSchema(req, walletConnectSchema);
   if (!parsed.ok) return parsed.response;
   const body = parsed.body;
   const addr = requireAddress(body.address);
