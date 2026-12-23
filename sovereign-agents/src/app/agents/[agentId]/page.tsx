@@ -60,6 +60,7 @@ export default async function AgentDetailPage({ params }: { params: Params }) {
         endsAt: rawListing.endsAt,
         seller: rawListing.seller,
         offerCount: rawListing.offers.filter((o) => o.status === "active").length,
+        order: rawListing.order,
       }
     : null;
 

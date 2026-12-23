@@ -11,7 +11,7 @@ import {
   sanitizeText,
 } from "@/lib/security";
 import { getRequestSession, type SessionPayload } from "@/lib/session";
-import { isAdminAddress } from "@/lib/db";
+import { getAdminRole, hasAdminPermission, type AdminRole } from "@/lib/db";
 import {
   CATEGORY_IDS,
   CAPABILITY_IDS,
@@ -54,19 +54,39 @@ export function requireWallet(req: Request): { ok: true; address: string; sessio
 }
 
 /**
- * Admin-only gate. Requires a signed wallet session whose address matches the
- * platform administrator (`SOVEREIGN_ADMIN_ADDRESS` env or the stored
- * `db.adminAddress`). Returns 401 without a session, 403 for other wallets.
+ * Admin-only gate with role hierarchy (viewer < operator < admin < owner).
+ * Requires a signed wallet session whose address holds at least `minRole`
+ * in `db.adminRoles` (seeded for SOVEREIGN_ADMIN_ADDRESS / db.adminAddress).
+ * Returns 401 without a session, 403 for wallets without a sufficient role.
  */
-export function requireAdmin(req: Request): { ok: true; address: string; session: SessionPayload } | { ok: false; response: Response } {
+export function requireAdmin(
+  req: Request,
+  minRole: AdminRole = "viewer"
+): { ok: true; address: string; session: SessionPayload; role: AdminRole } | { ok: false; response: Response } {
   const session = getSession(req);
   if (!session) {
-    return { ok: false, response: jsonProblem(401, "Wallet required", "Connect the platform administrator wallet to perform this action") };
+    return { ok: false, response: jsonProblem(401, "Wallet required", "Connect an administrator wallet to perform this action") };
   }
-  if (!isAdminAddress(session.address)) {
-    return { ok: false, response: jsonProblem(403, "Admin role required", "Only the platform administrator may perform this action") };
+  if (!hasAdminPermission(session.address, minRole)) {
+    const role = getAdminRole(session.address);
+    return {
+      ok: false,
+      response: jsonProblem(
+        403,
+        "Admin role required",
+        role
+          ? `Your role (${role}) cannot perform this action (requires ${minRole})`
+          : "Only administrators may perform this action"
+      ),
+    };
   }
-  return { ok: true, address: session.address, session };
+  return { ok: true, address: session.address, session, role: getAdminRole(session.address)! };
+}
+
+
+export function isAdmin(req: Request): boolean {
+  const session = getSession(req);
+  return !!session && hasAdminPermission(session.address, "viewer");
 }
 
 export function isOwner(agent: Agent, address: string | null): boolean {

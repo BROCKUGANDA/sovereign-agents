@@ -41,19 +41,32 @@ export function DestinationsClient({ platforms }: { platforms: Platform[] }) {
 
   const visible = favesOnly ? ordered.filter((p) => favorites.includes(p.id)) : ordered;
 
-  const connect = (p: Platform) => {
+  const connect = async (p: Platform) => {
     if (connectingId) return;
     setConnectingId(p.id);
-    /* simulated handshake — key exchange, format probe, auth roundtrip */
-    window.setTimeout(() => {
-      setConnectedIds((prev) => (prev.includes(p.id) ? prev : [...prev, p.id]));
+    try {
+      // Real reachability probe against the platform API (HTTP).
+      const res = await fetch(`/api/metaverse/adapters?platformId=${encodeURIComponent(p.id)}`, { cache: "no-store" });
+      const j = (await res.json()) as { authenticated?: boolean; detail?: string | null; latencyMs?: number };
+      if (j.authenticated) {
+        setConnectedIds((prev) => (prev.includes(p.id) ? prev : [...prev, p.id]));
+        toast({
+          kind: "success",
+          title: "Adapter reachable",
+          body: `${p.name} adapter responded in ${j.latencyMs} ms${j.detail ? ` · ${j.detail}` : ""}`,
+        });
+      } else {
+        toast({
+          kind: "error",
+          title: "Adapter not reachable",
+          body: j.detail ?? `${p.name} API did not respond`,
+        });
+      }
+    } catch (e) {
+      toast({ kind: "error", title: "Adapter check failed", body: e instanceof Error ? e.message : "Network error" });
+    } finally {
       setConnectingId(null);
-      toast({
-        kind: "success",
-        title: "Adapter connected",
-        body: `${p.name} adapter online — your agents can now deploy to ${p.formats.join("/")} targets.`,
-      });
-    }, 2000);
+    }
   };
 
   return (

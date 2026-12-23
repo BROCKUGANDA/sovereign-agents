@@ -9,6 +9,7 @@ import { useToast } from "@/components/ui/toast";
 import { chainById } from "@/lib/catalog";
 import type { TxRecord } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { PUBLIC_CHAIN } from "@/lib/chain/public-config";
 
 export interface TxRequest {
   kind: string;
@@ -17,6 +18,13 @@ export interface TxRequest {
   valueEth?: number;
   payload?: Record<string, unknown>;
   chainId?: number;
+  /**
+   * Optional custom broadcaster: performs the real wallet interaction
+   * (e.g. wagmi writeContract / sendTransaction) and returns the on-chain
+   * transaction hash. When omitted the request is rejected: there is no
+   * server-side fallback that fabricates transactions.
+   */
+  send?: () => Promise<`0x${string}`>;
   onSuccess?: (tx: TxRecord) => void;
 }
 
@@ -43,6 +51,7 @@ export function TransactionFlow({
   const [error, setError] = useState<string | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const firedRef = useRef(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const reset = () => {
     setRequest(null);
@@ -51,56 +60,94 @@ export function TransactionFlow({
     setError(null);
     firedRef.current = false;
     if (pollRef.current) clearInterval(pollRef.current);
+    if (timerRef.current) clearTimeout(timerRef.current);
   };
 
   useEffect(() => () => void (pollRef.current && clearInterval(pollRef.current)), []);
 
   const broadcast = async () => {
     if (!request) return;
+    if (!address) {
+      setError("Connect a wallet before signing this transaction.");
+      setPhase("failed");
+      return;
+    }
+    if (!request.send) {
+      setError("This action does not have an on-chain broadcaster attached.");
+      setPhase("failed");
+      return;
+    }
+    setError(null);
     setPhase("signing");
-    await new Promise((r) => setTimeout(r, 900));
-    setPhase("broadcast");
     try {
-      const res = await fetch("/api/tx", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          kind: request.kind,
-          title: request.title,
-          valueEth: request.valueEth ?? 0,
-          chainId: request.chainId ?? chainId,
-          summary: request.summary,
-          payload: { ...request.payload, actor: address },
-        }),
-      });
-      if (!res.ok) {
-        const problem = (await res.json().catch(() => ({}))) as { detail?: string; title?: string; error?: string };
-        throw new Error(problem.detail ?? problem.title ?? problem.error ?? "Transaction reverted");
-      }
-      const { tx: newTx } = (await res.json()) as { tx: TxRecord };
-      setTx(newTx);
+      // 1. wallet signs & broadcasts the real transaction
+      const hash = await request.send();
+      setPhase("broadcast");
+      const placeholder: TxRecord = {
+        hash,
+        kind: request.kind,
+        title: request.title,
+        from: address,
+        to: PUBLIC_CHAIN.contracts.marketplace,
+        valueEth: request.valueEth ?? 0,
+        chainId: request.chainId ?? chainId,
+        status: "pending",
+        createdAt: Date.now(),
+        summary: request.summary,
+      };
+      setTx(placeholder);
       setPhase("confirming");
-      pollRef.current = setInterval(async () => {
-        const r = await fetch(`/api/tx/${newTx.hash}`);
-        const { tx: updated } = (await r.json()) as { tx: TxRecord };
-        setTx(updated);
-        if (updated.status === "confirmed") {
+
+      // 2. wait for the on-chain receipt, then ask the server to verify + apply
+      const started = Date.now();
+      const poll = async () => {
+        try {
+          const res = await fetch("/api/tx", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              kind: request.kind,
+              hash,
+              title: request.title,
+              valueEth: request.valueEth ?? 0,
+              chainId: request.chainId ?? chainId,
+              summary: request.summary,
+              payload: request.payload,
+            }),
+          });
+          if (res.status === 404 || res.status === 425) {
+            // receipt not yet available / not yet mined — keep polling
+            if (Date.now() - started > 90_000) throw new Error("Timed out waiting for on-chain confirmation");
+            return;
+          }
+          if (!res.ok) {
+            const problem = (await res.json().catch(() => ({}))) as { detail?: string; title?: string };
+            throw new Error(problem.detail ?? problem.title ?? "Transaction verification failed");
+          }
+          const { tx: applied } = (await res.json()) as { tx: TxRecord };
           if (pollRef.current) clearInterval(pollRef.current);
+          setTx(applied);
           if (!firedRef.current) {
             firedRef.current = true;
             setPhase("confirmed");
-            toast({ kind: "success", title: "Transaction confirmed", body: `${request.title} finalized on simulated chain` });
-            request.onSuccess?.(updated);
+            toast({ kind: "success", title: "Transaction confirmed", body: `${request.title} confirmed on-chain` });
+            request.onSuccess?.(applied);
           }
+        } catch (e) {
+          if (pollRef.current) clearInterval(pollRef.current);
+          setError(e instanceof Error ? e.message : "Transaction failed");
+          setPhase("failed");
         }
-      }, 1100);
+      };
+      await poll();
+      if (phase !== "failed") pollRef.current = setInterval(poll, 1500);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Transaction failed");
       setPhase("failed");
     }
   };
 
-  const chain = chainById(tx?.chainId ?? chainId);
+  const chain = chainById(PUBLIC_CHAIN.chainId ?? tx?.chainId ?? chainId);
   const open = !!request;
 
   return (
@@ -135,22 +182,22 @@ export function TransactionFlow({
               ))}
               <div className="border-t border-line pt-2.5">
                 <div className="flex items-baseline justify-between gap-4 text-sm">
-                  <span className="text-muted">Estimated gas</span>
-                  <span className="font-mono text-gold">~0.0024 ETH</span>
-                </div>
-                <div className="mt-1 flex items-baseline justify-between gap-4 text-sm">
                   <span className="text-muted">Network</span>
                   <span className="flex items-center gap-2 font-medium text-ink">
                     <span className="size-1.5 rounded-full" style={{ background: chain.color }} />
                     {chain.name} (chain {chain.id})
                   </span>
                 </div>
+                <div className="mt-1 flex items-baseline justify-between gap-4 text-sm">
+                  <span className="text-muted">Signer</span>
+                  <span className="font-mono text-xs text-ink">{address ? `${address.slice(0, 10)}…${address.slice(-6)}` : "not connected"}</span>
+                </div>
               </div>
             </div>
             <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-line bg-raised/30 px-4 py-3">
               <Zap className="mt-0.5 size-3.5 shrink-0 text-gold" />
               <p className="text-[11px] leading-relaxed text-faint">
-                Preflight passed · signature request will be domain-bound · simulated chain environment
+                Your wallet will sign and broadcast a real transaction on {chain.name}. The platform verifies the on-chain receipt before updating its records.
               </p>
             </div>
             <div className="mt-5 flex gap-3">
@@ -162,9 +209,10 @@ export function TransactionFlow({
               </button>
               <button
                 onClick={broadcast}
-                className="h-11 flex-[1.6] rounded-xl bg-spectrum text-sm font-semibold text-void shadow-[0_0_28px_-6px_rgba(46,230,168,0.6)] transition-all hover:brightness-110 active:scale-[0.98]"
+                disabled={!request?.send}
+                className="h-11 flex-[1.6] rounded-xl bg-spectrum text-sm font-semibold text-void shadow-[0_0_28px_-6px_rgba(46,230,168,0.6)] transition-all hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
               >
-                Sign &amp; Broadcast
+                Sign &amp; Send
               </button>
             </div>
           </motion.div>
@@ -179,10 +227,10 @@ export function TransactionFlow({
               </div>
             </div>
             <p className="mt-6 font-display text-lg font-semibold text-ink">
-              {phase === "signing" ? "Waiting for signature" : "Broadcasting to mempool"}
+              {phase === "signing" ? "Waiting for wallet signature" : "Broadcasting transaction"}
             </p>
             <p className="mt-2 font-mono text-xs text-faint">
-              {phase === "signing" ? "signing with domain-bound key…" : "propagating across simulated peers…"}
+              {phase === "signing" ? "confirm in your wallet…" : "sent to the network — awaiting receipt…"}
             </p>
           </motion.div>
         )}
@@ -192,7 +240,7 @@ export function TransactionFlow({
             <TxReceipt tx={tx} live />
             <div className="mt-5">
               <div className="mb-2 flex justify-between font-mono text-[10px] text-faint">
-                <span>AWAITING CONFIRMATIONS</span>
+                <span>AWAITING ON-CHAIN RECEIPT</span>
                 <span className="text-gold animate-blink">● {tx.status.toUpperCase()}</span>
               </div>
               <div className="h-1.5 overflow-hidden rounded-full bg-raised">
@@ -208,8 +256,8 @@ export function TransactionFlow({
               <div className="flex size-14 items-center justify-center rounded-full border border-accent/50 bg-accent/10 shadow-[0_0_40px_-8px_rgba(46,230,168,0.8)]">
                 <Check className="size-6 text-accent" />
               </div>
-              <p className="mt-4 font-display text-lg font-semibold text-ink">Transaction finalized</p>
-              <p className="mt-1 text-xs text-muted">Ownership state verified against finalized chain data</p>
+              <p className="mt-4 font-display text-lg font-semibold text-ink">Transaction confirmed</p>
+              <p className="mt-1 text-xs text-muted">Receipt verified on-chain · state updated</p>
             </div>
             <div className="mt-5">
               <TxReceipt tx={tx} />
@@ -238,13 +286,10 @@ export function TransactionFlow({
               <X className="size-6 text-danger" />
             </div>
             <p className="mt-4 font-display text-lg font-semibold text-ink">Transaction failed</p>
-            <p className="mt-1 max-w-xs text-xs leading-relaxed text-muted">{error ?? "The transaction reverted — no state changed."}</p>
+            <p className="mt-1 max-w-sm text-xs leading-relaxed text-muted">{error ?? "The transaction reverted — no state changed."}</p>
             <div className="mt-5 flex gap-3">
               <button onClick={reset} className="h-11 flex-1 rounded-xl border border-line px-6 text-sm font-medium text-muted hover:text-ink">
                 Dismiss
-              </button>
-              <button onClick={broadcast} className="h-11 flex-1 rounded-xl border border-danger/40 bg-danger/10 px-6 text-sm font-medium text-danger hover:bg-danger/20">
-                Retry
               </button>
             </div>
           </motion.div>
@@ -261,7 +306,7 @@ export function TxReceipt({ tx, live }: { tx: TxRecord; live?: boolean }) {
     ["Block", tx.blockNumber ? `#${tx.blockNumber.toLocaleString()}` : "pending"],
     ["From", `${tx.from.slice(0, 10)}…`],
     ["Value", `${tx.valueEth} ETH`],
-    ["Gas", tx.gasGwei ? `${tx.gasGwei.toFixed(1)} gwei` : "~14 gwei"],
+    ["Gas", tx.gasGwei ? `${tx.gasGwei.toFixed(1)} gwei` : "on receipt"],
   ];
   return (
     <div className="space-y-2 rounded-xl border border-line bg-obsidian/50 p-4">

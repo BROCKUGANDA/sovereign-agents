@@ -17,6 +17,10 @@ import { formatEth, truncateAddress } from "@/lib/format";
 import { TimeUntil } from "@/components/ui/time";
 import type { Listing, Offer } from "@/lib/types";
 import { Countdown, useCountdownMs } from "./countdown";
+import { BuyConfirmModal } from "./buy-confirm";
+import { PUBLIC_CHAIN } from "@/lib/chain/public-config";
+import { getWagmiConfig } from "@/lib/chain/wagmi";
+import { cancelOrderOnChain, orderFromListing, transferIdentityOnChain } from "@/lib/chain/client-tx";
 
 const BID_STEP = 0.05;
 const PLATFORM_FEE = 0.025;
@@ -43,6 +47,7 @@ export function TradePanel({
   const [bidError, setBidError] = useState<string | undefined>();
   const [submitting, setSubmitting] = useState(false);
   const [offerOpen, setOfferOpen] = useState(false);
+  const [buyOpen, setBuyOpen] = useState(false);
   const [offerAmount, setOfferAmount] = useState("");
   const [offerMessage, setOfferMessage] = useState("");
   const [offerError, setOfferError] = useState<string | undefined>();
@@ -73,59 +78,49 @@ export function TradePanel({
 
   /* ── flows ── */
 
-  const buy = () =>
-    runTx({
-      kind: "buy",
-      title: `Purchase ${agentName}`,
-      valueEth: listing.priceEth,
-      summary: [
-        { label: "Listing", value: listing.id },
-        { label: "Price", value: `${formatEth(listing.priceEth)} ETH` },
-        { label: "Creator royalty", value: `${royalty.toFixed(3)} ETH (ERC-2981)` },
-        { label: "Platform fee", value: `${fee.toFixed(3)} ETH (2.5%)` },
-      ],
-      payload: { listingId: listing.id },
-      onSuccess: () => {
-        toast({
-          kind: "success",
-          title: "Purchase confirmed",
-          body: `${agentName} is now yours — ownership transferred and royalties settled atomically.`,
-        });
-        router.refresh();
-      },
-    });
+  const buy = () => setBuyOpen(true);
 
-  const cancel = () =>
+  const cancel = () => {
+    const config = getWagmiConfig();
+    const order = listing.order;
     runTx({
       kind: "cancel-listing",
       title: "Cancel listing",
       summary: [
         { label: "Listing", value: listing.id },
-        { label: "Action", value: "Withdraw from exchange" },
+        { label: "Action", value: order ? "Burn order nonce on-chain + withdraw" : "Withdraw from exchange" },
       ],
       payload: { listingId: listing.id },
+      send: order
+        ? () => cancelOrderOnChain(config, orderFromListing(order).order.nonce, orderFromListing(order).order.tokenId)
+        : undefined,
       onSuccess: () => {
         toast({ kind: "info", title: "Listing cancelled", body: `${agentName} returns to your portfolio, unlisted.` });
         router.refresh();
       },
     });
+  };
 
-  const acceptOfferTx = (offer: Offer) =>
+  const acceptOfferTx = (offer: Offer) => {
+    const config = getWagmiConfig();
+    const tokenId = listing.order ? BigInt(listing.order.tokenId) : null;
     runTx({
       kind: "accept-offer",
       title: `Accept offer · ${formatEth(offer.amountEth)} ETH`,
       valueEth: offer.amountEth,
       summary: [
-        { label: "Operation", value: `Accept offer on ${agentName}` },
+        { label: "Operation", value: `Transfer ownership to the offerer` },
         { label: "Amount", value: `${formatEth(offer.amountEth)} ETH` },
         { label: "Buyer", value: truncateAddress(offer.from) },
       ],
       payload: { offerId: offer.id },
+      send: tokenId !== null ? () => transferIdentityOnChain(config, offer.from as `0x${string}`, tokenId) : undefined,
       onSuccess: () => {
-        toast({ kind: "success", title: "Offer accepted", body: "Ownership transferred — settlement is atomic." });
+        toast({ kind: "success", title: "Offer accepted", body: "Ownership transferred on-chain to the offerer." });
         router.refresh();
       },
     });
+  };
 
   const postOffer = async (amount: number, isBid: boolean, message?: string) => {
     const res = await fetch(`/api/marketplace/listings/${listing.id}`, {
@@ -133,7 +128,10 @@ export function TradePanel({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "offer", from: address, amountEth: amount, message }),
     });
-    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "submission failed");
+    if (!res.ok) {
+      const problem = (await res.json().catch(() => ({}))) as { detail?: string; title?: string; error?: string };
+      throw new Error(problem.detail ?? problem.title ?? problem.error ?? "submission failed");
+    }
     const { offer } = (await res.json()) as { offer: Offer };
     setOffers((prev) => [offer, ...prev]);
     if (amount > topBid) setTopBid(amount);
@@ -359,6 +357,24 @@ export function TradePanel({
           )}
         </div>
       </Panel>
+
+      {/* ── dedicated purchase confirmation dialog ── */}
+      <BuyConfirmModal
+        open={buyOpen}
+        onClose={() => setBuyOpen(false)}
+        listing={listing}
+        agentName={agentName}
+        royaltyBps={royaltyBps}
+        platformFeeBps={PUBLIC_CHAIN.chainId ? Math.round(PLATFORM_FEE * 10000) : 250}
+        onPurchased={() => {
+          toast({
+            kind: "success",
+            title: "Purchase confirmed",
+            body: `${agentName} is now yours — ownership transferred and royalties settled atomically.`,
+          });
+          router.refresh();
+        }}
+      />
 
       {/* ── make offer modal ── */}
       <Modal

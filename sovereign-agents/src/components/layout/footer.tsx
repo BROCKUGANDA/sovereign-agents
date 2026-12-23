@@ -93,7 +93,7 @@ export function Footer() {
         </div>
         <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-line pt-6 text-center md:flex-row md:text-left">
           <p className="font-mono text-[10px] tracking-wider text-faint">
-            SIMULATED CHAIN ENVIRONMENT · ERC-721 · ERC-1155 · ERC-2981 · WCAG 2.1 AA
+            ON-CHAIN DEVNET · ERC-721 · ERC-1155 · ERC-2981 · WCAG 2.1 AA
           </p>
           <p className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 font-mono text-[10px] tracking-wider text-faint md:justify-end">
             <span>© 2026 SOVEREIGN AGENTS — EVERY IDENTITY IS SOVEREIGN</span>

@@ -169,7 +169,7 @@ export function BalanceBreakdownModal({ open, onClose }: { open: boolean; onClos
             )}
 
             <p className="mt-5 border-t border-line pt-4 text-center font-mono text-[9px] uppercase leading-relaxed tracking-[0.18em] text-faint">
-              Simulated chain environment · no real funds move
+              Balances read live from the configured chain · estimates only
             </p>
           </>
         )}

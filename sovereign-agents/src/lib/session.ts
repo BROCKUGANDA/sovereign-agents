@@ -7,6 +7,7 @@
  */
 import crypto from "crypto";
 import { isAddress } from "@/lib/security";
+import { redisConsumeNonce, redisIssueNonce } from "@/lib/redis";
 
 export const SESSION_COOKIE = "sa_session";
 export const SESSION_TTL_SEC = 12 * 60 * 60; // 12 hours
@@ -139,6 +140,29 @@ export function consumeNonce(nonce: unknown): boolean {
   if (exp === undefined) return false;
   nonces.delete(nonce); // one-time use: replay is impossible
   return exp >= Date.now();
+}
+
+/**
+ * Async nonce issuing/consuming that prefers Redis (shared across instances
+ * on Render) and falls back to the in-process map when REDIS_URL is unset.
+ */
+export async function issueNonceShared(): Promise<{ nonce: string; expiresAt: number }> {
+  const nonce = crypto.randomBytes(16).toString("hex");
+  const expiresAt = Date.now() + NONCE_TTL_MS;
+  const stored = await redisIssueNonce(nonce, Math.floor(NONCE_TTL_MS / 1000));
+  if (!stored) nonces.set(nonce, expiresAt);
+  return { nonce, expiresAt };
+}
+
+export async function consumeNonceShared(nonce: unknown): Promise<boolean> {
+  if (typeof nonce !== "string") return false;
+  const fromRedis = await redisConsumeNonce(nonce);
+  if (fromRedis !== null) {
+    // Redis is authoritative; also drop the local copy if present.
+    nonces.delete(nonce);
+    return fromRedis;
+  }
+  return consumeNonce(nonce);
 }
 
 export function buildSignInMessage(input: {

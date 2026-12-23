@@ -17,6 +17,8 @@ import { Modal } from "@/components/ui/modal";
 import { Tabs } from "@/components/ui/tabs";
 import { EthPrice } from "@/components/ui/address";
 import { hashSeed } from "@/lib/utils";
+import { getWagmiConfig } from "@/lib/chain/wagmi";
+import { transferIdentityOnChain } from "@/lib/chain/client-tx";
 import type { Agent } from "@/lib/types";
 
 const ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/;
@@ -72,15 +74,18 @@ export function MyAgents() {
       return;
     }
     const agent = transferAgent;
+    const config = getWagmiConfig();
+    const tokenId = agent.tokenId ? BigInt(agent.tokenId) : null;
     runTx({
       kind: "transfer",
       title: `Transfer ${agent.name}`,
       summary: [
         { label: "Agent", value: `${agent.name}${agent.tokenId ? ` · #${agent.tokenId}` : ""}` },
         { label: "To", value: `${toAddress.slice(0, 10)}…${toAddress.slice(-6)}` },
-        { label: "Standard", value: "ERC-721 · Sovereign Identity" },
+        { label: "Standard", value: "ERC-721 · AgentIdentityNFT" },
       ],
       payload: { agentId: agent.id, to: toAddress },
+      send: tokenId !== null ? () => transferIdentityOnChain(config, toAddress as `0x${string}`, tokenId) : undefined,
       onSuccess: () => {
         toast({ kind: "success", title: "Agent transferred", body: `${agent.name} has a new owner on-chain.` });
         void refetch();

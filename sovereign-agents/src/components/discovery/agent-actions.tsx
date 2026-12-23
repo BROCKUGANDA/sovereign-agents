@@ -16,6 +16,8 @@ import { Modal } from "@/components/ui/modal";
 import { Panel } from "@/components/ui/panel";
 import { EthPrice } from "@/components/ui/address";
 import { cn } from "@/lib/utils";
+import { getWagmiConfig } from "@/lib/chain/wagmi";
+import { approveIdentityOnChain, transferIdentityOnChain, cancelOrderOnChain, getChainConfig, signListingOrder } from "@/lib/chain/client-tx";
 export interface ActionListing {
   id: string;
   type: "fixed" | "auction";
@@ -24,6 +26,15 @@ export interface ActionListing {
   endsAt?: string;
   seller: string;
   offerCount: number;
+  order?: {
+    seller: string;
+    tokenId: string;
+    paymentToken: string;
+    price: string;
+    nonce: string;
+    deadline: string;
+    signature: string;
+  };
 }
 
 const ETH_RE = /^0x[a-fA-F0-9]{40}$/;
@@ -64,6 +75,8 @@ export function AgentActions({
 
   const cancelListing = () => {
     if (!listing) return;
+    const config = getWagmiConfig();
+    const order = listing.order;
     runTx({
       kind: "cancel-listing",
       title: `Cancel listing — ${agent.name}`,
@@ -73,8 +86,9 @@ export function AgentActions({
         { label: "Ask", value: `${formatEth(listing.priceEth)} ETH` },
       ],
       payload: { listingId: listing.id },
+      send: order ? () => cancelOrderOnChain(config, BigInt(order.nonce), BigInt(order.tokenId)) : undefined,
       onSuccess: () => {
-        toast({ kind: "chain", title: "Listing cancelled", body: `${agent.name} is off the exchange — no state changed on the asset` });
+        toast({ kind: "chain", title: "Listing cancelled", body: `${agent.name} is off the exchange — ownership is unchanged` });
         router.refresh();
       },
     });
@@ -199,6 +213,8 @@ export function AgentActions({
         address={address}
         onSubmit={(type, priceEth) => {
           setListOpen(false);
+          const config = getWagmiConfig();
+          const tokenId = agent.tokenId ? BigInt(agent.tokenId) : null;
           runTx({
             kind: "list",
             title: `List ${agent.name} for ${formatEth(priceEth)} ETH`,
@@ -210,8 +226,30 @@ export function AgentActions({
               { label: "Exchange fee", value: "2.5% on sale" },
             ],
             payload: { agentId: agent.id, type, priceEth },
+            send: tokenId !== null
+              ? async () => {
+                  const cfg = await getChainConfig();
+                  if (!cfg.contracts) throw new Error("Chain contracts are not deployed yet");
+                  return approveIdentityOnChain(config, cfg.contracts.marketplace, tokenId);
+                }
+              : undefined,
             onSuccess: async (tx) => {
               try {
+                let order:
+                  | {
+                      seller: string;
+                      tokenId: string;
+                      paymentToken: string;
+                      price: string;
+                      nonce: string;
+                      deadline: string;
+                      signature: string;
+                    }
+                  | undefined;
+                if (type === "fixed") {
+                  if (!address || tokenId === null) throw new Error("Connect the owner wallet to sign the sell order");
+                  order = await signListingOrder(config, address as `0x${string}`, tokenId, priceEth);
+                }
                 const res = await fetch("/api/marketplace/listings", {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
@@ -221,16 +259,22 @@ export function AgentActions({
                     priceEth,
                     seller: address,
                     txHash: tx.hash,
+                    order,
                   }),
                 });
-                if (!res.ok) throw new Error("listing failed");
+                if (!res.ok) {
+                  const problem = (await res.json().catch(() => ({}))) as { title?: string; detail?: string };
+                  throw new Error(problem.detail ?? problem.title ?? "listing failed");
+                }
                 toast({
                   kind: "success",
                   title: "Listing is live",
-                  body: `${agent.name} is now listed on the Sovereign Exchange`,
+                  body: type === "fixed"
+                    ? `${agent.name} is listed on the Sovereign Exchange with a signed EIP-712 sell order`
+                    : `${agent.name} auction is open on the Sovereign Exchange`,
                 });
-              } catch {
-                toast({ kind: "error", title: "Listing sync failed", body: "The transaction confirmed but the exchange record was not created" });
+              } catch (e) {
+                toast({ kind: "error", title: "Listing sync failed", body: e instanceof Error ? e.message : "The transaction confirmed but the exchange record was not created" });
               }
               router.refresh();
             },
@@ -245,6 +289,8 @@ export function AgentActions({
         address={address}
         onSubmit={(to) => {
           setTransferOpen(false);
+          const config = getWagmiConfig();
+          const tokenId = agent.tokenId ? BigInt(agent.tokenId) : null;
           runTx({
             kind: "transfer",
             title: `Transfer ${agent.name}`,
@@ -254,6 +300,7 @@ export function AgentActions({
               { label: "To", value: truncateAddress(to) },
             ],
             payload: { agentId: agent.id, to },
+            send: tokenId !== null ? () => transferIdentityOnChain(config, to as `0x${string}`, tokenId) : undefined,
             onSuccess: () => {
               toast({ kind: "success", title: "Ownership transferred", body: `${agent.name} has a new sovereign holder` });
               router.refresh();

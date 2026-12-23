@@ -23,7 +23,7 @@ export default async function TxDetailPage({ params }: { params: Promise<{ hash:
     ["Value", `${tx.valueEth} ETH`],
     ["Gas price", tx.gasGwei ? `${tx.gasGwei.toFixed(1)} gwei` : "~14 gwei (est.)"],
     ["Chain", `${chain.name} · chain ID ${chain.id}`],
-    ["Nonce", String(((tx.createdAt / 1000) % 100000) | 0)],
+    ["Chain ID", String(tx.chainId)],
   ];
 
   return (
@@ -34,7 +34,7 @@ export default async function TxDetailPage({ params }: { params: Promise<{ hash:
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="font-display text-3xl font-semibold tracking-tight text-ink">{tx.title}</h1>
         <StatusPill status={tx.status} />
-        <Badge tone="gold">simulated chain</Badge>
+        <Badge tone="gold">{chain.name}</Badge>
       </div>
 
       {tx.summary && tx.summary.length > 0 && (
@@ -64,7 +64,7 @@ export default async function TxDetailPage({ params }: { params: Promise<{ hash:
       </Panel>
 
       <p className="mt-6 text-center font-mono text-[10px] tracking-wider text-faint">
-        THIS EXPLORER MIRRORS THE PRODUCTION VERIFICATION FLOW ON A SIMULATED CHAIN
+        ON-CHAIN RECEIPT · VERIFIED AGAINST THE CONFIGURED CHAIN
       </p>
     </div>
   );

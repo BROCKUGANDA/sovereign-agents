@@ -180,7 +180,7 @@ export function AccountMenu() {
     if (!open) return;
     fetch("/api/wallet/balance")
       .then((r) => r.json())
-      .then((d) => setBalance(d.balanceEth))
+      .then((d) => setBalance(typeof d.balanceEth === "number" ? d.balanceEth : null))
       .catch(() => {});
   }, [open, address]);
 

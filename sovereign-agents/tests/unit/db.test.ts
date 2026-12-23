@@ -8,6 +8,7 @@ import {
   db,
   declineOffer,
   getAdminAddress,
+  getAdminRole,
   getAgentById,
   getListing,
   isAdminAddress,
@@ -18,7 +19,7 @@ import {
   purchaseListing,
   resetDb,
   resolveOffer,
-  resolveTxStatus,
+  setAdminRole,
   transferAgent,
   updateAgent,
 } from "../../src/lib/db";
@@ -82,13 +83,11 @@ describe("listings", () => {
     expect(purchaseListing(l.id, ATTACKER, "0xtx")).toBeUndefined();
     expect(getAgentById("ag-lumen")?.owner).toBe(DEMO_ADDRESS);
   });
-  test("purchaseListing settles ownership, price, activity and balance atomically", () => {
-    const before = db.demoBalanceEth;
+  test("purchaseListing settles ownership, price and activity atomically", () => {
     const res = purchaseListing("ls-4", ATTACKER, "0xtx-sale");
     expect(res?.agent.owner).toBe(ATTACKER);
     expect(res?.agent.lastSaleEth).toBe(5.9);
     expect(res?.listing.status).toBe("sold");
-    expect(db.demoBalanceEth).toBeCloseTo(before - 5.9, 6);
   });
   test("purchaseListing refuses an auction before endsAt", () => {
     const l = createListing({ agentId: "ag-lumen", seller: DEMO_ADDRESS, type: "auction", priceEth: 3 })!;
@@ -163,35 +162,36 @@ describe("licenses & transfers", () => {
   });
 });
 
-describe("transaction lifecycle", () => {
-  test("resolveTxStatus is stable for confirmed transactions", () => {
-    const tx = createTx({ kind: "mint", title: "t", from: ATTACKER });
-    tx.createdAt = Date.now() - 10_000;
-    const a = resolveTxStatus(tx);
-    const b = resolveTxStatus(tx);
-    expect(a.status).toBe("confirmed");
-    expect(b.status).toBe("confirmed");
-    expect(a.blockNumber).toBe(b.blockNumber);
-    expect(a.gasGwei).toBe(b.gasGwei);
+describe("transaction records", () => {
+  test("createTx stores confirmed real hashes and is idempotent per hash", () => {
+    const hash = "0x" + "ab".repeat(32);
+    const tx = createTx({ hash, kind: "mint", title: "t", from: ATTACKER, blockNumber: 42, gasGwei: 15.5 });
+    expect(tx.status).toBe("confirmed");
+    expect(tx.hash).toBe(hash);
+    expect(tx.blockNumber).toBe(42);
+    expect(tx.gasGwei).toBe(15.5);
+    const again = createTx({ hash, kind: "mint", title: "other", from: ATTACKER });
+    expect(again).toBe(tx);
+    expect(db.txs.filter((t) => t.hash === hash).length).toBe(1);
   });
 });
 
 describe("admin identity", () => {
-  test("defaults to the demo wallet and is claimable once by the first connecting wallet", () => {
+  test("connecting a wallet never grants admin; roles are explicit", () => {
     expect(getAdminAddress().toLowerCase()).toBe(DEMO_ADDRESS.toLowerCase());
-    expect(isAdminAddress(DEMO_ADDRESS)).toBe(true);
-    expect(isAdminAddress(ATTACKER)).toBe(false);
 
-    connectWallet(ATTACKER, 1, "demo", true);
-    expect(getAdminAddress().toLowerCase()).toBe(ATTACKER.toLowerCase());
-    expect(isAdminAddress(ATTACKER)).toBe(true);
-    expect(isAdminAddress(DEMO_ADDRESS)).toBe(false);
+    // connecting does NOT claim admin or ownership
+    connectWallet(ATTACKER, 31337, "devnet", false);
+    expect(getAdminAddress().toLowerCase()).toBe(DEMO_ADDRESS.toLowerCase());
+    expect(getAdminRole(ATTACKER)).toBeNull();
+    expect(getAgentById("ag-atlas")?.owner.toLowerCase()).not.toBe(ATTACKER.toLowerCase());
 
-    // a second wallet connecting later does not steal the admin role
-    const OTHER = "0x2222222222222222222222222222222222222222";
-    connectWallet(OTHER, 1, "demo", true);
-    expect(isAdminAddress(ATTACKER)).toBe(true);
-    expect(isAdminAddress(OTHER)).toBe(false);
+    // roles are granted explicitly
+    setAdminRole(ATTACKER, "admin");
+    expect(getAdminRole(ATTACKER)).toBe("admin");
+    const OTHERWALLET = "0x2222222222222222222222222222222222222222";
+    connectWallet(OTHERWALLET, 31337, "devnet", false);
+    expect(getAdminRole(OTHERWALLET)).toBeNull();
   });
 
   test("SOVEREIGN_ADMIN_ADDRESS overrides the stored admin", () => {

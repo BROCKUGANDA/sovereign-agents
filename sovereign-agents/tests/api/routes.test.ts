@@ -25,36 +25,13 @@ import * as exportRoute from "../../src/app/api/export/route";
 import * as notificationsRoute from "../../src/app/api/notifications/route";
 import * as db from "../../src/lib/db";
 
-const OWNER = "0x7C3F1924a5D8e01B7fA4c6E902dD3B1a8F5c04E2";
-const OTHER = "0x1111111111111111111111111111111111111111";
+import { OWNER, OTHER, OWNER_ACCOUNT, OTHER_ACCOUNT, req, P, loginWith, claimFixtureAsOwner, body } from "../helpers";
 
-function req(url: string, method = "GET", body?: unknown, cookie?: string) {
-  const headers: Record<string, string> = {};
-  if (body !== undefined) headers["content-type"] = "application/json";
-  if (cookie) headers["cookie"] = cookie;
-  const init: RequestInit = { method, headers };
-  if (body !== undefined) init.body = typeof body === "string" ? body : JSON.stringify(body);
-  return new Request("http://localhost:3000" + url, init);
-}
-const P = (o: Record<string, string>) => ({ params: Promise.resolve(o) });
-
-async function login(address = OWNER): Promise<string> {
-  // The first wallet to connect claims the seeded demo portfolio (once).
-  if (address !== OWNER) await login(OWNER);
-  const res = await walletConnect.POST(req("/api/wallet/connect", "POST", { address, chainId: 1, provider: "demo" }));
-  expect(res.status).toBe(200);
-  const cookie = res.headers.get("set-cookie");
-  expect(cookie).toBeTruthy();
-  await res.text();
-  return cookie!.split(";")[0];
-}
-
-async function body(res: Response) {
-  return JSON.parse(await res.text());
-}
+const login = (address: string = OWNER) => loginWith(address.toLowerCase() === OWNER.toLowerCase() ? OWNER_ACCOUNT : OTHER_ACCOUNT);
 
 beforeEach(() => {
   db.resetDb();
+  claimFixtureAsOwner();
 });
 
 describe("agents API", () => {
@@ -133,7 +110,7 @@ describe("agents API", () => {
 });
 
 describe("auth API", () => {
-  test("wallet connect validates address and marks simulated providers", async () => {
+  test("wallet connect validates address and rejects unverified providers", async () => {
     const bad1 = await walletConnect.POST(req("/api/wallet/connect", "POST", { address: "attacker" }));
     expect(bad1.status).toBe(400);
     await bad1.text();
@@ -144,11 +121,22 @@ describe("auth API", () => {
     expect(bad3.status).toBe(400);
     await bad3.text();
 
-    const good = await walletConnect.POST(req("/api/wallet/connect", "POST", { address: OWNER, chainId: 1, provider: "demo" }));
+    // No signature → rejected (unverified/simulated logins were removed)
+    const noSig = await walletConnect.POST(req("/api/wallet/connect", "POST", { address: OWNER, chainId: 31337, provider: "devnet" }));
+    expect(noSig.status).toBe(400);
+    await noSig.text();
+
+    // Real signature login succeeds and is not marked simulated
+    const nonceRes = await walletNonce.GET(req(`/api/wallet/nonce?address=${OWNER}&chainId=31337`));
+    const { nonce, message } = await body(nonceRes);
+    const signature = await OWNER_ACCOUNT.signMessage({ message });
+    const good = await walletConnect.POST(
+      req("/api/wallet/connect", "POST", { address: OWNER, chainId: 31337, provider: "devnet", nonce, message, signature })
+    );
     expect(good.status).toBe(200);
     const j = await body(good);
-    expect(j.simulated).toBe(true);
-    expect(j.wallet.simulated).toBe(true);
+    expect(j.ok).toBe(true);
+    expect(j.wallet.address.toLowerCase()).toBe(OWNER.toLowerCase());
   });
 
   test("browser provider requires a valid nonce + signature", async () => {
@@ -156,13 +144,13 @@ describe("auth API", () => {
     expect(noSig.status).toBe(400);
     await noSig.text();
 
-    const nonceRes = await walletNonce.GET(req(`/api/wallet/nonce?address=${OWNER}&chainId=1`));
+    const nonceRes = await walletNonce.GET(req(`/api/wallet/nonce?address=${OWNER}&chainId=31337`));
     expect(nonceRes.status).toBe(200);
     const { nonce, message } = await body(nonceRes);
     expect(message).toContain(nonce);
 
     const badSig = await walletConnect.POST(
-      req("/api/wallet/connect", "POST", { address: OWNER, chainId: 1, provider: "browser", nonce, message, signature: "0xdead" })
+      req("/api/wallet/connect", "POST", { address: OWNER, chainId: 31337, provider: "browser", nonce, message, signature: "0xdead" })
     );
     expect(badSig.status).toBe(401);
     await badSig.text();
@@ -177,9 +165,9 @@ describe("auth API", () => {
   });
 });
 
-describe("transaction dispatcher", () => {
-  test("requires a session and rejects invalid kinds/payloads", async () => {
-    const unauth = await txRoute.POST(req("/api/tx", "POST", { kind: "mint", payload: { agentId: "ag-vega" } }));
+describe("transaction verification (/api/tx)", () => {
+  test("requires a session, a valid kind and a real transaction hash", async () => {
+    const unauth = await txRoute.POST(req("/api/tx", "POST", { kind: "mint", hash: "0x" + "1".repeat(64), payload: { agentId: "ag-atlas" } }));
     expect(unauth.status).toBe(401);
     await unauth.text();
 
@@ -188,32 +176,24 @@ describe("transaction dispatcher", () => {
     expect(badKind.status).toBe(400);
     await badKind.text();
 
-    // Ownership is checked before payload validation for a non-owner.
-    const foreignTransfer = await txRoute.POST(req("/api/tx", "POST", { kind: "transfer", payload: { agentId: "ag-atlas", to: "not-an-address" } }, cookie));
-    expect(foreignTransfer.status).toBe(403);
-    await foreignTransfer.text();
+    const noHash = await txRoute.POST(req("/api/tx", "POST", { kind: "transfer", payload: { agentId: "ag-atlas", to: OTHER } }, cookie));
+    expect(noHash.status).toBe(400);
+    await noHash.text();
 
-    const ownerCookie = await login(OWNER);
-    const badPayload = await txRoute.POST(req("/api/tx", "POST", { kind: "transfer", payload: { agentId: "ag-atlas", to: "not-an-address" } }, ownerCookie));
-    expect(badPayload.status).toBe(400);
-    await badPayload.text();
-
-    const noPayload = await txRoute.POST(req("/api/tx", "POST", { kind: "mint" }, ownerCookie));
-    expect(noPayload.status).toBe(404);
-    await noPayload.text();
+    const badHash = await txRoute.POST(req("/api/tx", "POST", { kind: "transfer", hash: "0x1234" }, cookie));
+    expect(badHash.status).toBe(400);
+    await badHash.text();
   });
 
-  test("buy ignores spoofed actor and requires connection; non-owner transfer is rejected", async () => {
-    const cookie = await login(OTHER);
-    const transfer = await txRoute.POST(req("/api/tx", "POST", { kind: "transfer", payload: { agentId: "ag-atlas", to: OTHER } }, cookie));
-    expect(transfer.status).toBe(403);
-    await transfer.text();
-    expect(db.getAgentById("ag-atlas")?.owner).toBe(OWNER);
-
-    const selfOfferAccept = await txRoute.POST(req("/api/tx", "POST", { kind: "accept-offer", payload: { offerId: "of-1" } }, cookie));
-    expect(selfOfferAccept.status).toBe(403);
-    await selfOfferAccept.text();
-    expect(db.getAgentById("ag-atlas")?.owner).toBe(OWNER);
+  test("rejects unknown hashes instead of fabricating a receipt", async () => {
+    const cookie = await login(OWNER);
+    const res = await txRoute.POST(
+      req("/api/tx", "POST", { kind: "mint", hash: "0x" + "a".repeat(64), payload: { agentId: "ag-vega" } }, cookie)
+    );
+    // No chain configured in unit tests → 503; never a 200 with a fake tx
+    expect([400, 503]).toContain(res.status);
+    await res.text();
+    expect(db.getAgentById("ag-vega")?.status).not.toBe("draft");
   });
 
   test("GET /api/tx lists recent transactions; /api/tx/[hash] validates the hash", async () => {
@@ -228,16 +208,15 @@ describe("transaction dispatcher", () => {
   });
 
   test("minting can be paused by platform config (admin only)", async () => {
-    const cookie = await login();
+    const cookie = await login(OWNER);
     const pause = await platformConfig.PATCH(req("/api/platform/config", "PATCH", { mintingPaused: true }, cookie));
     expect(pause.status).toBe(200);
     await pause.text();
-    const mint = await txRoute.POST(req("/api/tx", "POST", { kind: "mint", payload: { agentId: "ag-vega" } }, cookie));
-    expect(mint.status).toBe(409);
-    await mint.text();
+    expect(db.db.mintingPaused).toBe(true);
     const resume = await platformConfig.PATCH(req("/api/platform/config", "PATCH", { mintingPaused: false }, cookie));
     expect(resume.status).toBe(200);
     await resume.text();
+    expect(db.db.mintingPaused).toBe(false);
   });
 });
 

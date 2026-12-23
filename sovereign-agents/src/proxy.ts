@@ -8,6 +8,7 @@ import {
   originAllowed,
   rateLimit,
 } from "@/lib/security";
+import { redisRateLimit } from "@/lib/redis";
 
 /**
  * Sovereign Agents — OWASP-aligned edge proxy (Next.js 16 convention,
@@ -39,7 +40,7 @@ const SECURITY_HEADERS: Record<string, string> = {
   "X-Permitted-Cross-Domain-Policies": "none",
 };
 
-export function proxy(req: NextRequest) {
+export async function proxy(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
   const method = req.method.toUpperCase();
   const isApi = pathname.startsWith("/api");
@@ -92,10 +93,11 @@ export function proxy(req: NextRequest) {
     }
   }
 
-  /* 7 ── A04: per-IP sliding-window rate limits */
+  /* 7 ── A04: per-IP sliding-window rate limits (Redis-backed when connected, in-process fallback) */
   const ip = getClientIp(req);
   const [limit, window] = isApi ? (isMutation(method) ? TIERS.apiWrite : TIERS.apiRead) : TIERS.page;
-  const rl = rateLimit(`${ip}:${isApi ? (isMutation(method) ? "api:write" : "api:read") : "page"}`, limit, window);
+  const bucketKey = `${ip}:${isApi ? (isMutation(method) ? "api:write" : "api:read") : "page"}`;
+  const rl = (await redisRateLimit(bucketKey, limit, window).catch(() => null)) ?? rateLimit(bucketKey, limit, window);
   if (!rl.ok) {
     return withHeaders(
       jsonProblem(429, "Too many requests", `Rate limit exceeded. Retry in ${rl.retryAfterSec}s`, {

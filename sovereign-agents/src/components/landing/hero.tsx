@@ -32,7 +32,7 @@ export function Hero({ stats }: { stats: { agents: number; volumeEth: number; de
             </span>
             <span className="inline-flex items-center gap-2 rounded-full border border-gold/30 bg-gold/10 px-3.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.2em] text-gold">
               <span className="size-1.5 animate-pulse-glow rounded-full bg-gold" />
-              Simulated chain preview
+              Live devnet preview
             </span>
           </motion.div>
 

@@ -16,6 +16,8 @@ import { TimeAgo } from "@/components/ui/time";
 import { useWallet } from "@/stores/wallet";
 import { formatEth, timeUntil, truncateAddress } from "@/lib/format";
 import type { Offer } from "@/lib/types";
+import { getWagmiConfig } from "@/lib/chain/wagmi";
+import { transferIdentityOnChain } from "@/lib/chain/client-tx";
 
 /* ── offer desk: live offers via the offers API + server-seeded history ── */
 
@@ -60,12 +62,15 @@ export function OffersPanel({
   agentName,
   active = true,
   initialOffers = [],
+  tokenId,
 }: {
   listingId: string;
   agentName: string;
   /** listing is active — controls whether new offers / accept / decline are offered */
   active?: boolean;
   initialOffers?: Offer[];
+  /** ERC-721 tokenId of the agent — used to transfer ownership on-chain when an offer is accepted */
+  tokenId?: string;
 }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -164,10 +169,16 @@ export function OffersPanel({
   const act = async (offer: Offer, action: "accept" | "decline" | "cancel") => {
     setPendingId(offer.id);
     try {
+      let txHash: string | undefined;
+      if (action === "accept") {
+        if (tokenId === undefined) throw new Error("This listing has no on-chain token id yet");
+        const config = getWagmiConfig();
+        txHash = await transferIdentityOnChain(config, offer.from as `0x${string}`, BigInt(tokenId));
+      }
       const res = await fetch("/api/offers", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: offer.id, action }),
+        body: JSON.stringify({ id: offer.id, action, txHash }),
       });
       if (!res.ok) {
         const p = (await res.json().catch(() => ({}))) as { title?: string; detail?: string };
@@ -187,8 +198,8 @@ export function OffersPanel({
       }
       void load();
       router.refresh();
-    } catch {
-      toast({ kind: "error", title: "Network error", body: "Could not reach the exchange — try again." });
+    } catch (e) {
+      toast({ kind: "error", title: "Offer action failed", body: e instanceof Error ? e.message : "Could not reach the exchange — try again." });
     } finally {
       setPendingId(null);
     }

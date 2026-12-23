@@ -1,23 +1,20 @@
 import { NextResponse } from "next/server";
 import { verifyMessage } from "viem";
-import { connectWallet, db, disconnectWallet } from "@/lib/db";
+import { connectWallet } from "@/lib/db";
 import { jsonProblem, parseBody, requireAddress } from "@/lib/api-utils";
-import { CHAIN_IDS } from "@/lib/catalog";
-import { buildSignInMessage, consumeNonce, createSessionToken, sessionCookie } from "@/lib/session";
+import { buildSignInMessage, consumeNonceShared, createSessionToken, sessionCookie } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
-const PROVIDERS = ["demo", "browser", "walletconnect", "email"];
+/** Wallets that can sign a message: injected browser wallets and the Anvil devnet account connector. */
+const PROVIDERS = ["browser", "devnet"] as const;
 
 /**
  * Create a wallet session.
  *
- *  - `browser` provider: requires a signature over the SIWE-style message
- *    returned by GET /api/wallet/nonce. The signature is verified with viem
- *    (secp256k1 / EIP-191) and the nonce is consumed (single use).
- *  - `demo` / `walletconnect` / `email` providers: the preview environment
- *    has no wallet extension, so these run in simulated mode and the session
- *    is marked `simulated: true`. No signature is verified.
+ * Every connection must be proved by an EIP-191 signature over the SIWE-style
+ * message returned by GET /api/wallet/nonce. The nonce is single-use.
+ * No unverified/simulated provider is accepted.
  *
  * The session is returned as an HttpOnly, SameSite=Lax, HMAC-signed cookie.
  */
@@ -27,53 +24,49 @@ export async function POST(req: Request) {
   const body = parsed.body;
   const addr = requireAddress(body.address);
   if (!addr.ok) return addr.response;
-  if (body.chainId !== undefined && !CHAIN_IDS.includes(body.chainId as number)) {
-    return jsonProblem(400, "Unsupported chain", `chainId must be one of: ${CHAIN_IDS.join(", ")}`);
+
+  const chainId = typeof body.chainId === "number" ? body.chainId : 0;
+  if (!Number.isFinite(chainId) || chainId <= 0) {
+    return jsonProblem(400, "Invalid chain", "chainId must be a positive integer");
   }
-  const chainId = typeof body.chainId === "number" ? body.chainId : 1;
-  const provider = typeof body.provider === "string" && PROVIDERS.includes(body.provider) ? body.provider : "demo";
+  const provider = typeof body.provider === "string" && (PROVIDERS as readonly string[]).includes(body.provider) ? body.provider : "browser";
 
-  let simulated = true;
-
-  if (provider === "browser") {
-    const nonce = body.nonce;
-    const signature = body.signature;
-    if (typeof nonce !== "string" || typeof signature !== "string") {
-      return jsonProblem(400, "Signature required", "Browser wallet sign-in requires a nonce signature");
-    }
-    if (!consumeNonce(nonce)) {
-      return jsonProblem(400, "Invalid or expired nonce", "Request a fresh sign-in message and try again");
-    }
-    const host = req.headers.get("x-forwarded-host")?.split(",")[0].trim() || req.headers.get("host") || "localhost:3000";
-    const message =
-      typeof body.message === "string"
-        ? body.message
-        : buildSignInMessage({
-            address: addr.address,
-            chainId,
-            nonce,
-            issuedAt: new Date().toISOString(),
-            expiresAt: new Date().toISOString(),
-            host,
-          });
-    if (!message.includes(`Nonce: ${nonce}`)) {
-      return jsonProblem(400, "Invalid message", "The signed message does not contain the issued nonce");
-    }
-    try {
-      const valid = await verifyMessage({
-        address: addr.address as `0x${string}`,
-        message,
-        signature: signature as `0x${string}`,
-      });
-      if (!valid) return jsonProblem(401, "Invalid signature", "The wallet signature does not match the address");
-      simulated = false;
-    } catch {
-      return jsonProblem(401, "Invalid signature", "The signature could not be verified");
-    }
+  const nonce = body.nonce;
+  const signature = body.signature;
+  if (typeof nonce !== "string" || typeof signature !== "string" || !signature.startsWith("0x")) {
+    return jsonProblem(400, "Signature required", `Wallet sign-in requires a nonce signature (provider: ${provider})`);
+  }
+  if (!(await consumeNonceShared(nonce))) {
+    return jsonProblem(400, "Invalid or expired nonce", "Request a fresh sign-in message and try again");
+  }
+  const host = req.headers.get("x-forwarded-host")?.split(",")[0].trim() || req.headers.get("host") || "localhost:3000";
+  const message =
+    typeof body.message === "string"
+      ? body.message
+      : buildSignInMessage({
+          address: addr.address,
+          chainId,
+          nonce,
+          issuedAt: new Date().toISOString(),
+          expiresAt: new Date().toISOString(),
+          host,
+        });
+  if (!message.includes(`Nonce: ${nonce}`)) {
+    return jsonProblem(400, "Invalid message", "The signed message does not contain the issued nonce");
+  }
+  try {
+    const valid = await verifyMessage({
+      address: addr.address as `0x${string}`,
+      message,
+      signature: signature as `0x${string}`,
+    });
+    if (!valid) return jsonProblem(401, "Invalid signature", "The wallet signature does not match the address");
+  } catch {
+    return jsonProblem(401, "Invalid signature", "The signature could not be verified");
   }
 
-  const legacySession = connectWallet(addr.address, chainId, provider, simulated);
-  const { token } = createSessionToken({ address: addr.address, chainId, provider, simulated });
+  const legacySession = connectWallet(addr.address, chainId, provider, false);
+  const { token } = createSessionToken({ address: addr.address, chainId, provider, simulated: false });
   const res = NextResponse.json(
     {
       ok: true,
@@ -82,12 +75,9 @@ export async function POST(req: Request) {
         address: addr.address,
         chainId,
         provider,
-        simulated,
         connectedAt: legacySession.connectedAt,
         expiresAt: legacySession.expiresAt,
       },
-      balanceEth: db.demoBalanceEth,
-      simulated,
     },
     { headers: { "Cache-Control": "no-store" } }
   );
@@ -96,7 +86,6 @@ export async function POST(req: Request) {
 }
 
 export async function DELETE(req: Request) {
-  disconnectWallet();
   const res = NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
   res.headers.append("Set-Cookie", sessionCookie(req, "", 0));
   return res;

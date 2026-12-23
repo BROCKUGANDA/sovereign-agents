@@ -1,7 +1,10 @@
 "use client";
 
-import { createContext, useContext, useEffect, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { WagmiProvider } from "wagmi";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { getWagmiConfig } from "@/lib/chain/wagmi";
 import { ToastProvider } from "@/components/ui/toast";
 import { TransactionFlow, useTxRunner, type TxRequest } from "@/components/wallet/tx-flow";
 import { useWallet } from "@/stores/wallet";
@@ -35,7 +38,7 @@ const GOTO: Record<string, string> = {
   o: "/docs",
 };
 
-export function Providers({ children }: { children: ReactNode }) {
+function InnerProviders({ children }: { children: ReactNode }) {
   const { request, setRequest, runTx } = useTxRunner();
 
   useEffect(() => {
@@ -154,5 +157,29 @@ export function Providers({ children }: { children: ReactNode }) {
         <OfflineBanner />
       </TxCtx.Provider>
     </ToastProvider>
+  );
+}
+
+export function Providers({ children }: { children: ReactNode }) {
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: {
+            staleTime: 15_000,
+            refetchOnWindowFocus: false,
+            retry: 1,
+          },
+        },
+      })
+  );
+  const [wagmiConfig] = useState(() => getWagmiConfig());
+
+  return (
+    <WagmiProvider config={wagmiConfig}>
+      <QueryClientProvider client={queryClient}>
+        <InnerProviders>{children}</InnerProviders>
+      </QueryClientProvider>
+    </WagmiProvider>
   );
 }

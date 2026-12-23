@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import { createListing, db, getListing, getListings } from "@/lib/db";
 import { cleanString, jsonProblem, ok, parseBody, requireAddress, getSession } from "@/lib/api-utils";
 import { MAX_ETH } from "@/lib/db";
+import { verifyListingOrder } from "@/lib/chain/orders";
+import type { SignedListingOrder } from "@/lib/types";
+import { isDeployed } from "@/lib/chain/server";
 
 export const dynamic = "force-dynamic";
 
@@ -58,6 +61,21 @@ export async function POST(req: Request) {
   }
   const txHash = typeof body.txHash === "string" ? cleanString(body.txHash, 80) || undefined : undefined;
 
+  // Signed EIP-712 sell order (required for fixed-price listings on a deployed chain)
+  let order: SignedListingOrder | undefined;
+  if (body.type !== "auction" && agent.tokenId && isDeployed()) {
+    const verified = await verifyListingOrder({
+      order: body.order,
+      expectedSeller: session.address,
+      expectedTokenId: String(agent.tokenId),
+      expectedPriceEth: priceEth,
+    });
+    if (!verified.ok || !verified.order) {
+      return jsonProblem(400, "Invalid signed order", verified.error ?? "The EIP-712 sell order could not be verified");
+    }
+    order = verified.order;
+  }
+
   const listing = createListing({
     agentId,
     seller: session.address,
@@ -66,6 +84,7 @@ export async function POST(req: Request) {
     txHash,
   });
   if (!listing) return jsonProblem(400, "Listing creation failed");
+  listing.order = order;
   const stored = getListing(listing.id) ?? listing;
   return NextResponse.json({ listing: stored }, { status: 201, headers: { "Cache-Control": "no-store" } });
 }

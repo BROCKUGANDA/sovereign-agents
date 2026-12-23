@@ -1,4 +1,24 @@
+# Sovereign Agents — Render Blueprint (reference; the live service was created via the Render CLI)
+#
+# The service runs a local Anvil devnet (chain id 31337) alongside Next.js.
+# Build downloads the pinned anvil binary; start launches anvil then next.
+# State is persisted in Render Postgres; Redis (Key Value) backs nonces,
+# rate limiting and cache.
+databases:
+  - name: sovereign-agents-db
+    databaseName: sovereign_agents
+    user: sovereign
+    region: frankfurt
+    plan: 0.1c-256mb
+
 services:
+  - type: keyvalue
+    name: sovereign-agents-kv
+    region: frankfurt
+    plan: 256mb
+    maxmemoryPolicy: allkeys-lru
+    ipAllowList: []
+
   - type: web
     name: sovereign-agents
     runtime: node
@@ -7,8 +27,8 @@ services:
     rootDir: sovereign-agents
     repo: https://github.com/BROCKUGANDA/sovereign-agents
     branch: main
-    buildCommand: npm ci --include=dev && npm run build
-    startCommand: npm run start
+    buildCommand: bash scripts/download-anvil.sh && npm ci --include=dev && npm run build
+    startCommand: bash scripts/start-prod.sh
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:
@@ -18,7 +38,34 @@ services:
         value: "1"
       - key: NEXT_PUBLIC_SITE_URL
         value: https://agents.aiazimara.com
+      - key: NEXT_PUBLIC_CHAIN_ID
+        value: "31337"
+      - key: NEXT_PUBLIC_CHAIN_NAME
+        value: Sovereign Devnet
+      - key: CHAIN_ID
+        value: "31337"
+      - key: CHAIN_NAME
+        value: Sovereign Devnet
+      - key: CHAIN_MODE
+        value: devnet
+      - key: RPC_URL
+        value: http://127.0.0.1:8545
+      - key: NEXT_PUBLIC_RPC_URL
+        value: /api/rpc
+      - key: DEPLOYER_PRIVATE_KEY
+        sync: false
+      - key: SOVEREIGN_ADMIN_ADDRESS
+        sync: false
       - key: SESSION_SECRET
         generateValue: true
       - key: SOVEREIGN_DATA_DIR
         value: /tmp/sovereign-agents-data
+      - key: DATABASE_URL
+        fromDatabase:
+          name: sovereign-agents-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          name: sovereign-agents-kv
+          type: keyvalue
+          property: connectionString

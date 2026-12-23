@@ -2,6 +2,7 @@ import { addAudit, getAgentById, getPermissions, setPermissions } from "@/lib/db
 import { cleanString, getSession, jsonProblem, ok, parseBody } from "@/lib/api-utils";
 import { isAddress } from "@/lib/security";
 import type { AgentExecutionPolicy, AgentOperator } from "@/lib/types";
+import { abiOf, contractAddress, decodeFirstEvent, isDeployed, verifyReceipt } from "@/lib/chain/server";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +45,21 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const perms = getPermissions(gate.agent.id);
   if (perms.operators.some((o) => o.address.toLowerCase() === address.toLowerCase())) {
     return jsonProblem(409, "Operator already granted", "Revoke the existing grant before re-issuing");
+  }
+  const txHash = typeof parsed.body.txHash === "string" ? parsed.body.txHash.trim() : "";
+  if (gate.agent.tokenId && isDeployed()) {
+    if (!/^0x[a-fA-F0-9]{64}$/.test(txHash)) {
+      return jsonProblem(400, "On-chain delegation required", "Broadcast AgentDelegationRegistry.delegate for this operator, then send its txHash");
+    }
+    try {
+      const receipt = await verifyReceipt(txHash, { from: gate.session.address, to: contractAddress("delegation") });
+      const ev = decodeFirstEvent<{ tokenId: bigint; operator: string }>(receipt.logs, contractAddress("delegation"), abiOf("AgentDelegationRegistry"), "Delegated");
+      if (!ev || String(ev.args.tokenId) !== String(gate.agent.tokenId) || ev.args.operator.toLowerCase() !== address.toLowerCase()) {
+        return jsonProblem(400, "Delegation event mismatch", "The transaction did not delegate this operator for this agent");
+      }
+    } catch (e) {
+      return jsonProblem(400, "Delegation not verified", e instanceof Error ? e.message : "Receipt verification failed");
+    }
   }
   const operator: AgentOperator = {
     address,

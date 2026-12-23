@@ -1,17 +1,16 @@
 "use client";
 
-import { AnimatePresence, motion } from "framer-motion";
+import * as Dialog from "@radix-ui/react-dialog";
+import { motion } from "framer-motion";
 import { X } from "lucide-react";
-import { useCallback, useEffect, useId, useRef, type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-const FOCUSABLE =
-  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
 /**
- * Accessible modal dialog (WCAG 2.1 / WAI-ARIA dialog pattern):
- * role=dialog + aria-modal, focus is trapped while open, Escape closes,
- * focus is restored to the invoking element on close.
+ * Accessible modal dialog built on Radix Dialog (WAI-ARIA dialog pattern).
+ * Radix handles focus trapping, Escape-to-close, aria-modal/aria-labelledby,
+ * scroll locking and focus restoration. Same public props as before:
+ * open / onClose / title / eyebrow / children / wide / className / labelledBy.
  */
 export function Modal({
   open,
@@ -32,80 +31,33 @@ export function Modal({
   className?: string;
   labelledBy?: string;
 }) {
-  const panelRef = useRef<HTMLDivElement>(null);
-  const restoreRef = useRef<HTMLElement | null>(null);
-  const titleId = useId();
-  const headingId = labelledBy ?? titleId;
-
-  const trap = useCallback(
-    (e: KeyboardEvent) => {
-      if (e.key !== "Tab" || !panelRef.current) return;
-      const nodes = Array.from(panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-        (n) => n.offsetParent !== null || n === document.activeElement
-      );
-      if (nodes.length === 0) {
-        e.preventDefault();
-        panelRef.current.focus();
-        return;
-      }
-      const first = nodes[0];
-      const last = nodes[nodes.length - 1];
-      const active = document.activeElement as HTMLElement | null;
-      if (e.shiftKey && (active === first || !panelRef.current.contains(active))) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && active === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    },
-    []
-  );
-
-  useEffect(() => {
-    if (!open) return;
-    restoreRef.current = document.activeElement as HTMLElement | null;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        onClose?.();
-      }
-      trap(e);
-    };
-    window.addEventListener("keydown", onKey, true);
-    document.body.style.overflow = "hidden";
-    // move focus into the dialog
-    requestAnimationFrame(() => {
-      if (!panelRef.current) return;
-      const target = panelRef.current.querySelector<HTMLElement>(FOCUSABLE) ?? panelRef.current;
-      target.focus({ preventScroll: true });
-    });
-    return () => {
-      window.removeEventListener("keydown", onKey, true);
-      document.body.style.overflow = "";
-      restoreRef.current?.focus?.({ preventScroll: true });
-    };
-  }, [open, onClose, trap]);
+  const autoId = useId();
+  const titleId = labelledBy ?? autoId;
+  const dismissable = !!onClose;
 
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          className="fixed inset-0 z-[100] flex items-end justify-center p-4 sm:items-center sm:p-6"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
+    <Dialog.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && onClose) onClose();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-[100] bg-void/80 backdrop-blur-md data-[state=open]:animate-in" />
+        <Dialog.Content
+          aria-labelledby={title ? titleId : undefined}
+          aria-describedby={undefined}
+          onPointerDownOutside={(e) => {
+            if (!dismissable) e.preventDefault();
+          }}
+          onEscapeKeyDown={(e) => {
+            if (!dismissable) e.preventDefault();
+          }}
+          className="fixed inset-0 z-[100] flex items-end justify-center p-4 outline-none sm:items-center sm:p-6"
         >
-          <div className="absolute inset-0 bg-void/80 backdrop-blur-md" onClick={onClose} aria-hidden="true" />
           <motion.div
-            ref={panelRef}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby={title ? headingId : undefined}
-            tabIndex={-1}
             initial={{ opacity: 0, y: 26, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 18, scale: 0.97 }}
             transition={{ type: "spring", stiffness: 320, damping: 30 }}
             className={cn(
               "relative max-h-[88vh] w-full overflow-y-auto overscroll-contain rounded-t-2xl border border-line bg-gradient-to-b from-panel to-obsidian shadow-[0_40px_120px_-30px_rgba(0,0,0,0.9)] outline-none sm:rounded-2xl",
@@ -119,26 +71,28 @@ export function Modal({
                 <div>
                   {eyebrow && <div className="micro mb-1.5 text-accent">{eyebrow}</div>}
                   {title && (
-                    <h3 id={headingId} className="font-display text-xl font-semibold tracking-tight text-ink">
+                    <Dialog.Title
+                      id={titleId}
+                      className="font-display text-xl font-semibold tracking-tight text-ink"
+                    >
                       {title}
-                    </h3>
+                    </Dialog.Title>
                   )}
                 </div>
-                {onClose && (
-                  <button
-                    onClick={onClose}
+                {dismissable && (
+                  <Dialog.Close
                     className="touch-target rounded-lg border border-line p-1.5 text-faint transition-colors hover:border-line hover:text-ink"
                     aria-label="Close dialog"
                   >
                     <X className="size-4" />
-                  </button>
+                  </Dialog.Close>
                 )}
               </div>
             )}
             <div className="px-6 py-5">{children}</div>
           </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

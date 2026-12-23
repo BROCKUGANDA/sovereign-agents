@@ -3,24 +3,29 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+/**
+ * Client wallet state. The authenticated identity is the server-side
+ * HMAC-signed session cookie created by /api/wallet/connect after a
+ * real EIP-191 signature over a one-time nonce. Address/chainId/provider
+ * mirror that session in the UI store.
+ */
 export interface WalletState {
   address: string | null;
   chainId: number;
   provider: string | null;
-  simulated: boolean;
   connecting: boolean;
   connect: (address: string, chainId: number, provider: string, signature?: string, nonce?: string, message?: string) => Promise<{ ok: boolean; error?: string }>;
   disconnect: () => Promise<void>;
   setChain: (chainId: number) => Promise<void>;
+  setIdentity: (address: string | null, chainId: number, provider: string | null) => void;
 }
 
 export const useWallet = create<WalletState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       address: null,
-      chainId: 1,
+      chainId: 31337,
       provider: null,
-      simulated: true,
       connecting: false,
       async connect(address, chainId, provider, signature, nonce, message) {
         set({ connecting: true });
@@ -35,8 +40,7 @@ export const useWallet = create<WalletState>()(
             set({ connecting: false });
             return { ok: false, error: p.detail ?? p.title ?? "Wallet connection failed" };
           }
-          const data = (await res.json()) as { simulated?: boolean };
-          set({ address, chainId, provider, simulated: data.simulated !== false, connecting: false });
+          set({ address, chainId, provider, connecting: false });
           return { ok: true };
         } catch {
           set({ connecting: false });
@@ -49,30 +53,35 @@ export const useWallet = create<WalletState>()(
         } catch {
           /* offline-safe */
         }
+        try {
+          window.localStorage.removeItem("sa-devnet-address");
+        } catch {
+          /* ignore */
+        }
         set({ address: null, provider: null });
       },
       async setChain(chainId) {
+        const prev = get().chainId;
         set({ chainId });
         try {
-          await fetch("/api/wallet/chain", {
+          const res = await fetch("/api/wallet/chain", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ chainId }),
           });
+          if (!res.ok) set({ chainId: prev });
         } catch {
-          /* offline-safe */
+          set({ chainId: prev });
         }
+      },
+      setIdentity(address, chainId, provider) {
+        set({ address, chainId, provider });
       },
     }),
     {
       name: "sovereign-wallet",
       skipHydration: true,
-      partialize: (s) => ({ address: s.address, chainId: s.chainId, provider: s.provider, simulated: s.simulated }),
+      partialize: (s) => ({ address: s.address, chainId: s.chainId, provider: s.provider }),
     }
   )
 );
-
-/* Simulated balance — mirrors server-side demo balance */
-export function useBalance() {
-  return useWallet((s) => s.address);
-}

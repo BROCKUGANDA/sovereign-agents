@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { db, deployAgent, getAgentById, getDeployment, getDeployments, pauseDeployment, retireDeployment, syncDeployment } from "@/lib/db";
 import { cleanString, jsonProblem, ok, parseBody, getSession } from "@/lib/api-utils";
 import { METAVERSE_REGIONS } from "@/lib/catalog";
+import { getAdapter } from "@/lib/metaverse/adapters";
+import { getAgentAssetState } from "@/lib/assets/state";
 
 export const dynamic = "force-dynamic";
 
@@ -65,7 +67,43 @@ export async function POST(req: Request) {
 
   const region = cleanString(body.region, 60) || METAVERSE_REGIONS[0];
   const land = cleanString(body.land, 60) || undefined;
-  const deployment = deployAgent({ agentId, platformId, region, land });
+
+  // Ask the platform adapter to validate + deploy. The adapter makes real HTTP
+  // calls to the platform; when the platform API is not reachable/configured it
+  // returns an honest error instead of a fake deployment id.
+  const adapter = getAdapter(platform.id, platform.name);
+  const assetState = getAgentAssetState(agent.id);
+  const validation = await adapter.validateAsset({
+    platform: platform.id,
+    format: assetState.optimizedCid ? "GLB" : "GLB",
+    cid: assetState.optimizedCid,
+  });
+  if (!validation.ok) {
+    return jsonProblem(
+      422,
+      "Asset not ready for this destination",
+      validation.issues.join(" ")
+    );
+  }
+  const result = await adapter.deployAgent({
+    agentName: agent.name,
+    agentId: agent.id,
+    tokenId: agent.tokenId,
+    manifestCid: assetState.manifestCid,
+    region,
+    land,
+  });
+  if (!result.ok) {
+    return jsonProblem(502, "Destination rejected the deployment", result.error ?? `${platform.name} adapter failed`);
+  }
+  const deployment = deployAgent({
+    agentId,
+    platformId,
+    region,
+    land,
+    txHash: result.deploymentId,
+    destinationUrl: result.destinationUrl,
+  });
   if (!deployment) return jsonProblem(409, "Deployment failed");
-  return NextResponse.json({ deployment }, { status: 201, headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ deployment, adapter: { platform: platform.id, deploymentId: result.deploymentId, destinationUrl: result.destinationUrl } }, { status: 201, headers: { "Cache-Control": "no-store" } });
 }

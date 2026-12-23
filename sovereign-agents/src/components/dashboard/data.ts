@@ -1,47 +1,36 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback } from "react";
+import { useQuery } from "@tanstack/react-query";
 
-/* Tiny client-side data hook used by dashboard + admin consoles.
-   Fetches JSON on mount (and whenever the url / reload key changes),
-   exposing loading / error / refetch so pages can render Skeletons first.
-   setState is only ever called from async continuations, never
-   synchronously inside the effect body. */
+/* Client-side data hook used by dashboard + admin consoles.
+   Backed by TanStack Query: fetches JSON for the url, caches +
+   dedupes identical queries, and exposes loading / error / refetch so
+   pages can render Skeletons first. */
 
 export function useApi<T>(url: string | null) {
-  const [data, setData] = useState<T | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
+  const query = useQuery<T>({
+    queryKey: ["api", url],
+    enabled: !!url,
+    queryFn: async () => {
+      const res = await fetch(url!);
+      if (!res.ok) throw new Error(`Request failed (${res.status})`);
+      return (await res.json()) as T;
+    },
+    staleTime: 15_000,
+    retry: false,
+  });
 
-  useEffect(() => {
-    if (!url) return;
-    let cancelled = false;
-    fetch(url)
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`Request failed (${res.status})`);
-        return (await res.json()) as T;
-      })
-      .then((json) => {
-        if (cancelled) return;
-        setData(json);
-        setError(null);
-        setLoading(false);
-      })
-      .catch((e) => {
-        if (cancelled) return;
-        setError(e instanceof Error ? e.message : "Failed to load data");
-        setData(null);
-        setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [url, reloadKey]);
+  const refetch = useCallback(() => {
+    void query.refetch();
+  }, [query]);
 
-  const refetch = useCallback(() => setReloadKey((k) => k + 1), []);
-
-  return { data, loading, error, refetch };
+  return {
+    data: url ? query.data ?? null : null,
+    loading: !!url && query.isPending,
+    error: query.error ? (query.error instanceof Error ? query.error.message : "Failed to load data") : null,
+    refetch,
+  };
 }
 
 /* Deterministic pseudo-random series generator (stable across renders) */

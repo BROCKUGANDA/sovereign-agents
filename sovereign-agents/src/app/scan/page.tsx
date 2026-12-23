@@ -30,7 +30,7 @@ async function ScanContent() {
   return (
     <>
       <PageHeader
-        eyebrow="Simulated chain explorer"
+        eyebrow="On-chain explorer"
         title="Sovereign Scan"
         description="Every transaction broadcast from the platform — mints, listings, purchases, deployments — with full lifecycle receipts."
       />
@@ -72,7 +72,7 @@ async function ScanContent() {
         )}
       </div>
       <p className="mt-8 text-center font-mono text-[10px] tracking-wider text-faint">
-        SIMULATED CHAIN ENVIRONMENT — RECEIPTS MIRROR PRODUCTION LIFECYCLE
+        ON-CHAIN RECEIPTS · VERIFIED AGAINST THE CONFIGURED CHAIN
       </p>
       <div className="mt-6 text-center">
         <Link href="/create" className="text-xs text-accent hover:underline">

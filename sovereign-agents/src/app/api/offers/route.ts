@@ -3,6 +3,8 @@ import { db, getListing, getOffers, makeOffer, resolveOffer } from "@/lib/db";
 import { cleanString, jsonProblem, ok, parseBody, getSession } from "@/lib/api-utils";
 import { isId, isPositiveNumber } from "@/lib/security";
 import type { Offer } from "@/lib/types";
+import { getAddress } from "viem";
+import { abiOf, contractAddress, decodeFirstEvent, isDeployed, verifyReceipt } from "@/lib/chain/server";
 
 export const dynamic = "force-dynamic";
 
@@ -93,6 +95,27 @@ export async function PATCH(req: Request) {
   } else if (offer.from.toLowerCase() !== session.address.toLowerCase()) {
     return jsonProblem(403, "Not the offerer", "Only the offerer can cancel their offer");
   }
+
+  if (action === "accept") {
+    const agent = db.agents.find((a) => a.id === listing.agentId);
+    const txHash = typeof parsed.body.txHash === "string" ? parsed.body.txHash.trim() : "";
+    if (agent?.tokenId && isDeployed()) {
+      // Acceptance settles by transferring the ERC-721 on-chain: verify the receipt first.
+      if (!/^0x[a-fA-F0-9]{64}$/.test(txHash)) {
+        return jsonProblem(400, "On-chain transfer required", "Broadcast the ERC-721 transfer to the offerer, then send its txHash");
+      }
+      try {
+        const receipt = await verifyReceipt(txHash, { from: session.address, to: contractAddress("identity") });
+        const ev = decodeFirstEvent<{ to: string; tokenId: bigint }>(receipt.logs, contractAddress("identity"), abiOf("AgentIdentityNFT"), "Transfer");
+        if (!ev || String(ev.args.tokenId) !== String(agent.tokenId) || getAddress(ev.args.to as string).toLowerCase() !== offer.from.toLowerCase()) {
+          return jsonProblem(400, "Transfer mismatch", "The transaction did not transfer this agent to the offerer");
+        }
+      } catch (e) {
+        return jsonProblem(400, "Transfer not verified", e instanceof Error ? e.message : "Receipt verification failed");
+      }
+    }
+  }
+
   const resolved = resolveOffer(id, action);
   if (!resolved) return jsonProblem(409, "Offer could not be resolved");
   return ok({ offer: resolved });

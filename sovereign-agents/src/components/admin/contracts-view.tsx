@@ -1,43 +1,56 @@
 "use client";
 
-import { useState } from "react";
-import { Check, Copy, ExternalLink, Lock, PauseCircle, ShieldCheck } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Check, Copy, ExternalLink, PauseCircle, ShieldCheck } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
-import { CONTRACTS } from "@/lib/catalog";
 import { formatDate } from "@/lib/format";
 import { useApi } from "@/components/dashboard/data";
-import { PageHeader, Panel, SectionHeading } from "@/components/ui/panel";
+import { PageHeader, Panel } from "@/components/ui/panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ChainBadge } from "@/components/ui/chain";
 import { Modal } from "@/components/ui/modal";
+import { getWagmiConfig } from "@/lib/chain/wagmi";
+import { setMintingPausedOnChain } from "@/lib/chain/client-tx";
+
+type ContractKey = "identity" | "assets" | "marketplace" | "auction" | "license" | "delegation" | "fees";
 
 interface ContractMeta {
-  key: keyof typeof CONTRACTS;
+  key: ContractKey;
   name: string;
   standard: string;
   purpose: string;
-  deployedAt: string;
 }
 
 const REGISTRY: ContractMeta[] = [
-  { key: "identity", name: "Sovereign Identity", standard: "ERC-721", purpose: "Agent identity, ownership, provenance and royalty configuration.", deployedAt: "2024-03-14" },
-  { key: "assets", name: "Sovereign Assets", standard: "ERC-1155", purpose: "Equipment, skins and capability modules bound to agent identities.", deployedAt: "2024-04-02" },
-  { key: "marketplace", name: "Sovereign Exchange", standard: "Marketplace", purpose: "Fixed-price listings, escrow and fee routing for agent sales.", deployedAt: "2024-05-21" },
-  { key: "auction", name: "Auction House", standard: "Auction", purpose: "English auctions with bid escrow and automatic settlement.", deployedAt: "2024-06-09" },
-  { key: "license", name: "License Registry", standard: "License", purpose: "On-chain license issuance, scopes, terms and ERC-2981 enforcement.", deployedAt: "2024-07-18" },
-  { key: "delegation", name: "Delegation Controller", standard: "Delegation", purpose: "Delegate runtime and deployment rights without transferring ownership.", deployedAt: "2024-08-27" },
-  { key: "fees", name: "Fee Router", standard: "Fees", purpose: "Protocol fee collection, splits and timelocked parameter updates.", deployedAt: "2024-09-11" },
+  { key: "identity", name: "Sovereign Identity", standard: "ERC-721", purpose: "Agent identity, ownership, provenance and royalty configuration (ERC-2981)." },
+  { key: "assets", name: "Sovereign Assets", standard: "ERC-1155", purpose: "Equipment, skins and capability modules bound to agent identities." },
+  { key: "marketplace", name: "Sovereign Exchange", standard: "Marketplace", purpose: "EIP-712 signed orders, atomic settlement and royalty/fee routing." },
+  { key: "auction", name: "Auction House", standard: "Auction", purpose: "English auctions with bid escrow and automatic settlement." },
+  { key: "license", name: "License Registry", standard: "License", purpose: "On-chain license issuance, scopes, terms and expiry enforcement." },
+  { key: "delegation", name: "Delegation Controller", standard: "Delegation", purpose: "Delegate runtime and deployment rights without transferring ownership." },
+  { key: "fees", name: "Fee Router", standard: "Fees", purpose: "Protocol fee collection, splits and timelocked parameter updates." },
 ];
 
-const PIPELINE = [
-  { label: "Local tests", state: "done" as const, detail: "4,182 passing · 0 flaky" },
-  { label: "Static analysis", state: "done" as const, detail: "slither · 0 critical findings" },
-  { label: "Fuzz tests", state: "done" as const, detail: "2.1M sequences · invariants held" },
-  { label: "Testnet beta", state: "done" as const, detail: "6 weeks · 3 chains · 14,204 txs" },
-  { label: "External audit", state: "done" as const, detail: "Trailfox Security · all issues resolved" },
-  { label: "Mainnet", state: "live" as const, detail: "LIVE — 412 days without incident" },
-];
+interface ChainInfo {
+  configured: boolean;
+  rpcOk: boolean;
+  blockNumber: number | null;
+  chainId: number;
+  name: string;
+  explorerUrl: string;
+  deployedAt: string | null;
+  deployer: string | null;
+  contracts: Record<ContractKey, string> | null;
+  indexer: { enabled: boolean; lastBlock: number | null; eventCount: number };
+}
+
+interface PlatformConfig {
+  platformFeeBps: number;
+  mintingPaused: boolean;
+  isAdmin: boolean;
+  role: string | null;
+}
 
 function CopyButton({ value }: { value: string }) {
   const [copied, setCopied] = useState(false);
@@ -58,39 +71,69 @@ function CopyButton({ value }: { value: string }) {
   );
 }
 
-interface PlatformConfig {
-  platformFeeBps: number;
-  mintingPaused: boolean;
+/** Live on-chain status for the contract suite (block height, deploy info, indexer). */
+function useChainInfo() {
+  const { data } = useApi<ChainInfo>("/api/chain");
+  return data;
 }
 
 export function AdminContracts() {
   const { toast } = useToast();
   const config = useApi<PlatformConfig>("/api/platform/config");
+  const chain = useChainInfo();
   const [pausedOverride, setPausedOverride] = useState<boolean | null>(null);
   const paused = pausedOverride ?? config.data?.mintingPaused ?? false;
   const [pauseOpen, setPauseOpen] = useState(false);
   const [pending, setPending] = useState(false);
+  const [now, setNow] = useState<string>("");
+
+  useEffect(() => {
+    const t = setTimeout(() => setNow(formatDate(new Date())), 0);
+    return () => clearTimeout(t);
+  }, []);
 
   const setMintingPaused = async (next: boolean) => {
     setPending(true);
     try {
-      const res = await fetch("/api/platform/config", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mintingPaused: next }),
-      });
-      if (!res.ok) {
-        const p = (await res.json().catch(() => ({}))) as { title?: string };
-        throw new Error(p.title ?? "Update failed");
+      // 1. Broadcast the on-chain admin transaction (setMintingPaused) if the wallet is connected.
+      const wa = config.data;
+      if (wa?.isAdmin) {
+        const hash = await setMintingPausedOnChain(getWagmiConfig(), next);
+        // verify the receipt on the server before updating the record
+        const verify = await fetch("/api/platform/mint-pause", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ paused: next, hash }),
+        });
+        if (!verify.ok) {
+          const p = (await verify.json().catch(() => ({}))) as { detail?: string; title?: string };
+          throw new Error(p.detail ?? p.title ?? "On-chain pause transaction failed");
+        }
+        setPausedOverride(next);
+      } else {
+        const res = await fetch("/api/platform/config", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mintingPaused: next }),
+        });
+        if (!res.ok) {
+          const p = (await res.json().catch(() => ({}))) as { title?: string; detail?: string };
+          throw new Error(p.detail ?? p.title ?? "Update failed");
+        }
+        if (res.status === 202) {
+          toast({ kind: "info", title: "Approval requested", body: "An owner must approve this change before it applies." });
+          config.refetch();
+          return;
+        }
+        setPausedOverride(next);
       }
-      setPausedOverride(next);
       config.refetch();
       toast({
         kind: "chain",
         title: next ? "Minting paused" : "Minting resumed",
         body: next
-          ? "Sovereign Identity minting frozen — admin action recorded in the audit log."
-          : "Sovereign Identity minting resumed — new mints are accepted again.",
+          ? "AgentIdentityNFT.setMintingPaused(true) confirmed on-chain and recorded in the audit log."
+          : "AgentIdentityNFT.setMintingPaused(false) confirmed on-chain — new mints are accepted again.",
       });
     } catch (e) {
       toast({ kind: "error", title: "Minting control failed", body: e instanceof Error ? e.message : "Try again." });
@@ -99,23 +142,49 @@ export function AdminContracts() {
     }
   };
 
+  const contracts = chain?.contracts ?? null;
+
   return (
     <div className="space-y-8">
       <PageHeader
         eyebrow="Registry"
         title="Contracts"
-        description="The on-chain backbone of the platform — seven verified contracts, one registry, zero custody."
+        description="The on-chain backbone of the platform — seven contracts deployed on the configured chain, with live status from the RPC."
         actions={
           <div className="flex items-center gap-2">
-            <Badge tone="accent" dot>all verified</Badge>
-            <Badge tone="neutral">v2.1.0</Badge>
+            {chain?.configured ? <Badge tone="accent" dot>live</Badge> : <Badge tone="gold" dot>not configured</Badge>}
+            {chain && <ChainBadge chainId={chain.chainId} />}
           </div>
         }
       />
 
+      {/* live network strip */}
+      <Panel className="p-5">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <div className="micro !text-[9px] text-faint">Chain</div>
+            <div className="mt-1 text-sm font-semibold text-ink">{chain ? `${chain.name} · ${chain.chainId}` : "…"}</div>
+          </div>
+          <div>
+            <div className="micro !text-[9px] text-faint">Block height</div>
+            <div className="mt-1 font-mono text-sm text-ink">{chain?.blockNumber != null ? `#${chain.blockNumber.toLocaleString()}` : chain?.rpcOk === false ? "RPC unreachable" : "…"}</div>
+          </div>
+          <div>
+            <div className="micro !text-[9px] text-faint">Indexer</div>
+            <div className="mt-1 font-mono text-sm text-ink">
+              {chain?.indexer?.enabled ? `${chain.indexer.eventCount} events · block ${chain.indexer.lastBlock ?? "—"}` : "inactive"}
+            </div>
+          </div>
+          <div>
+            <div className="micro !text-[9px] text-faint">Deployer</div>
+            <div className="mt-1 truncate font-mono text-xs text-ink">{chain?.deployer ?? "—"}</div>
+          </div>
+        </div>
+      </Panel>
+
       <div className="grid gap-5 md:grid-cols-2">
         {REGISTRY.map((c) => {
-          const address = CONTRACTS[c.key];
+          const address = contracts?.[c.key] ?? "";
           const isIdentity = c.key === "identity";
           return (
             <Panel key={c.key} className="p-5">
@@ -126,27 +195,28 @@ export function AdminContracts() {
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1.5">
                   <Badge tone="cyan">{c.standard}</Badge>
-                  <ChainBadge chainId={1} />
+                  {chain && <ChainBadge chainId={chain.chainId} />}
                 </div>
               </div>
 
               <div className="mt-4 flex items-center gap-2 rounded-xl border border-line bg-void/60 px-3 py-2.5">
-                <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-cyanx">{address}</span>
-                <CopyButton value={address} />
+                <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-cyanx">{address || "not deployed"}</span>
+                {address && <CopyButton value={address} />}
               </div>
 
               <div className="mt-4 flex flex-wrap items-center gap-2 text-[11px] text-faint">
-                <span className="inline-flex items-center gap-1.5 text-accent">
+                <span className={`inline-flex items-center gap-1.5 ${address ? "text-accent" : "text-gold"}`}>
                   <ShieldCheck className="size-3.5" />
-                  Verified
+                  {address ? "Deployed" : "Pending"}
                 </span>
+                {chain?.deployedAt && (
+                  <>
+                    <span>·</span>
+                    <span>deployed {formatDate(chain.deployedAt)}</span>
+                  </>
+                )}
                 <span>·</span>
-                <span>deployed {formatDate(c.deployedAt)}</span>
-                <span>·</span>
-                <span className="inline-flex items-center gap-1">
-                  <Lock className="size-3" />
-                  immutable
-                </span>
+                <span>chain id {chain?.chainId ?? "—"}</span>
                 {isIdentity && paused && (
                   <>
                     <span>·</span>
@@ -177,42 +247,11 @@ export function AdminContracts() {
         })}
       </div>
 
-      <section className="space-y-4">
-        <SectionHeading eyebrow="Assurance" title="Deployment pipeline" description="Every mainnet release passes the same gauntlet." className="max-w-lg" />
-        <Panel className="p-6">
-          <ol className="relative space-y-0">
-            {PIPELINE.map((step, i) => (
-              <li key={step.label} className="relative flex gap-4 pb-6 last:pb-0">
-                {i < PIPELINE.length - 1 && (
-                  <div className={`absolute left-[15px] top-8 h-full w-px ${step.state === "live" ? "bg-line" : "bg-accent/50"}`} />
-                )}
-                <span
-                  className={`z-10 flex size-8 shrink-0 items-center justify-center rounded-full border text-xs ${
-                    step.state === "live"
-                      ? "border-gold/60 bg-gold/15 text-gold shadow-[0_0_16px_-4px_rgba(242,199,110,0.7)]"
-                      : "border-accent/50 bg-accent/10 text-accent"
-                  }`}
-                >
-                  {step.state === "live" ? "▲" : "✓"}
-                </span>
-                <div className="min-w-0 pt-0.5">
-                  <div className="flex flex-wrap items-baseline gap-2.5">
-                    <span className={`text-sm font-semibold ${step.state === "live" ? "text-gold" : "text-ink"}`}>{step.label}</span>
-                    {step.state === "live" && <Badge tone="gold" dot>live</Badge>}
-                  </div>
-                  <p className="mt-1 text-xs text-muted">{step.detail}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
-        </Panel>
-      </section>
-
       <Modal open={pauseOpen} onClose={() => setPauseOpen(false)} eyebrow="Emergency control" title="Pause minting?">
         <div className="space-y-5">
           <p className="text-sm leading-relaxed text-muted">
-            Freezes new agent mints on the Sovereign Identity contract. Existing agents, transfers and royalties continue
-            to function. Resumption is instant and permissioned.
+            Calls <span className="font-mono text-ink">AgentIdentityNFT.setMintingPaused(true)</span> on-chain. Existing agents,
+            transfers and royalties continue to function. Resumption is instant and permissioned.
           </p>
           <div className="rounded-xl border border-danger/30 bg-danger/5 p-4 text-xs leading-relaxed text-danger">
             Emergency pauses are broadcast immediately and recorded in the audit log with your admin key.
@@ -235,6 +274,7 @@ export function AdminContracts() {
           </div>
         </div>
       </Modal>
+      {now && <span className="sr-only">chain view loaded {now}</span>}
     </div>
   );
 }

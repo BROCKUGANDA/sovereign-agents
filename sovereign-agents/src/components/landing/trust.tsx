@@ -73,7 +73,7 @@ export function FinalCta() {
             Forge an identity the metaverse will <span className="text-spectrum">remember</span>.
           </h2>
           <p className="mx-auto mt-6 max-w-xl text-[15px] leading-relaxed text-muted">
-            Connect a simulated wallet, forge your first agent, mint it on the simulated chain and walk it into an
+            Connect a wallet, forge your first agent, mint it on-chain and walk it into an
             open world — end to end, in minutes.
           </p>
           <div className="mt-10 flex flex-wrap items-center justify-center gap-4">

@@ -8,14 +8,14 @@ export async function GET() {
     openapi: "3.1.0",
     info: {
       title: "Sovereign Agents API",
-      version: "2.0.0",
+      version: "3.0.0",
       description:
-        "Agent NFT infrastructure for the open metaverse. All endpoints are same-origin, rate-limited per IP (see X-RateLimit-* headers), and return RFC 7807 problem+json errors. Mutating requests must carry a matching Origin header (CSRF defense).",
+        "Agent NFT infrastructure for the open metaverse. All endpoints are same-origin, rate-limited per IP (Redis-backed when configured, see X-RateLimit-* headers), and return RFC 7807 problem+json errors. Mutating requests must carry a matching Origin header (CSRF defense). Wallet sessions are created only after an EIP-191 signature over a single-use nonce. Transactions are recorded only after on-chain receipt verification.",
     },
     servers: [{ url: "/" }],
     tags: [
       { name: "agents" }, { name: "marketplace" }, { name: "social" },
-      { name: "platform" }, { name: "ops" },
+      { name: "platform" }, { name: "ops" }, { name: "chain" },
     ],
     paths: {
       "/api/agents": {
@@ -84,9 +84,38 @@ export async function GET() {
       },
       "/api/audit": { get: { tags: ["ops"], summary: "Audit log (admin only)", responses: { 200: { description: "Audit entries" }, 401: { description: "Wallet session required" }, 403: { description: "Admin role required" } } } },
       "/api/export": { get: { tags: ["ops"], summary: "CSV export (activity/audit/licenses/earnings)", parameters: [{ name: "type", in: "query", schema: { type: "string", enum: ["activity", "audit", "licenses", "earnings"] } }], responses: { 200: { description: "CSV file" }, 401: { description: "Wallet session required (earnings, audit, moderation)" }, 403: { description: "Admin role required (audit, moderation)" } } } },
-      "/api/health": { get: { tags: ["platform"], summary: "Liveness & data health probe", responses: { 200: { description: "Health payload" } } } },
+      "/api/health": { get: { tags: ["platform"], summary: "Liveness, persistence (Postgres/Redis) and chain health probe", responses: { 200: { description: "Health payload" } } } },
+      "/api/chain": { get: { tags: ["platform"], summary: "Active chain configuration (chain id, name, deployed contract addresses, indexer status)", responses: { 200: { description: "Chain config" } } } },
+      "/api/chain/nonce": { post: { tags: ["platform"], summary: "Issue the next EIP-712 order nonce (wallet session required)", responses: { 200: { description: "{ nonce }" }, 401: { description: "Wallet session required" } } } },
+      "/api/rpc": {
+        get: { tags: ["platform"], summary: "RPC proxy info", responses: { 200: { description: "Chain id, name, deployed flag" } } },
+        post: { tags: ["platform"], summary: "Same-origin JSON-RPC proxy (read methods + eth_sendRawTransaction only; eth_accounts/eth_requestAccounts are answered locally as [])", responses: { 200: { description: "JSON-RPC response" }, 403: { description: "Method not allowed" }, 413: { description: "Payload too large" } } },
+      },
+      "/api/wallet/nonce": { get: { tags: ["platform"], summary: "Issue a single-use SIWE-style sign-in nonce (stored in Redis when configured)", parameters: [{ name: "address", in: "query", required: true, schema: { type: "string" } }, { name: "chainId", in: "query", schema: { type: "integer" } }], responses: { 200: { description: "{ nonce, expiresAt, message }" }, 400: { description: "Invalid address" } } } },
+      "/api/wallet/connect": {
+        post: { tags: ["platform"], summary: "Create a wallet session (EIP-191 signature over the nonce message is mandatory)", responses: { 200: { description: "Session created (HttpOnly cookie)" }, 400: { description: "Invalid nonce/message" }, 401: { description: "Invalid signature" } } },
+        delete: { tags: ["platform"], summary: "Clear the wallet session cookie", responses: { 200: { description: "Cleared" } } },
+      },
+      "/api/wallet/chain": { post: { tags: ["platform"], summary: "Switch the session chain id (only the active deployment chain is accepted)", responses: { 200: { description: "Updated" }, 400: { description: "Unsupported chain" }, 401: { description: "Wallet session required" } } } },
+      "/api/wallet/balance": { get: { tags: ["platform"], summary: "Wallet balance read live from the configured chain (real RPC eth_getBalance)", responses: { 200: { description: "{ balanceEth, chainOk, blockNumber, wallet }" } } } },
+      "/api/platform/mint-pause": { post: { tags: ["ops"], summary: "Confirm an on-chain AgentIdentityNFT.setMintingPaused tx (admin role; receipt + MintingPausedSet event verified)", responses: { 200: { description: "Updated" }, 400: { description: "Event mismatch / unverified" }, 401: { description: "Wallet session required" }, 403: { description: "Admin role required" } } } },
+      "/api/admin/roles": {
+        get: { tags: ["ops"], summary: "Admin role registry (RBAC: owner/admin/operator/viewer)", responses: { 200: { description: "Roles" } } },
+        post: { tags: ["ops"], summary: "Grant or revoke an admin role (owner only; last owner protected)", responses: { 200: { description: "Updated roles" }, 401: { description: "Wallet session required" }, 403: { description: "Owner role required" }, 409: { description: "Conflict" } } },
+      },
+      "/api/agents/{id}/metadata": { get: { tags: ["agents"], summary: "ERC-721 token metadata JSON (served at the on-chain tokenURI)", parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }], responses: { 200: { description: "Metadata" }, 404: { description: "Not found" } } } },
+      "/api/agents/{id}/assets": {
+        post: { tags: ["agents"], summary: "Upload a 3D asset (multipart: file) — real GLB/glTF/VRM/USDZ validation, optimization, thumbnail; owner only; max 50 MB", responses: { 201: { description: "Pipeline result with CIDs" }, 400: { description: "Bad request" }, 401: { description: "Wallet session required" }, 403: { description: "Not the owner" }, 413: { description: "Too large" }, 422: { description: "Validation failed" } } },
+      },
+      "/api/agents/{id}/assets-state": {
+        get: { tags: ["agents"], summary: "Latest processed asset CIDs for an agent", responses: { 200: { description: "Asset state" } } },
+        post: { tags: ["agents"], summary: "Record processed asset CIDs (owner only)", responses: { 200: { description: "Updated" } } },
+      },
+      "/api/ipfs/{cid}": { get: { tags: ["platform"], summary: "Content-addressed gateway: returns the blob stored for a CIDv1 (immutable cache header)", parameters: [{ name: "cid", in: "path", required: true, schema: { type: "string" } }], responses: { 200: { description: "Blob bytes" }, 400: { description: "Invalid CID" }, 404: { description: "Not found" } } } },
+      "/api/sample-asset": { get: { tags: ["platform"], summary: "Download a generated sample GLB for the 3D pipeline", responses: { 200: { description: "GLB bytes" } } } },
+      "/api/metaverse/adapters": { get: { tags: ["platform"], summary: "Live adapter reachability check for a destination (real HTTP to platform API)", parameters: [{ name: "platformId", in: "query", required: true, schema: { type: "string" } }], responses: { 200: { description: "{ authenticated, detail, latencyMs }" }, 404: { description: "Platform not found" } } } },
       "/api/metrics": { get: { tags: ["platform"], summary: "Platform metrics snapshot", responses: { 200: { description: "Metrics" } } } },
     },
   };
-  return NextResponse.json({ ...spec, components: { securitySchemes: { walletSession: { type: "apiKey", in: "cookie", name: "sa_session", description: "HMAC-SHA256 signed wallet session cookie issued by POST /api/wallet/connect. Admin routes also require the session address to be the platform administrator." } } } }, { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ ...spec, components: { securitySchemes: { walletSession: { type: "apiKey", in: "cookie", name: "sa_session", description: "HMAC-SHA256 signed wallet session cookie issued by POST /api/wallet/connect. Admin routes require the session address to hold an admin role (owner/admin/operator/viewer). High-impact config changes by non-owner admins require a second-party approval by an owner." } } } }, { headers: { "Cache-Control": "no-store" } });
 }

@@ -39,9 +39,10 @@ import {
   seedReviews,
   seedVersions,
 } from "./seed2";
-import { randomBlock, randomTxHash } from "./format";
 import { uid } from "./utils";
-import { CONTRACTS, LICENSE_TYPE_IDS, PLATFORM } from "./catalog";
+import { LICENSE_TYPE_IDS, PLATFORM } from "./catalog";
+import { isPostgresEnabled, pgLoadState, pgSaveState, pgHealth, ensurePg } from "./pg";
+import { cacheDelPrefix, redisHealth } from "./redis";
 
 const DATA_DIR = process.env.SOVEREIGN_DATA_DIR || path.join(process.cwd(), ".data");
 const DATA_FILE = path.join(DATA_DIR, "db.json");
@@ -65,7 +66,6 @@ interface DbShape {
   notifications: AppNotification[];
   txs: TxRecord[];
   wallet: StoredSession | null;
-  demoBalanceEth: number;
   platformFeeBps: number;
   mintingPaused: boolean;
   auditLog: AuditEntry[];
@@ -85,6 +85,49 @@ interface DbShape {
   announcements: Announcement[];
   promptTemplates: PromptTemplate[];
   offers: Offer[];
+  /** Live on-chain deployment configuration (filled by the deploy script / startup). */
+  chain: ChainDeployment | null;
+  /** Address → admin role (owner | admin | operator | viewer) for RBAC. */
+  adminRoles: Record<string, AdminRole>;
+  /** Timestamp of the last successful Postgres write. */
+  persistedAt?: string;
+  /** Two-person approvals for privileged actions requested by non-owner admins. */
+  approvals: ApprovalRecord[];
+  nonceCounter: number;
+}
+
+export interface ApprovalRecord {
+  id: string;
+  action: "platform-fee" | "mint-pause";
+  requestedBy: string;
+  payload: Record<string, unknown>;
+  status: "pending" | "approved" | "rejected";
+  createdAt: string;
+  resolvedBy?: string;
+  resolvedAt?: string;
+}
+
+export type AdminRole = "owner" | "admin" | "operator" | "viewer";
+
+export interface ChainDeployment {
+  chainId: number;
+  name: string;
+  rpcUrl: string;
+  explorerUrl: string;
+  deployedAt: string;
+  deployer: string;
+  /** True once seeded agents have been minted and seeded listings have signed orders. */
+  bootstrapped?: boolean;
+  lastIndexedBlock?: number;
+  contracts: {
+    identity: string;
+    assets: string;
+    marketplace: string;
+    auction: string;
+    license: string;
+    delegation: string;
+    fees: string;
+  };
 }
 
 function freshDb(): DbShape {
@@ -101,7 +144,6 @@ function freshDb(): DbShape {
     notifications: seedNotifications(),
     txs: [],
     wallet: null,
-    demoBalanceEth: 24.5,
     platformFeeBps: PLATFORM.feeBps,
     mintingPaused: false,
     auditLog: [],
@@ -119,6 +161,10 @@ function freshDb(): DbShape {
     announcements: seedAnnouncements(),
     promptTemplates: seedPromptTemplates(),
     offers: [],
+    chain: null,
+    adminRoles: {},
+    approvals: [],
+    nonceCounter: 0,
   };
 }
 
@@ -139,7 +185,7 @@ function loadDb(): DbShape {
               provider: loadedWallet.provider || "demo",
               simulated: loadedWallet.simulated !== false,
               expiresAt: typeof loadedWallet.expiresAt === "number" ? loadedWallet.expiresAt : Date.now() + SESSION_TTL_MS,
-              balanceEth: typeof loadedWallet.balanceEth === "number" ? loadedWallet.balanceEth : fresh.demoBalanceEth,
+              balanceEth: typeof loadedWallet.balanceEth === "number" ? loadedWallet.balanceEth : 0,
             }
           : null;
         return {
@@ -166,7 +212,6 @@ function loadDb(): DbShape {
           announcements: Array.isArray(raw.announcements) ? raw.announcements : fresh.announcements,
           promptTemplates: Array.isArray(raw.promptTemplates) ? raw.promptTemplates : fresh.promptTemplates,
           offers: Array.isArray(raw.offers) ? raw.offers : [],
-          demoBalanceEth: typeof raw.demoBalanceEth === "number" && Number.isFinite(raw.demoBalanceEth) ? raw.demoBalanceEth : 24.5,
           platformFeeBps: typeof raw.platformFeeBps === "number" && Number.isFinite(raw.platformFeeBps) ? raw.platformFeeBps : PLATFORM.feeBps,
           mintingPaused: raw.mintingPaused === true,
           auditLog: Array.isArray(raw.auditLog) ? raw.auditLog : [],
@@ -174,6 +219,11 @@ function loadDb(): DbShape {
           adminAddress: typeof raw.adminAddress === "string" && /^0x[0-9a-fA-F]{40}$/.test(raw.adminAddress) ? raw.adminAddress : DEMO_ADDRESS,
           permissions: raw.permissions && typeof raw.permissions === "object" ? raw.permissions : {},
           memories: raw.memories && typeof raw.memories === "object" ? raw.memories : {},
+          chain: (raw.chain as ChainDeployment | null | undefined) ?? null,
+          adminRoles:
+            raw.adminRoles && typeof raw.adminRoles === "object" ? (raw.adminRoles as Record<string, AdminRole>) : {},
+          approvals: Array.isArray(raw.approvals) ? (raw.approvals as ApprovalRecord[]) : [],
+          nonceCounter: typeof raw.nonceCounter === "number" ? raw.nonceCounter : 0,
         };
       }
     }
@@ -199,15 +249,103 @@ function writeDbFile() {
   }
 }
 
-export function persist() {
-  clearTimeout(g.__SOVEREIGN_PERSIST__);
-  g.__SOVEREIGN_PERSIST__ = setTimeout(writeDbFile, 300);
+const pgState = globalThis as unknown as { __SOVEREIGN_PG_WRITE__?: Promise<void>; __SOVEREIGN_PG_DIRTY__?: boolean };
+
+/** Write the full state document to Postgres (upsert). */
+async function writeDbPostgres(): Promise<void> {
+  if (!isPostgresEnabled()) return;
+  try {
+    await pgSaveState(SEED_VERSION, db);
+    db.persistedAt = new Date().toISOString();
+    void cacheDelPrefix("");
+  } catch {
+    /* the next persist retries; file fallback still holds a copy */
+  }
+
 }
 
-/** Persist synchronously (used before process exit / during shutdown). */
-export function persistNow() {
+/**
+ * Schedule a persistence flush. Writes to PostgreSQL when DATABASE_URL is
+ * configured (authoritative) and keeps the local JSON mirror for offline /
+ * fallback use.
+ */
+export function persist() {
+  clearTimeout(g.__SOVEREIGN_PERSIST__);
+  g.__SOVEREIGN_PERSIST__ = setTimeout(() => {
+    writeDbFile();
+    if (isPostgresEnabled()) {
+      pgState.__SOVEREIGN_PG_DIRTY__ = false;
+      pgState.__SOVEREIGN_PG_WRITE__ = writeDbPostgres();
+    }
+  }, 250);
+}
+
+/** Persist synchronously to file and flush Postgres immediately if enabled. */
+export function persistNow(): Promise<void> {
   clearTimeout(g.__SOVEREIGN_PERSIST__);
   writeDbFile();
+  if (!isPostgresEnabled()) return Promise.resolve();
+  pgState.__SOVEREIGN_PG_WRITE__ = writeDbPostgres();
+  return pgState.__SOVEREIGN_PG_WRITE__;
+}
+
+/** Flush the current state to file/Postgres immediately and await the write. */
+export async function flushPersistence(): Promise<void> {
+  if (g.__SOVEREIGN_PERSIST__) clearTimeout(g.__SOVEREIGN_PERSIST__);
+  writeDbFile();
+  if (isPostgresEnabled()) pgState.__SOVEREIGN_PG_WRITE__ = writeDbPostgres();
+  await pgState.__SOVEREIGN_PG_WRITE__;
+}
+
+const dbInit = globalThis as unknown as { __SOVEREIGN_INIT__?: Promise<{ source: string }> };
+
+/**
+ * Load the authoritative state from PostgreSQL into the shared `db` object.
+ * Called from instrumentation.register() at server start. When no state row
+ * exists yet the seed is written so the database becomes authoritative.
+ */
+export async function initDb(): Promise<{ source: string }> {
+  if (dbInit.__SOVEREIGN_INIT__) return dbInit.__SOVEREIGN_INIT__;
+  dbInit.__SOVEREIGN_INIT__ = (async () => {
+    if (!isPostgresEnabled()) return { source: "file" };
+    try {
+      await ensurePg();
+      const row = await pgLoadState();
+      if (row && row.state && typeof row.state === "object") {
+        const raw = row.state as Partial<DbShape>;
+        const fresh = freshDb();
+        Object.assign(db, {
+          ...fresh,
+          ...raw,
+          version: SEED_VERSION,
+          chain: (raw.chain as ChainDeployment | null | undefined) ?? null,
+          adminRoles:
+            raw.adminRoles && typeof raw.adminRoles === "object" && Object.keys(raw.adminRoles).length
+              ? (raw.adminRoles as Record<string, AdminRole>)
+              : fresh.adminRoles,
+          approvals: Array.isArray(raw.approvals) ? (raw.approvals as ApprovalRecord[]) : [],
+          nonceCounter: typeof raw.nonceCounter === "number" ? raw.nonceCounter : 0,
+        });
+        return { source: "postgres" };
+      }
+      await pgSaveState(SEED_VERSION, db);
+      return { source: "postgres-seed" };
+    } catch {
+      return { source: "file-fallback" };
+    }
+  })();
+  return dbInit.__SOVEREIGN_INIT__;
+}
+
+/** Which persistence backend is active and healthy. */
+export async function persistenceStatus() {
+  const pg = await pgHealth();
+  const redis = await redisHealth();
+  return {
+    state: isPostgresEnabled() ? "postgres" : "file",
+    postgres: pg,
+    redis,
+  };
 }
 
 if (typeof process !== "undefined") {
@@ -223,6 +361,47 @@ export function resetDb() {
   const fresh = freshDb();
   Object.assign(db, fresh);
   persist();
+}
+
+/** Persist the chain deployment config and make it visible in memory. */
+export function setChainDeployment(chain: ChainDeployment | null) {
+  db.chain = chain;
+  persist();
+  return db.chain;
+}
+
+/* ── admin roles (RBAC) ─────────────────────────────── */
+
+export const ADMIN_ROLES: AdminRole[] = ["owner", "admin", "operator", "viewer"];
+
+export function getAdminRole(address: string | null | undefined): AdminRole | null {
+  if (!address) return null;
+  const roles = db.adminRoles ?? {};
+  const found = roles[address.toLowerCase()];
+  if (found) return found;
+  // The single configured administrator (env or stored adminAddress) is always owner.
+  if (isAdminAddress(address)) return "owner";
+  return null;
+}
+
+export function setAdminRole(address: string, role: AdminRole | null): Record<string, AdminRole> {
+  const key = address.toLowerCase();
+  if (role === null) delete db.adminRoles[key];
+  else db.adminRoles[key] = role;
+  persist();
+  return db.adminRoles;
+}
+
+/**
+ * Privileged actions that may require multi-party approval. The owner can act
+ * directly; an `admin` needs approval from a second administrator role holder
+ * when `requireQuorum` is enabled for the action.
+ */
+export function hasAdminPermission(address: string | null | undefined, minRole: AdminRole = "viewer"): boolean {
+  const role = getAdminRole(address);
+  if (!role) return false;
+  const order: Record<AdminRole, number> = { viewer: 0, operator: 1, admin: 2, owner: 3 };
+  return order[role] >= order[minRole];
 }
 
 /* ── queries ─────────────────────────────────────────── */
@@ -297,57 +476,46 @@ export function getNotifications(): AppNotification[] {
 }
 
 export function getTx(hash: string): TxRecord | undefined {
-  const tx = db.txs.find((t) => t.hash === hash);
-  return tx ? resolveTxStatus(tx) : undefined;
+  return db.txs.find((t) => t.hash === hash);
 }
 
 export function getTxs(): TxRecord[] {
-  return db.txs.map(resolveTxStatus);
+  return db.txs;
 }
 
-/* ── tx lifecycle (simulated chain, clearly labeled) ─── */
+/* ── transaction records (only confirmed on-chain receipts are stored) ── */
 
 /**
- * Status is derived from age and stable: once a tx is confirmed (or its
- * derived state was materialized by a prior poll) blockNumber/gasGwei
- * never change between calls.
+ * Record a confirmed on-chain transaction. Hashes come from the verified
+ * chain receipt (see src/lib/chain/tx-service.ts) — never generated locally.
  */
-export function resolveTxStatus(tx: TxRecord): TxRecord {
-  if (tx.status === "failed" || tx.status === "confirmed") return tx;
-  const elapsed = Date.now() - tx.createdAt;
-  if (elapsed < 2_800) return { ...tx, status: "pending" };
-  if (elapsed < 6_400) {
-    if (tx.blockNumber === undefined) tx.blockNumber = randomBlock();
-    return { ...tx, status: "confirming", blockNumber: tx.blockNumber };
-  }
-  // Materialize the final state once so every subsequent read is identical.
-  tx.status = "confirmed";
-  if (tx.blockNumber === undefined) tx.blockNumber = randomBlock();
-  if (tx.gasGwei === undefined) tx.gasGwei = 12 + Math.random() * 20;
-  persist();
-  return tx;
-}
-
 export function createTx(input: {
+  hash: string;
   kind: string;
   title: string;
   from: string;
   to?: string;
   valueEth?: number;
   chainId?: number;
+  blockNumber?: number;
+  gasGwei?: number;
   summary?: { label: string; value: string }[];
   data?: Record<string, unknown>;
 }): TxRecord {
+  const existing = db.txs.find((t) => t.hash.toLowerCase() === input.hash.toLowerCase());
+  if (existing) return existing;
   const tx: TxRecord = {
-    hash: randomTxHash(),
+    hash: input.hash,
     kind: input.kind,
     title: input.title,
     from: input.from,
     to: input.to,
     valueEth: input.valueEth ?? 0,
-    chainId: input.chainId ?? db.wallet?.chainId ?? 1,
-    status: "pending",
+    chainId: input.chainId ?? db.chain?.chainId ?? db.wallet?.chainId ?? 31337,
+    status: "confirmed",
     createdAt: Date.now(),
+    blockNumber: input.blockNumber,
+    gasGwei: input.gasGwei,
     summary: input.summary,
     data: input.data,
   };
@@ -375,43 +543,55 @@ export function addNotification(n: Pick<AppNotification, "title" | "body" | "kin
   persist();
 }
 
-export function connectWallet(address: string, chainId: number, provider: string, simulated = true): StoredSession {
-  const hadSession = db.wallet !== null;
+export function connectWallet(address: string, chainId: number, provider: string, _simulated = false): StoredSession {
+  // Ownership is authoritative on-chain (token ownerOf) and admin roles come
+  // from db.adminRoles / SOVEREIGN_ADMIN_ADDRESS — connecting a wallet never
+  // grants either.
+  void _simulated;
   const session: StoredSession = {
     id: uid("ss-"),
     address,
     chainId,
     connectedAt: new Date().toISOString(),
     provider,
-    simulated,
+    simulated: false,
     expiresAt: Date.now() + SESSION_TTL_MS,
-    balanceEth: db.demoBalanceEth,
+    balanceEth: 0,
   };
   db.wallet = session;
-  // The demo portfolio is assigned to the first wallet that connects, once.
-  // Re-connecting from another address must NOT steal ownership.
-  const alreadySeeded =
-    hadSession ||
-    db.demoGranted === true ||
-    db.agents.some((a) => a.owner.toLowerCase() === address.toLowerCase());
-  if (!alreadySeeded) {
-    db.demoGranted = true;
-    // The first wallet to connect also becomes the platform administrator (once).
-    db.adminAddress = address;
-    const grant = ["ag-atlas", "ag-nyx", "ag-vega", "ag-kairos", "ag-echo", "ag-forge", "ag-lumen", "ag-rift", "ag-aura"];
-    for (const id of grant) {
-      const a = db.agents.find((x) => x.id === id);
-      if (a && a.status !== "draft") a.owner = address;
-    }
-    for (const l of db.listings) {
-      if (["ag-atlas", "ag-rift", "ag-aura", "ag-echo", "ag-lumen"].includes(l.agentId) && l.status === "active") l.seller = address;
-    }
-    for (const d of db.deployments) {
-      if (["dp-1", "dp-2", "dp-5", "dp-6"].includes(d.id)) d.owner = address;
-    }
-  }
   persist();
   return session;
+}
+
+/** Next monotonic order nonce for EIP-712 marketplace orders. */
+export function nextOrderNonce(): number {
+  db.nonceCounter = (db.nonceCounter ?? 0) + 1;
+  persist();
+  return db.nonceCounter;
+}
+
+/* ── two-person approvals ─────────────────────────────── */
+
+export function createApproval(input: Omit<ApprovalRecord, "id" | "status" | "createdAt">): ApprovalRecord {
+  const a: ApprovalRecord = { id: uid("ap-"), status: "pending", createdAt: new Date().toISOString(), ...input };
+  db.approvals.unshift(a);
+  db.approvals = db.approvals.slice(0, 100);
+  persist();
+  return a;
+}
+
+export function getApproval(id: string): ApprovalRecord | undefined {
+  return db.approvals.find((a) => a.id === id);
+}
+
+export function resolveApproval(id: string, status: "approved" | "rejected", by: string): ApprovalRecord | undefined {
+  const a = db.approvals.find((x) => x.id === id && x.status === "pending");
+  if (!a) return undefined;
+  a.status = status;
+  a.resolvedBy = by;
+  a.resolvedAt = new Date().toISOString();
+  persist();
+  return a;
 }
 
 export function disconnectWallet() {
@@ -433,13 +613,6 @@ export function isAdminAddress(address: string | null | undefined): boolean {
 
 export function setWalletChain(chainId: number) {
   if (db.wallet) db.wallet.chainId = chainId;
-  persist();
-}
-
-export function adjustBalance(delta: number) {
-  if (!Number.isFinite(delta)) return;
-  db.demoBalanceEth = Math.max(0, Math.round((db.demoBalanceEth + delta) * 1e6) / 1e6);
-  if (db.wallet) db.wallet.balanceEth = db.demoBalanceEth;
   persist();
 }
 
@@ -569,7 +742,7 @@ export function mintAgent(id: string, opts: { txHash: string; chainId: number; t
   a.status = "minted";
   a.tokenId = tokenId;
   a.chainId = opts.chainId;
-  a.contract = CONTRACTS.identity;
+  a.contract = db.chain?.contracts?.identity;
   a.mintedAt = new Date().toISOString();
   a.version = "1.0.0";
   a.provenance.push({
@@ -632,13 +805,13 @@ export function cancelListing(id: string, txHash?: string): Listing | undefined 
   return l;
 }
 
-export function purchaseListing(id: string, buyer: string, txHash: string): { listing: Listing; agent: Agent } | undefined {
+export function purchaseListing(id: string, buyer: string, txHash: string, settledPriceEth?: number): { listing: Listing; agent: Agent } | undefined {
   const l = getListing(id);
   const a = l ? getAgentById(l.agentId) : undefined;
   if (!l || !a) return undefined;
   if (l.status !== "active") return undefined;
   if (l.type === "auction" && l.endsAt && new Date(l.endsAt).getTime() > Date.now()) return undefined;
-  const price = l.type === "auction" ? l.topOfferEth ?? l.priceEth : l.priceEth;
+  const price = settledPriceEth ?? (l.type === "auction" ? l.topOfferEth ?? l.priceEth : l.priceEth);
   if (!Number.isFinite(price) || price <= 0) return undefined;
   l.status = "sold";
   l.txHash = txHash;
@@ -650,9 +823,6 @@ export function purchaseListing(id: string, buyer: string, txHash: string): { li
   const royalty = (price * a.royaltyBps) / 10000;
   if (royalty > 0) addNotification({ title: "Royalty settled", body: `${royalty.toFixed(3)} ETH royalty from sale of ${a.name}`, kind: "sale" });
   addNotification({ title: "Purchase confirmed", body: `${a.name} is now yours — transaction finalized on-chain`, kind: "sale" });
-  // The demo environment has one simulated balance for the signed-in wallet;
-  // the route has already verified `buyer` is the session wallet.
-  adjustBalance(-price);
   persist();
   return { listing: l, agent: a };
 }
@@ -745,7 +915,7 @@ export function transferAgent(agentId: string, to: string, txHash: string): Agen
   return a;
 }
 
-export function deployAgent(input: { agentId: string; platformId: string; region: string; land?: string; txHash?: string }): Deployment | undefined {
+export function deployAgent(input: { agentId: string; platformId: string; region: string; land?: string; txHash?: string; destinationUrl?: string }): Deployment | undefined {
   const platform = getPlatform(input.platformId);
   const a = getAgentById(input.agentId);
   if (!platform || !a || a.status === "draft") return undefined;
@@ -759,6 +929,8 @@ export function deployAgent(input: { agentId: string; platformId: string; region
     region: input.region,
     land: input.land,
     deployedAt: new Date().toISOString(),
+    destinationUrl: input.destinationUrl,
+    remoteDeploymentId: input.txHash,
     syncStatus: "synced",
     lastSyncAt: new Date().toISOString(),
     checks: [
@@ -827,7 +999,6 @@ export function issueLicense(input: { agentId: string; licensee: string; type: L
   db.licenses.unshift(license);
   a.provenance.push({ id: uid("pv-"), type: "licensed", title: `License issued · ${input.type}`, detail: input.scope, actor: a.owner, at: new Date().toISOString() });
   addActivity({ type: "license", actor: input.licensee, agentId: input.agentId, amountEth: input.revenueEth, detail: `License issued · ${input.type}` });
-  if (input.revenueEth) adjustBalance(input.revenueEth);
   persist();
   return license;
 }

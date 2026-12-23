@@ -108,7 +108,7 @@ describe("input validation", () => {
 });
 
 describe("signed sessions", () => {
-  const input = { address: "0x7C3F1924a5D8e01B7fA4c6E902dD3B1a8F5c04E2", chainId: 1, provider: "demo", simulated: true };
+  const input = { address: "0x7C3F1924a5D8e01B7fA4c6E902dD3B1a8F5c04E2", chainId: 1, provider: "devnet", simulated: false };
   test("round-trips a valid token", () => {
     const { token, payload } = createSessionToken(input);
     const verified = verifySessionToken(token);

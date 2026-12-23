@@ -26,6 +26,7 @@ contract AgentIdentityNFT is ERC721URIStorage, ERC2981, AccessControl {
 
     event IdentityMinted(uint256 indexed tokenId, address indexed to, string metadataURI, address royaltyReceiver, uint96 royaltyBps);
     event MintingPausedSet(bool paused);
+    event MetadataUpdated(uint256 indexed tokenId, string metadataURI);
 
     error InvalidAdmin();
     error InvalidMinter();
@@ -36,6 +37,7 @@ contract AgentIdentityNFT is ERC721URIStorage, ERC2981, AccessControl {
     error MintingIsPaused();
     error MaxSupplyReached();
     error EmptyURI();
+    error NotAuthorized();
 
     constructor(
         string memory name_,
@@ -95,6 +97,48 @@ contract AgentIdentityNFT is ERC721URIStorage, ERC2981, AccessControl {
         }
 
         emit IdentityMinted(tokenId, to, metadataURI, royaltyReceiver, royaltyBps);
+    }
+
+    /**
+     * @notice Self-service mint: the caller becomes the owner of the new identity.
+     * @dev Same rules as `mint`, but any wallet may mint for itself (creator-controlled minting).
+     */
+    function mintOwn(
+        string calldata metadataURI,
+        address royaltyReceiver,
+        uint96 royaltyBps
+    ) external returns (uint256 tokenId) {
+        if (mintingPaused) revert MintingIsPaused();
+        if (bytes(metadataURI).length == 0) revert EmptyURI();
+        if (royaltyBps > maxRoyaltyBps) revert InvalidRoyalty();
+        if (royaltyBps > 0 && royaltyReceiver == address(0)) revert InvalidRoyaltyReceiver();
+        if (maxSupply != 0 && totalMinted >= maxSupply) revert MaxSupplyReached();
+
+        tokenId = nextTokenId++;
+        totalMinted++;
+
+        _safeMint(msg.sender, tokenId);
+        _setTokenURI(tokenId, metadataURI);
+
+        if (royaltyBps > 0) {
+            _setTokenRoyalty(tokenId, royaltyReceiver, royaltyBps);
+        }
+
+        emit IdentityMinted(tokenId, msg.sender, metadataURI, royaltyReceiver, royaltyBps);
+    }
+
+    /**
+     * @notice Update the metadata URI of a token.
+     * @dev The current token owner or a MINTER_ROLE holder may update it (e.g.
+     *      when an owner edits public metadata or a migration re-pins IPFS).
+     */
+    function setTokenMetadata(uint256 tokenId, string calldata metadataURI) external {
+        if (bytes(metadataURI).length == 0) revert EmptyURI();
+        address owner = _ownerOf(tokenId);
+        if (owner == address(0)) revert ERC721NonexistentToken(tokenId);
+        if (msg.sender != owner && !hasRole(MINTER_ROLE, msg.sender)) revert NotAuthorized();
+        _setTokenURI(tokenId, metadataURI);
+        emit MetadataUpdated(tokenId, metadataURI);
     }
 
     /// @notice Emergency suspension of new mints. Existing tokens keep working.

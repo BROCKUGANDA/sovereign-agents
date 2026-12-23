@@ -186,6 +186,62 @@ contract AgentIdentityNFTTest is Test {
         assertEq(a, 1000);
     }
 
+    function test_mintOwnSelfService() public {
+        vm.prank(stranger);
+        uint256 tokenId = nft.mintOwn("ipfs://meta/self", creator, 300);
+        assertEq(tokenId, 0);
+        assertEq(nft.ownerOf(0), stranger);
+        assertEq(nft.tokenURI(0), "ipfs://meta/self");
+        (address r, uint256 a) = nft.royaltyInfo(0, 10_000);
+        assertEq(r, creator);
+        assertEq(a, 300);
+    }
+
+    function test_mintOwnRespectsPauseAndCaps() public {
+        vm.prank(admin);
+        nft.setMintingPaused(true);
+        vm.prank(stranger);
+        vm.expectRevert(AgentIdentityNFT.MintingIsPaused.selector);
+        nft.mintOwn("ipfs://meta/self", creator, 300);
+
+        vm.prank(admin);
+        nft.setMintingPaused(false);
+        vm.prank(stranger);
+        vm.expectRevert(AgentIdentityNFT.InvalidRoyalty.selector);
+        nft.mintOwn("ipfs://meta/self", creator, 1001);
+
+        vm.prank(stranger);
+        vm.expectRevert(AgentIdentityNFT.EmptyURI.selector);
+        nft.mintOwn("", creator, 0);
+    }
+
+    function test_setTokenMetadataByOwnerOrMinterOnly() public {
+        vm.prank(stranger);
+        uint256 tokenId = nft.mintOwn("ipfs://meta/a", creator, 0);
+
+        vm.prank(buyer);
+        vm.expectRevert(AgentIdentityNFT.NotAuthorized.selector);
+        nft.setTokenMetadata(tokenId, "ipfs://meta/b");
+
+        vm.prank(stranger);
+        nft.setTokenMetadata(tokenId, "ipfs://meta/b");
+        assertEq(nft.tokenURI(tokenId), "ipfs://meta/b");
+
+        vm.prank(minter);
+        nft.setTokenMetadata(tokenId, "ipfs://meta/c");
+        assertEq(nft.tokenURI(tokenId), "ipfs://meta/c");
+
+        vm.prank(stranger);
+        vm.expectRevert(AgentIdentityNFT.EmptyURI.selector);
+        nft.setTokenMetadata(tokenId, "");
+    }
+
+    function test_setTokenMetadataUnknownTokenReverts() public {
+        vm.prank(minter);
+        vm.expectRevert();
+        nft.setTokenMetadata(999, "ipfs://meta/x");
+    }
+
     function testFuzz_royaltyWithinCap(uint96 bps, uint256 salePrice) public {
         bps = uint96(bound(bps, 0, 1000));
         salePrice = bound(salePrice, 0, 1e30);

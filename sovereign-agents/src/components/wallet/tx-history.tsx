@@ -29,7 +29,7 @@ import { truncateAddress, truncateHash } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { ActivityEvent, TxRecord } from "@/lib/types";
 
-/* ── wallet transaction history — live from the simulated chain ──
+/* ── wallet transaction history — live from the configured chain ──
    Primary source: GET /api/tx (recent transactions).
    When that endpoint is unavailable, the wallet's tx hashes are resolved
    through the activity feed + GET /api/tx/[hash] instead. */
@@ -241,7 +241,7 @@ export function TxHistoryModal({ open, onClose }: { open: boolean; onClose: () =
         </div>
 
         <p className="mt-5 border-t border-line pt-4 text-center font-mono text-[9px] uppercase leading-relaxed tracking-[0.18em] text-faint">
-          Simulated chain environment · statuses advance pending → confirming → confirmed
+          On-chain receipts only · every entry is a verified transaction
         </p>
       </div>
     </Modal>

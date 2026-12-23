@@ -139,6 +139,18 @@ export interface Listing {
   status: "active" | "sold" | "cancelled" | "expired";
   createdAt: string;
   txHash?: string;
+  /** EIP-712 sell order signed by the seller for the on-chain marketplace. */
+  order?: SignedListingOrder;
+}
+
+export interface SignedListingOrder {
+  seller: string;
+  tokenId: string;
+  paymentToken: string;
+  price: string;
+  nonce: string;
+  deadline: string;
+  signature: string;
 }
 
 export type LicenseType =
@@ -191,6 +203,10 @@ export interface Deployment {
   region: string;
   land?: string;
   deployedAt?: string;
+  /** Destination URL returned by the platform adapter (when deployed for real). */
+  destinationUrl?: string;
+  /** Deployment identifier returned by the platform adapter. */
+  remoteDeploymentId?: string;
   syncStatus: "synced" | "syncing" | "drifted";
   lastSyncAt: string;
   checks: { name: string; state: "pass" | "warn" | "fail" }[];

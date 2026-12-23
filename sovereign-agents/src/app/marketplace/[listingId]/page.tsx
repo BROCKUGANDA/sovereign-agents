@@ -184,6 +184,7 @@ function ListingContent({ listingId }: { listingId: string }) {
             agentName={agent.name}
             active={listing.status === "active"}
             initialOffers={listing.offers}
+            tokenId={agent.tokenId}
           />
 
           <TradeHistory offers={listing.offers} activity={tradeActivity} agentName={agent.name} />

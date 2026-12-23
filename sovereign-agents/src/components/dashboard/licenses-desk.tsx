@@ -17,6 +17,9 @@ import { Modal } from "@/components/ui/modal";
 import { Tabs } from "@/components/ui/tabs";
 import { AddressChip, EthPrice } from "@/components/ui/address";
 import type { Agent, License } from "@/lib/types";
+import { getWagmiConfig } from "@/lib/chain/wagmi";
+import { issueLicenseOnChain } from "@/lib/chain/client-tx";
+import type { LicenseTypeId } from "@/lib/chain/config";
 
 const ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/;
 
@@ -76,6 +79,20 @@ export function LicensesDesk() {
     if (!form.agentId || !licenseeValid || !form.type) return;
     setSubmitting(true);
     try {
+      const agent = agentById.get(form.agentId);
+      let txHash: string | undefined;
+      if (agent?.tokenId) {
+        // Issue the license on-chain first (AgentLicenseRegistry.issueLicense)
+        const config = getWagmiConfig();
+        txHash = await issueLicenseOnChain(
+          config,
+          BigInt(agent.tokenId),
+          form.licensee as `0x${string}`,
+          form.type as LicenseTypeId,
+          form.scope || "On-chain license",
+          Math.floor(Date.now() / 1000) + 90 * 24 * 3600
+        );
+      }
       const res = await fetch("/api/licenses", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -85,6 +102,7 @@ export function LicensesDesk() {
           type: form.type,
           scope: form.scope,
           revenueEth: form.revenue ? Number(form.revenue) : undefined,
+          txHash,
         }),
       });
       if (!res.ok) throw new Error("License issue failed");
@@ -97,8 +115,8 @@ export function LicensesDesk() {
       });
       setIssueOpen(false);
       void licenses.refetch();
-    } catch {
-      toast({ kind: "error", title: "License issue failed", body: "The registry rejected the request — check the fields and try again." });
+    } catch (e) {
+      toast({ kind: "error", title: "License issue failed", body: e instanceof Error ? e.message : "The registry rejected the request — check the fields and try again." });
     } finally {
       setSubmitting(false);
     }

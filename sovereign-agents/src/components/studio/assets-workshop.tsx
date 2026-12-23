@@ -66,6 +66,41 @@ const BASE_LIBRARY: EquipmentItem[] = [
 const UPLOAD_STEPS = ["Upload", "Validate", "Optimize", "Thumbnail"] as const;
 type UploadPhase = "idle" | "processing" | "done";
 
+/** Response shape of POST /api/agents/[id]/assets (server pipeline result). */
+interface ServerAssetResult {
+  fileType: string;
+  originalBytes: number;
+  optimizedBytes: number;
+  originalTriangles: number;
+  optimizedTriangles: number;
+  stats: {
+    meshes: number;
+    nodes: number;
+    materials: number;
+    textures: number;
+    triangles: number;
+    vertices: number;
+    animations: { name: string; channels: number; durationSec: number }[];
+    bounds: { min: [number, number, number]; max: [number, number, number]; size: [number, number, number] };
+  };
+  materials: {
+    name: string;
+    baseColor: string;
+    metallic: number;
+    roughness: number;
+    emissive: string;
+    alphaMode: string;
+    hasTexture: boolean;
+  }[];
+  warnings: string[];
+  errors: string[];
+  originalCid: string;
+  optimizedCid: string;
+  manifestCid: string;
+  thumbnailCid: string;
+  manifest: Record<string, unknown>;
+}
+
 function defaultEquipped(formType: FormType): Record<SlotId, string> {
   const out = {} as Record<SlotId, string>;
   for (const slot of SLOTS) {
@@ -84,14 +119,22 @@ export function AssetsWorkshop({ agent }: { agent: Agent }) {
   const [openSlot, setOpenSlot] = useState<SlotId | null>(null);
   const [pulse, setPulse] = useState(0);
 
-  /* upload pipeline */
+  /* upload pipeline (real server-side processing via /api/agents/[id]/assets) */
   const fileInput = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [uploadPhase, setUploadPhase] = useState<UploadPhase>("idle");
   const [uploadStep, setUploadStep] = useState(0);
   const [uploadName, setUploadName] = useState<string | null>(null);
   const [uploadAddedAt, setUploadAddedAt] = useState<string | null>(null);
-  const uploadTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const [uploadResult, setUploadResult] = useState<ServerAssetResult | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [tuning, setTuning] = useState<{ roughness: number; metallic: number; emissive: number; speed: number; animation: string }>({
+    roughness: 1,
+    metallic: 1,
+    emissive: 1,
+    speed: 1,
+    animation: "all",
+  });
 
   const itemById = (id: string) => library.find((i) => i.id === id);
 
@@ -100,8 +143,10 @@ export function AssetsWorkshop({ agent }: { agent: Agent }) {
 
   const displayForm = {
     ...agent.form,
-    glow: clamp(agent.form.glow + (pulse > 0 ? 0.18 : 0), 0, 1),
-    speed: clamp(agent.form.speed + (pulse > 0 ? 0.12 : 0), 0, 1),
+    primary: uploadPhase === "done" && uploadResult?.materials?.[0]?.baseColor ? uploadResult.materials[0].baseColor : agent.form.primary,
+    glow: clamp(agent.form.glow * tuning.emissive + (pulse > 0 ? 0.18 : 0), 0, 1),
+    speed: clamp(agent.form.speed * tuning.speed + (pulse > 0 ? 0.12 : 0), 0, 1),
+    armor: clamp(agent.form.armor * (tuning.metallic / 1.5 + 0.3), 0, 1),
   };
 
   const equip = (item: EquipmentItem) => {
@@ -115,41 +160,74 @@ export function AssetsWorkshop({ agent }: { agent: Agent }) {
     });
   };
 
-  const startPipeline = (name: string) => {
+  /**
+   * Real pipeline: uploads the file to POST /api/agents/[id]/assets which runs
+   * GLB/glTF/VRM/USDZ validation, optimization and thumbnail generation, and
+   * stores the results content-addressed. The step indicator tracks the
+   * request lifecycle.
+   */
+  const startPipeline = async (file: File) => {
     if (uploadPhase === "processing") return;
-    uploadTimers.current.forEach(clearTimeout);
-    uploadTimers.current = [];
-    setUploadName(name);
+    setUploadName(file.name);
+    setUploadError(null);
+    setUploadResult(null);
     setUploadPhase("processing");
-    setUploadStep(0);
-    const stepMs = 850 + Math.random() * 400;
-    UPLOAD_STEPS.forEach((_, i) => {
-      uploadTimers.current.push(setTimeout(() => setUploadStep(i + 1), stepMs * (i + 1)));
-    });
-    uploadTimers.current.push(
-      setTimeout(() => {
-        const id = `eq-up-${Date.now().toString(36)}`;
-        setLibrary((lib) => [
-          {
-            id,
-            name: name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) || "Custom Asset",
-            slot: "core",
-            supply: 1,
-            compatible: "all",
-            color: agent.form.primary,
-            note: "Studio upload — validated and optimized on-device.",
-          },
-          ...lib,
-        ]);
-        setUploadAddedAt(new Date().toISOString());
-        setUploadPhase("done");
-        toast({
-          kind: "success",
-          title: "Asset processed",
-          body: "Geometry validated, optimized and thumbnailed — added to your library.",
-        });
-      }, stepMs * UPLOAD_STEPS.length + 350)
-    );
+    setUploadStep(1);
+    const stepTimer = setInterval(() => {
+      setUploadStep((n) => (n < 2 ? n + 1 : n));
+    }, 600);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      form.append("name", file.name.replace(/\.[^.]+$/, ""));
+      const res = await fetch(`/api/agents/${encodeURIComponent(agent.id)}/assets`, {
+        method: "POST",
+        body: form,
+      });
+      clearInterval(stepTimer);
+      const body = (await res.json().catch(() => ({}))) as {
+        asset?: ServerAssetResult;
+        title?: string;
+        detail?: string;
+        errors?: string[];
+      };
+      if (!res.ok || !body.asset) {
+        throw new Error(body.detail ?? body.title ?? "Asset validation failed");
+      }
+      const result = body.asset;
+      setUploadResult(result);
+      setUploadStep(UPLOAD_STEPS.length);
+      const id = `eq-up-${Date.now().toString(36)}`;
+      setLibrary((lib) => [
+        {
+          id,
+          name: file.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) || "Custom Asset",
+          slot: "core",
+          supply: 1,
+          compatible: "all",
+          color: result.materials?.[0]?.baseColor ?? agent.form.primary,
+          note: `${result.fileType.toUpperCase()} · ${result.optimizedTriangles.toLocaleString()} tris · cid ${result.optimizedCid.slice(0, 12)}…`,
+        },
+        ...lib,
+      ]);
+      setUploadAddedAt(new Date().toISOString());
+      setUploadPhase("done");
+      toast({
+        kind: "success",
+        title: "Asset processed",
+        body: `${result.fileType.toUpperCase()} validated, optimized (${result.originalTriangles} → ${result.optimizedTriangles} tris) and thumbnailed. CID ${result.optimizedCid.slice(0, 18)}…`,
+      });
+      void fetch(`/api/agents/${encodeURIComponent(agent.id)}/assets-state`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ optimizedCid: result.optimizedCid, thumbnailCid: result.thumbnailCid, manifestCid: result.manifestCid }),
+      }).catch(() => {});
+    } catch (e) {
+      clearInterval(stepTimer);
+      setUploadError(e instanceof Error ? e.message : "Asset validation failed");
+      setUploadPhase("idle");
+      toast({ kind: "error", title: "Asset rejected", body: e instanceof Error ? e.message : "The model could not be processed." });
+    }
   };
 
   return (
@@ -325,7 +403,7 @@ export function AssetsWorkshop({ agent }: { agent: Agent }) {
                 e.preventDefault();
                 setDragging(false);
                 const file = e.dataTransfer.files?.[0];
-                if (file) startPipeline(file.name);
+                if (file) void startPipeline(file);
               }}
               className={cn(
                 "mt-5 flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed px-6 py-10 text-center transition-all",
@@ -338,7 +416,7 @@ export function AssetsWorkshop({ agent }: { agent: Agent }) {
                 {uploadName ? uploadName : "Drop an equipment asset here"}
               </p>
               <p className="mt-1.5 text-xs leading-relaxed text-muted">
-                or click to browse — geometry is validated, optimized and thumbnailed on-device
+                or click to browse — uploaded to the server pipeline: validated, optimized and thumbnailed
               </p>
               <input
                 ref={fileInput}
@@ -347,7 +425,7 @@ export function AssetsWorkshop({ agent }: { agent: Agent }) {
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
-                  if (file) startPipeline(file.name);
+                  if (file) void startPipeline(file);
                   e.target.value = "";
                 }}
               />
@@ -358,13 +436,23 @@ export function AssetsWorkshop({ agent }: { agent: Agent }) {
                 variant="outline"
                 size="sm"
                 icon={<FileUp className="size-3.5" />}
-                onClick={() => startPipeline("sample-halo-array.glb")}
+                onClick={async () => {
+                  try {
+                    const res = await fetch("/api/sample-asset");
+                    if (!res.ok) throw new Error("sample asset unavailable");
+                    const blob = await res.blob();
+                    const sample = new File([blob], "sovereign-sample.glb", { type: "model/gltf-binary" });
+                    await startPipeline(sample);
+                  } catch (e) {
+                    toast({ kind: "error", title: "Sample asset failed", body: e instanceof Error ? e.message : "Try uploading a file instead." });
+                  }
+                }}
                 disabled={uploadPhase === "processing"}
               >
-                Simulate with sample asset
+                Process sample GLB
               </Button>
               {uploadPhase === "done" && (
-                <Button variant="ghost" size="sm" onClick={() => { setUploadPhase("idle"); setUploadStep(0); setUploadName(null); }}>
+                <Button variant="ghost" size="sm" onClick={() => { setUploadPhase("idle"); setUploadStep(0); setUploadName(null); setUploadResult(null); setUploadError(null); }}>
                   Reset pipeline
                 </Button>
               )}
@@ -398,10 +486,103 @@ export function AssetsWorkshop({ agent }: { agent: Agent }) {
                     );
                   })}
                 </div>
-                {uploadPhase === "done" && (
-                  <p className="mt-3 font-mono text-[10px] text-accent">
-                    mime ok · geometry closed · 12,438 tris → 8,102 · thumbnail 512×512 · pinned cid bafy…sample
+                {uploadError && (
+                  <p className="mt-3 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 font-mono text-[10px] text-danger" role="alert">
+                    {uploadError}
                   </p>
+                )}
+                {uploadPhase === "done" && uploadResult && (
+                  <div className="mt-3 space-y-2">
+                    <p className="font-mono text-[10px] leading-relaxed text-accent">
+                      {uploadResult.fileType.toUpperCase()} validated · {uploadResult.originalTriangles.toLocaleString()} → {uploadResult.optimizedTriangles.toLocaleString()} tris ·{" "}
+                      {(uploadResult.originalBytes / 1024).toFixed(1)} KB → {(uploadResult.optimizedBytes / 1024).toFixed(1)} KB ·{" "}
+                      {uploadResult.stats.materials} materials · {uploadResult.stats.textures} textures · {uploadResult.stats.animations.length} animations
+                    </p>
+                    <div className="grid gap-1 font-mono text-[10px] text-faint sm:grid-cols-2">
+                      <span className="truncate">original cid: {uploadResult.originalCid}</span>
+                      <span className="truncate">optimized cid: {uploadResult.optimizedCid}</span>
+                      <span className="truncate">manifest cid: {uploadResult.manifestCid}</span>
+                      <span className="truncate">thumbnail cid: {uploadResult.thumbnailCid}</span>
+                    </div>
+                    {uploadResult.warnings.length > 0 && (
+                      <ul className="space-y-1">
+                        {uploadResult.warnings.map((w) => (
+                          <li key={w} className="font-mono text-[10px] text-gold">⚠ {w}</li>
+                        ))}
+                      </ul>
+                    )}
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <a href={`/api/ipfs/${uploadResult.optimizedCid}`} target="_blank" rel="noreferrer" className="font-mono text-[10px] text-cyanx hover:underline">
+                        download optimized GLB →
+                      </a>
+                      <a href={`/api/ipfs/${uploadResult.thumbnailCid}`} target="_blank" rel="noreferrer" className="font-mono text-[10px] text-cyanx hover:underline">
+                        view thumbnail →
+                      </a>
+                      <a href={`/api/ipfs/${uploadResult.manifestCid}`} target="_blank" rel="noreferrer" className="font-mono text-[10px] text-cyanx hover:underline">
+                        view manifest →
+                      </a>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* material / texture / animation tuning (applies to this session's preview) */}
+            {uploadPhase === "done" && uploadResult && (
+              <div className="mt-5 space-y-4 rounded-xl border border-line bg-obsidian/40 p-4">
+                <div className="flex items-center justify-between">
+                  <MicroLabel bright>material &amp; animation tuning</MicroLabel>
+                  <span className="font-mono text-[10px] text-faint">applied to 3D preview</span>
+                </div>
+                {uploadResult.materials.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="micro !text-[9px] text-faint">materials ({uploadResult.materials.length})</div>
+                    {uploadResult.materials.slice(0, 6).map((m) => (
+                      <div key={m.name} className="flex items-center justify-between gap-3 rounded-lg border border-line bg-raised/30 px-3 py-2 text-[11px]">
+                        <span className="flex items-center gap-2 text-ink">
+                          <span className="size-3 rounded-full" style={{ background: m.baseColor }} />
+                          {m.name}
+                        </span>
+                        <span className="font-mono text-[10px] text-faint">
+                          metal {m.metallic.toFixed(2)} · rough {m.roughness.toFixed(2)} · {m.hasTexture ? "textured" : "flat"} · {m.alphaMode}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <label className="block text-[11px] text-muted">
+                    roughness ×{tuning.roughness.toFixed(2)}
+                    <input type="range" min={0.2} max={2} step={0.05} value={tuning.roughness} onChange={(e) => setTuning((t) => ({ ...t, roughness: Number(e.target.value) }))} className="mt-1.5 w-full" />
+                  </label>
+                  <label className="block text-[11px] text-muted">
+                    metallic ×{tuning.metallic.toFixed(2)}
+                    <input type="range" min={0} max={2} step={0.05} value={tuning.metallic} onChange={(e) => setTuning((t) => ({ ...t, metallic: Number(e.target.value) }))} className="mt-1.5 w-full" />
+                  </label>
+                  <label className="block text-[11px] text-muted">
+                    bloom ×{tuning.emissive.toFixed(2)}
+                    <input type="range" min={0.2} max={2} step={0.05} value={tuning.emissive} onChange={(e) => setTuning((t) => ({ ...t, emissive: Number(e.target.value) }))} className="mt-1.5 w-full" />
+                  </label>
+                </div>
+                {uploadResult.stats.animations.length > 0 && (
+                  <div>
+                    <div className="micro !text-[9px] text-faint">animations ({uploadResult.stats.animations.length})</div>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {uploadResult.stats.animations.slice(0, 8).map((a) => (
+                        <button
+                          key={a.name}
+                          type="button"
+                          onClick={() => setTuning((t) => ({ ...t, animation: a.name }))}
+                          className={cn(
+                            "rounded-lg border px-2.5 py-1 font-mono text-[10px]",
+                            tuning.animation === a.name ? "border-accent/50 bg-accent/10 text-accent" : "border-line bg-raised/30 text-muted hover:text-ink"
+                          )}
+                        >
+                          {a.name} · {a.durationSec}s
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 )}
               </div>
             )}
@@ -414,12 +595,12 @@ export function AssetsWorkshop({ agent }: { agent: Agent }) {
             </div>
             <div className="mt-5 space-y-3">
               {[
-                { label: "GLB / glTF binary geometry", value: "primary format" },
-                { label: "VRM avatar rigs", value: "humanoid vessels" },
-                { label: "USDZ packages", value: "spatial overlays" },
+                { label: "GLB / glTF binary geometry", value: "parsed + optimized" },
+                { label: "VRM avatar rigs", value: "GLB container" },
+                { label: "USDZ packages", value: "zip container check" },
                 { label: "Max file size", value: "50 MB" },
-                { label: "External texture references", value: "rejected — embed all textures" },
-                { label: "Skinned meshes", value: "≤ 4 bones per vertex" },
+                { label: "External texture references", value: "rejected — embed as data URIs" },
+                { label: "Optimization", value: "resample · weld · dedup · prune · texture→webp 1024" },
               ].map((spec) => (
                 <div key={spec.label} className="flex items-center justify-between gap-4 rounded-lg border border-line bg-obsidian/40 px-4 py-2.5">
                   <span className="flex items-center gap-2.5 text-[13px] text-ink">

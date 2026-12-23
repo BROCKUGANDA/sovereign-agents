@@ -9,7 +9,6 @@ import type {
   Listing,
   Platform,
 } from "./types";
-import { CONTRACTS } from "./catalog";
 
 const now = Date.now();
 const iso = (minutesAgo: number) => new Date(now - minutesAgo * 60_000).toISOString();
@@ -65,8 +64,6 @@ export function seedAgents(): Agent[] {
     availability: "On-demand",
     runtime: { provider: "unbound", model: "—", status: "unbound" },
     status: "minted",
-    chainId: 1,
-    contract: CONTRACTS.identity,
     royaltyBps: 500,
     owner: D,
     licenseTerms: { personal: true, commercial: false, derivative: false, exclusive: false },

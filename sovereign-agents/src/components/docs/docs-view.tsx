@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { Accessibility, ArrowUpRight, BookOpen, Lock, ShieldCheck, Terminal } from "lucide-react";
-import { LICENSE_TYPES, CONTRACTS } from "@/lib/catalog";
+import { LICENSE_TYPES } from "@/lib/catalog";
 import { useApi } from "@/components/dashboard/data";
 import { Panel, Skeleton } from "@/components/ui/panel";
 import { Badge } from "@/components/ui/badge";
@@ -72,7 +72,16 @@ function P({ children }: { children: ReactNode }) {
   return <p className="text-[15px] leading-relaxed text-muted">{children}</p>;
 }
 
+interface ChainInfo {
+  configured: boolean;
+  chainId: number;
+  name: string;
+  contracts: Record<string, string> | null;
+}
+
 export function DocsView() {
+  const chainApi = useApi<ChainInfo>("/api/chain");
+  const chain = chainApi.data;
   const [active, setActive] = useState("overview");
   const platforms = useApi<{ platforms: Platform[] }>("/api/platforms");
 
@@ -161,8 +170,9 @@ export function DocsView() {
             </P>
             <P>
               This documentation covers the public REST API, the contract suite, the adapter interface, licensing
-              mechanics and the security model. The hosted demo runs on a simulated chain — every route, transaction
-              lifecycle and confirmation flow behaves exactly as it does against a live network.
+              mechanics and the security model. The platform runs against a live EVM devnet with the contract suite
+              deployed on-chain: every mint, transfer, listing and purchase is a signed transaction verified from its
+              on-chain receipt.
             </P>
           </Section>
 
@@ -173,7 +183,7 @@ export function DocsView() {
                 {
                   n: 1,
                   title: "Connect a wallet",
-                  body: "Use the wallet control in the top bar. The demo environment simulates signatures and confirmations end-to-end — no funds at risk.",
+                  body: "Use the wallet control in the top bar. Connect an injected wallet or a devnet test account; sign-in is verified with an EIP-191 signature over a one-time nonce.",
                 },
                 {
                   n: 2,
@@ -412,18 +422,18 @@ await fetch("/api/tx", {
                 </thead>
                 <tbody>
                   {[
-                    { name: "Sovereign Identity", standard: "ERC-721 + ERC-2981", address: CONTRACTS.identity },
-                    { name: "Sovereign Assets", standard: "ERC-1155", address: CONTRACTS.assets },
-                    { name: "Sovereign Exchange", standard: "Marketplace", address: CONTRACTS.marketplace },
-                    { name: "Auction House", standard: "Auction", address: CONTRACTS.auction },
-                    { name: "License Registry", standard: "License", address: CONTRACTS.license },
-                    { name: "Delegation Controller", standard: "Delegation", address: CONTRACTS.delegation },
-                    { name: "Fee Router", standard: "Fees", address: CONTRACTS.fees },
+                    { name: "Sovereign Identity", standard: "ERC-721 + ERC-2981", address: chain?.contracts?.identity },
+                    { name: "Sovereign Assets", standard: "ERC-1155", address: chain?.contracts?.assets },
+                    { name: "Sovereign Exchange", standard: "Marketplace", address: chain?.contracts?.marketplace },
+                    { name: "Auction House", standard: "Auction", address: chain?.contracts?.auction },
+                    { name: "License Registry", standard: "License", address: chain?.contracts?.license },
+                    { name: "Delegation Controller", standard: "Delegation", address: chain?.contracts?.delegation },
+                    { name: "Fee Router", standard: "Fees", address: chain?.contracts?.fees },
                   ].map((c) => (
                     <tr key={c.name} className="border-b border-line/60 last:border-0">
                       <td className="px-4 py-3 text-sm font-medium text-ink">{c.name}</td>
                       <td className="px-4 py-3"><Badge tone="cyan">{c.standard}</Badge></td>
-                      <td className="px-4 py-3 font-mono text-[11px] text-cyanx">{c.address}</td>
+                      <td className="px-4 py-3 font-mono text-[11px] text-cyanx">{c.address || "deploying…"}</td>
                     </tr>
                   ))}
                 </tbody>

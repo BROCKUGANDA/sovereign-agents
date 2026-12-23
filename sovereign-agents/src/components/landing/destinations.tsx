@@ -111,7 +111,7 @@ export function ExchangeSpotlight({
           <div className="panel relative overflow-hidden p-6">
             <div className="pointer-events-none absolute inset-x-0 top-0 h-px shimmer-line" />
             <div className="micro mb-5 flex items-center justify-between">
-              <span>live trades · simulated chain</span>
+              <span>live trades · on-chain</span>
               <span className="flex items-center gap-1.5 text-accent">
                 <span className="size-1.5 animate-pulse-glow rounded-full bg-accent" /> streaming
               </span>

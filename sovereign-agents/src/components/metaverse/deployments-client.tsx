@@ -27,7 +27,6 @@ import { Chip, Field, Input, Select } from "@/components/ui/input";
 import { DataTable } from "@/components/ui/table";
 import { AgentPortrait } from "@/components/ui/portrait";
 import { useToast } from "@/components/ui/toast";
-import { useTx } from "@/components/providers";
 import { useWallet } from "@/stores/wallet";
 import { ConnectButton } from "@/components/wallet/connect-modal";
 import { PlatformIcon } from "./platform-icon";
@@ -68,7 +67,6 @@ export function DeploymentsConsole({
 }) {
   const router = useRouter();
   const { toast } = useToast();
-  const { runTx } = useTx();
   const address = useWallet((s) => s.address);
 
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("all");
@@ -145,12 +143,35 @@ export function DeploymentsConsole({
     };
   }, [ownerKey]);
 
-  /* ── wizard: compatibility check animation ── */
+  /* ── wizard: real compatibility checks (adapter probe) ── */
+  const [adapterCheck, setAdapterCheck] = useState<{ ok: boolean | null; detail: string | null }>({ ok: null, detail: null });
+  const [deploying, setDeploying] = useState(false);
   useEffect(() => {
-    if (step !== 2) return;
-    const timers = CHECKS.map((_, i) => window.setTimeout(() => setChecksDone(i + 1), (i + 1) * 700));
-    return () => timers.forEach((t) => window.clearTimeout(t));
-  }, [step]);
+    if (step !== 2 || !platformId) return;
+    let cancelled = false;
+    const startTimer = setTimeout(() => {
+      if (cancelled) return;
+      setChecksDone(0);
+      setAdapterCheck({ ok: null, detail: null });
+    }, 0);
+    (async () => {
+      try {
+        const res = await fetch(`/api/metaverse/adapters?platformId=${encodeURIComponent(platformId)}`, { cache: "no-store" });
+        const j = (await res.json()) as { authenticated?: boolean; detail?: string | null };
+        if (cancelled) return;
+        setAdapterCheck({ ok: j.authenticated === true, detail: j.detail ?? null });
+        setChecksDone(CHECKS.length);
+      } catch (e) {
+        if (cancelled) return;
+        setAdapterCheck({ ok: false, detail: e instanceof Error ? e.message : "Adapter check failed" });
+        setChecksDone(CHECKS.length);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      clearTimeout(startTimer);
+    };
+  }, [step, platformId]);
 
   const goStep = (next: number) => {
     if (next === 2) setChecksDone(0);
@@ -170,29 +191,36 @@ export function DeploymentsConsole({
   const selectedAgent = owned.find((a) => a.id === agentId);
   const selectedPlatform = platforms.find((p) => p.id === platformId);
 
-  const deploy = () => {
-    if (!selectedAgent || !selectedPlatform) return;
-    runTx({
-      kind: "deploy",
-      title: `Deploy ${selectedAgent.name} to ${selectedPlatform.name}`,
-      summary: [
-        { label: "Agent", value: selectedAgent.name },
-        { label: "Destination", value: selectedPlatform.name },
-        { label: "Region", value: region },
-        { label: "Land", value: land.trim() || "auto-assigned" },
-        { label: "Gateway", value: "Metaverse Deployment Network" },
-      ],
-      payload: { agentId: selectedAgent.id, platformId: selectedPlatform.id, region, land: land.trim() || undefined },
-      onSuccess: () => {
-        resetWizard();
-        toast({
-          kind: "success",
-          title: "Deployment live",
-          body: `${selectedAgent.name} is now resident in ${selectedPlatform.name} · ${region}.`,
-        });
-        router.refresh();
-      },
-    });
+  const deploy = async () => {
+    if (!selectedAgent || !selectedPlatform || deploying) return;
+    setDeploying(true);
+    try {
+      const res = await fetch("/api/metaverse/deployments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          agentId: selectedAgent.id,
+          platformId: selectedPlatform.id,
+          region,
+          land: land.trim() || undefined,
+        }),
+      });
+      const j = (await res.json().catch(() => ({}))) as { deployment?: { id: string }; adapter?: { deploymentId?: string; destinationUrl?: string }; title?: string; detail?: string };
+      if (!res.ok || !j.deployment) {
+        throw new Error(j.detail ?? j.title ?? "Destination rejected the deployment");
+      }
+      toast({
+        kind: "success",
+        title: "Deployment live",
+        body: `${selectedAgent.name} is now resident in ${selectedPlatform.name} · ${region}${j.adapter?.deploymentId ? ` · id ${j.adapter.deploymentId}` : ""}.`,
+      });
+      resetWizard();
+      router.refresh();
+    } catch (e) {
+      toast({ kind: "error", title: "Deployment failed", body: e instanceof Error ? e.message : "Try again." });
+    } finally {
+      setDeploying(false);
+    }
   };
 
   /* ── row actions (optimistic) ── */
@@ -616,8 +644,20 @@ export function DeploymentsConsole({
               </ul>
             </div>
 
+            {adapterCheck.ok !== null && (
+              <div
+                className={cn(
+                  "rounded-xl border p-4 font-mono text-[10px] leading-relaxed",
+                  adapterCheck.ok ? "border-accent/30 bg-accent/5 text-accent" : "border-danger/40 bg-danger/10 text-danger"
+                )}
+                role="status"
+              >
+                ADAPTER CHECK · {adapterCheck.ok ? "REACHABLE" : "NOT REACHABLE"}
+                {adapterCheck.detail ? ` · ${adapterCheck.detail}` : ""}
+              </div>
+            )}
             <div className="rounded-xl border border-line bg-obsidian/40 p-4 font-mono text-[10px] leading-relaxed text-faint">
-              TARGET {selectedPlatform?.name?.toUpperCase()} · REGION {region.toUpperCase()} · LAND {land.trim() ? land.trim().toUpperCase() : "AUTO-ASSIGNED"} · RECEIPT ON-CHAIN
+              TARGET {selectedPlatform?.name?.toUpperCase()} · REGION {region.toUpperCase()} · LAND {land.trim() ? land.trim().toUpperCase() : "AUTO-ASSIGNED"} · LIVE ADAPTER CALL
             </div>
           </div>
         )}
@@ -646,11 +686,11 @@ export function DeploymentsConsole({
             ) : (
               <Button
                 variant="primary"
-                disabled={checksDone < CHECKS.length}
-                onClick={deploy}
-                icon={checksDone < CHECKS.length ? <Loader2 className="size-4 animate-spin" /> : <Rocket className="size-4" />}
+                disabled={checksDone < CHECKS.length || adapterCheck.ok !== true || deploying}
+                onClick={() => void deploy()}
+                icon={checksDone < CHECKS.length || deploying ? <Loader2 className="size-4 animate-spin" /> : <Rocket className="size-4" />}
               >
-                {checksDone < CHECKS.length ? "Validating…" : "Deploy"}
+                {checksDone < CHECKS.length ? "Validating…" : deploying ? "Deploying…" : "Deploy"}
               </Button>
             )}
           </div>

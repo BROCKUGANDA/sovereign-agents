@@ -15,6 +15,8 @@ import { useToast } from "@/components/ui/toast";
 import { useWallet } from "@/stores/wallet";
 import type { Agent, ProvenanceEvent } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { getWagmiConfig } from "@/lib/chain/wagmi";
+import { delegateOnChain, revokeDelegationOnChain } from "@/lib/chain/client-tx";
 
 /* ── operator delegation + execution policy, persisted via
       /api/agents/[id]/permissions (owner-only writes) ─────── */
@@ -125,6 +127,18 @@ export function PermissionsConsole({ agent }: { agent: Agent }) {
     if (!addressOk || !scopesOk || !budgetOk || busy) return;
     setBusy(true);
     try {
+      let txHash: string | undefined;
+      if (agent.tokenId) {
+        const config = getWagmiConfig();
+        txHash = await delegateOnChain(
+          config,
+          BigInt(agent.tokenId),
+          newAddress as `0x${string}`,
+          newScopes,
+          Number(newBudget),
+          Math.floor(Date.now() / 1000) + 24 * 3600
+        );
+      }
       const res = await fetch(`/api/agents/${encodeURIComponent(agent.id)}/permissions`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -133,6 +147,7 @@ export function PermissionsConsole({ agent }: { agent: Agent }) {
           role: newRole.trim(),
           scopes: newScopes,
           budgetCallsPerDay: Number(newBudget),
+          txHash,
         }),
       });
       if (!res.ok) {
@@ -168,10 +183,15 @@ export function PermissionsConsole({ agent }: { agent: Agent }) {
     if (busy) return;
     setBusy(true);
     try {
+      let txHash: string | undefined;
+      if (agent.tokenId) {
+        const config = getWagmiConfig();
+        txHash = await revokeDelegationOnChain(config, BigInt(agent.tokenId), op.address as `0x${string}`);
+      }
       const res = await fetch(`/api/agents/${encodeURIComponent(agent.id)}/permissions`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "revoke", address: op.address }),
+        body: JSON.stringify({ action: "revoke", address: op.address, txHash }),
       });
       if (!res.ok) {
         const p = (await res.json().catch(() => ({}))) as { title?: string; detail?: string };

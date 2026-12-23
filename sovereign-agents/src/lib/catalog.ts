@@ -15,6 +15,7 @@ export const PLATFORM = {
 } as const;
 
 export const CHAINS = [
+  { id: 31337, name: "Sovereign Devnet", symbol: "ETH", color: "#f2c76e", testnet: true },
   { id: 1, name: "Ethereum", symbol: "ETH", color: "#8f9bff", testnet: false },
   { id: 8453, name: "Base", symbol: "ETH", color: "#3f6fff", testnet: false },
   { id: 137, name: "Polygon", symbol: "POL", color: "#a78bfa", testnet: false },
@@ -28,15 +29,11 @@ export function chainById(id?: number) {
 
 export const CHAIN_IDS: number[] = CHAINS.map((c) => c.id);
 
-export const CONTRACTS = {
-  identity: "0x7A1f3dC9b4E2a08D5c6F1b9E8d3A4c2B5e7F6a0D",
-  assets: "0x3E9b2F8a1C7d4E6b9A0f3C5d8E1b4A7f2C6d9E0B",
-  marketplace: "0xB4c8E1a7D3f5C2b9A0e6D4c8F1b3A7e5C2d9B0F6",
-  auction: "0xD2e5F8a1B7c4E9d0A3f6C9b2E5d8A1f4C7b0E3a9",
-  license: "0x6F1b4E8a2C7d5F0b3A9e6C2d8B5f1A7e4C0b3D9f2",
-  delegation: "0x9A3e6C1b8D5f2A7c4E0b9D6a3C8f1B5e2A7d4C0f3",
-  fees: "0x5C8d1B4a7F2e5C0b3A9d6E1c8B4f2A7e5D0c3B6a1",
-} as const;
+/**
+ * Contract addresses are NOT hard-coded: they are assigned at deploy time and
+ * exposed at runtime by /api/chain (see src/lib/chain/config.ts + server.ts).
+ */
+
 
 export const CATEGORIES = [
   { id: "research", label: "Research" },
