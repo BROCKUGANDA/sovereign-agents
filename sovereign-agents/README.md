@@ -5,7 +5,7 @@ Live at **https://agents.aiazimara.com**.
 
 Every agent has an identity. Every identity has verifiable provenance.
 
-> Genesis origins, tier-driven VFX introductions, the verified runtime Arena and the Agent Passport are documented in [`docs/GENESIS_ARENA.md`](docs/GENESIS_ARENA.md).
+> Genesis origins, tier-driven VFX introductions, the verified runtime Arena and the Agent Passport are documented in [`docs/GENESIS_ARENA.md`](docs/GENESIS_ARENA.md). Resolved configuration defaults are in [`PROJECT_CONFIG_ADR.md`](PROJECT_CONFIG_ADR.md); verified acceptance status and honestly staged gaps live in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## What is in this repository
 

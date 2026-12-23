@@ -7,6 +7,8 @@
 **Render Key Value:** `red-dclp9g7lk1mc73bld9i0` (`sovereign-agents-kv`, 256mb, allkeys_lru)
 **Report date:** 2026-12-23
 
+> **2026-12-24 status update:** see [`docs/ROADMAP.md`](docs/ROADMAP.md) for the current acceptance record and honestly staged gaps. The interactive wallet-flow acceptance (connect → Forge → V2 voucher mint → transfer → fixed-price listing → purchase → Studio asset processing → Hyperverse-adapter deploy) passed through the live UI with zero console/page errors. Test counts are now 194 bun + 84 forge; V1→V2 migration is implemented and exercised on Anvil. Auction UI wiring acceptance, bundles, equipment marketplace, algorithmic reputation, a staging environment and an OTLP collector remain staged and are not claimed implemented.
+
 ---
 
 ## 1. Executive summary

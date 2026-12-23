@@ -138,9 +138,17 @@ export async function runJavaScriptSandbox(input: RunSandboxInput): Promise<Sand
     // pids/cpu/memory caps. Without SANDBOX_DOCKER_IMAGE we use a hardened
     // child Node process (permission model + VM isolation).
     const command = useDocker ? "docker" : process.execPath;
+    // Node 22 needs --experimental-permission; newer Node exposes --permission.
+    // If neither flag exists we still run in a separate process + VM boundary.
+    const permissionFlag = process.allowedNodeEnvironmentFlags?.has("--permission")
+      ? "--permission"
+      : process.allowedNodeEnvironmentFlags?.has("--experimental-permission")
+        ? "--experimental-permission"
+        : "";
+    const permissionArgs = permissionFlag ? [permissionFlag, `--allow-fs-read=${runnerPath}`] : [];
     const args = useDocker
       ? ["run", "--rm", "--network", "none", "--memory", `${memoryMb}m`, "--cpus", "0.5", "--pids-limit", "64", "--read-only", "--user", "65534:65534", "-v", `${tmpDir}:/sandbox:ro`, "-i", dockerImage, "node", `--max-old-space-size=${memoryMb}`, "--disable-proto=throw", "/sandbox/runner.cjs"]
-      : ["--permission", `--allow-fs-read=${runnerPath}`, `--max-old-space-size=${memoryMb}`, "--disable-proto=throw", runnerPath];
+      : [...permissionArgs, `--max-old-space-size=${memoryMb}`, "--disable-proto=throw", runnerPath];
     const child = spawn(command, args, {
       cwd: tmpDir,
       env: useDocker ? undefined : { PATH: process.env.PATH ?? "", NODE_ENV: "production" },

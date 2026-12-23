@@ -146,8 +146,10 @@ async function main() {
     };
     const connectDevnet = async (which) => {
       await page.getByRole("button", { name: "Connect", exact: true }).first().click();
+      log(`connect modal open (#${which})`);
       const d = dialog();
       await d.getByRole("button", { name: new RegExp(`Devnet account #${which}`) }).click();
+      log(`clicked devnet #${which}`);
       await waitFor(async () => {
         const btn = page.locator("header button").filter({ hasText: which === 0 ? "0xf39F" : "0x7099" }).first();
         return (await btn.count()) > 0;
@@ -155,22 +157,30 @@ async function main() {
       // session cookie round-trip
       const r = await context.request.get(`${BASE}/api/profile`);
       if (r.status() === 401) throw new Error("Session cookie missing after connect");
+      log(`wallet #${which} session ready`);
     };
     const switchWallet = async (to, label) => {
       const current = to === 0 ? "0x7099" : "0xf39F";
+      log(`switching wallet: looking for ${current}`);
       const btn = page.locator("header button").filter({ hasText: current }).first();
       await btn.click();
+      log("account menu open");
       await page.getByRole("button", { name: "Disconnect" }).click();
+      log("disconnected");
       await connectDevnet(to);
       log(`wallet switched to #${to} (${label})`);
     };
     const confirmTxModal = async (extraWait) => {
       const d = dialog();
       await d.getByRole("button", { name: /Sign & Send/ }).click();
+      log("sign & send clicked");
       await d.getByText("Transaction confirmed").waitFor({ timeout: 90000 });
-      if (extraWait) await extraWait();
+      log("transaction confirmed visible");
+      if (extraWait) { await extraWait(); log("extra wait done"); }
       await d.getByRole("button", { name: "Done", exact: true }).click();
+      log("done clicked");
       await d.waitFor({ state: "hidden", timeout: 15000 }).catch(() => {});
+      log("tx modal closed");
     };
     const getAgent = async (id) => {
       const r = await context.request.get(`${BASE}/api/agents/${id}`);
@@ -228,20 +238,29 @@ async function main() {
 
     // 4. Switch to devnet #1 and list for sale (fixed price)
     await switchWallet(1, "Collector");
+    log("reloading agent page as collector");
     await page.reload({ waitUntil: "domcontentloaded" });
+    log("agent page reloaded");
     await page.getByRole("button", { name: /List for sale/ }).click();
+    log("list modal open");
     const ld = dialog();
     await ld.locator('input[placeholder="0.00"]').fill("1.25");
     await ld.getByRole("button", { name: /Continue to signing/ }).click();
+    log("list continue clicked");
     const listingRespPromise = page.waitForResponse((r) => r.url().includes("/api/marketplace/listings") && r.request().method() === "POST");
     await confirmTxModal(async () => {
       await listingRespPromise;
     });
     const listingResp = await listingRespPromise;
-    const listingJson = await listingResp.json();
-    const listingId = listingJson.listing.id;
-    const listingOrder = listingJson.listing.order;
-    results.listing = { ok: true, listingId, hasOrder: !!listingOrder, priceEth: listingJson.listing.priceEth, seller: listingJson.listing.seller };
+    if (!listingResp.ok()) throw new Error(`Listing sync failed: HTTP ${listingResp.status()}`);
+    const listing = await waitFor(async () => {
+      const r = await context.request.get(`${BASE}/api/marketplace/listings?seller=${ACCOUNT_1}&status=active`);
+      const j = await r.json();
+      return (j.listings ?? []).find((l) => l.agentId === agentId && l.order) || null;
+    }, "active listing with signed order", 30000, 400);
+    const listingId = listing.id;
+    const listingOrder = listing.order;
+    results.listing = { ok: true, listingId, hasOrder: !!listingOrder, priceEth: listing.priceEth, seller: listing.seller };
     log("listed", listingId, "order", !!listingOrder);
     if (!listingOrder) throw new Error("Listing has no signed order");
 
@@ -260,7 +279,22 @@ async function main() {
     results.purchase = { ok: true, buyer: ACCOUNT_0, owner: (await getAgent(agentId)).owner, priceEth: 1.25 };
     log("purchased; owner now", results.purchase.owner);
 
-    // 6. Deploy to Hyperverse through the deployment console UI
+    // 6. Attach a processed 3D asset through the Studio asset forge
+    await page.goto(`${BASE}/studio/${agentId}/assets`, { waitUntil: "domcontentloaded" });
+    const assetRespPromise = page.waitForResponse((r) => r.url().includes(`/api/agents/${agentId}/assets`) && r.request().method() === "POST");
+    await page.getByRole("button", { name: /Process sample GLB/ }).click();
+    const assetResp = await assetRespPromise;
+    if (!assetResp.ok()) throw new Error(`Asset pipeline failed: HTTP ${assetResp.status()}`);
+    await waitFor(async () => {
+      const r = await context.request.get(`${BASE}/api/agents/${agentId}/assets-state`);
+      const j = await r.json();
+      return j.asset?.optimizedCid ? j : null;
+    }, "processed asset CID stored", 30000);
+    const assetState = await (await context.request.get(`${BASE}/api/agents/${agentId}/assets-state`)).json();
+    results.asset = { ok: true, optimizedCid: assetState.asset.optimizedCid, manifestCid: assetState.asset.manifestCid ?? null };
+    log("asset processed", results.asset.optimizedCid);
+
+    // 7. Deploy to Hyperverse through the deployment console UI
     await page.goto(`${BASE}/metaverse/deployments`, { waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: /Deploy agent/ }).click();
     const wd = dialog();
@@ -299,7 +333,7 @@ async function main() {
     try { await browser?.close(); } catch { /* ignore */ }
     try { app.kill(); } catch { /* ignore */ }
     try { anvil.kill(); } catch { /* ignore */ }
-    await new Promise((r) => stub.close(r));
+    await new Promise((r) => { try { stub.close(r); stub.closeAllConnections?.(); } catch { r(undefined); } });
     if (!failed) {
       try { fs.rmSync(dataDir, { recursive: true, force: true }); } catch { /* ignore */ }
     } else {
