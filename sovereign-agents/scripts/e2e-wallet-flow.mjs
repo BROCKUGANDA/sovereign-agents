@@ -199,7 +199,7 @@ async function main() {
     await page.getByRole("button", { name: "Continue", exact: true }).click();
     await page.waitForURL("**/create/review");
     await page.getByText("Genesis provenance").waitFor();
-    const mintButton = page.getByRole("button", { name: /Mint ERC-721 Identity/ });
+    const mintButton = page.getByRole("button", { name: /Mint ERC-721 Identity/ }).first();
     await mintButton.waitFor({ state: "visible" });
     await waitFor(async () => !(await mintButton.isDisabled()), "mint button enabled", 15000);
     const agentRespPromise = page.waitForResponse((r) => /\/api\/agents$/.test(r.url()) && r.request().method() === "POST");
