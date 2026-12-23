@@ -5,7 +5,7 @@ import { ArrowLeft, CheckCircle2, Clock, Dna, Globe2, Layers, ShieldCheck, Troph
 import { db, getAgent, getVersions } from "@/lib/db";
 import { agentArenaStats } from "@/lib/arena";
 import { leagueForRating } from "@/lib/arena-core";
-import { resolveGenesis, getMintLifecycle } from "@/lib/genesis-protocol";
+import { resolveGenesis, getMintLifecycle, getGenesisRecord, getGenesisCompletions, provenanceGaps } from "@/lib/genesis-protocol";
 import { publicRuntimeConnection, listRuntimeGrants, getCurrentRuntimeFingerprint } from "@/lib/arena/runtime-registry";
 import { currentVerifiedCredentials, verifiedCapabilityIds, verifyCredentialSignature } from "@/lib/arena/verified";
 import { identityGlyph } from "@/lib/genesis";
@@ -18,6 +18,7 @@ import { ChainBadge } from "@/components/ui/chain";
 import { AgentPortrait } from "@/components/ui/portrait";
 import { TierBadge, TierEmblem, AttributionNote } from "@/components/genesis/genesis-ui";
 import { PassportRecovery } from "@/components/genesis/passport-recovery";
+import { ProvenanceCompleter } from "@/components/genesis/provenance-completer";
 import type { ArenaCredential } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -77,6 +78,9 @@ export default async function AgentPassportPage({ params }: { params: Promise<{ 
   const worldRatings = Object.entries(stats.worldBreakdown);
   const staleCredCount = credentials.filter((c) => c.verified && !validIds.has(c.id)).length;
   const events = (db.genesisEvents ?? []).filter((e) => e.agentId === agent.id).slice(0, 8);
+  const gaps = provenanceGaps(agent);
+  const completions = getGenesisCompletions(agent.id);
+  const sealed = getGenesisRecord(agent.id);
 
   return (
     <div className="mx-auto max-w-7xl px-6 pb-24 pt-28 md:pt-32">
@@ -167,6 +171,38 @@ export default async function AgentPassportPage({ params }: { params: Promise<{ 
             <div><dt className="micro text-faint">Rarity method</dt><dd className="mt-1 text-ink">{record?.rarityBasis ?? "legacy_rarity_mapping"}</dd></div>
             <div><dt className="micro text-faint">Metadata</dt><dd className="mt-1 break-all font-mono text-[10px] text-ink">{record?.metadataCid ? `ipfs://${record.metadataCid}` : "pending"}</dd></div>
           </dl>
+          {gaps.length > 0 && (
+            <div className="mt-4 rounded-xl border border-gold/40 bg-gold/[0.06] p-3.5" data-provenance-gaps>
+              <MicroLabel bright>Provenance gaps ({gaps.length})</MicroLabel>
+              <ul className="mt-2 space-y-1.5 text-xs text-gold">
+                {gaps.map((gap) => (
+                  <li key={gap.field}><span className="font-medium">{gap.label}.</span> <span className="text-muted">{gap.detail}</span></li>
+                ))}
+              </ul>
+              {sealed && <ProvenanceCompleter agentId={agent.id} gaps={gaps} owner={agent.owner} />}
+            </div>
+          )}
+          {completions.length > 0 && (
+            <div className="mt-4" data-provenance-completions>
+              <MicroLabel>Owner attestations (append-only; sealed record unchanged)</MicroLabel>
+              <ul className="mt-2 space-y-2 text-xs">
+                {completions.map((c) => (
+                  <li key={c.id} className="rounded-lg border border-line bg-obsidian/50 p-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-accent">{c.field}</span>
+                      <span className="text-faint">{new Date(c.at).toLocaleString()}</span>
+                    </div>
+                    <div className="mt-1 break-words text-ink">
+                      {c.field === "contributors" && Array.isArray(c.value)
+                        ? c.value.map((x) => `${x.address.slice(0, 6)}…${x.address.slice(-4)} ${(x.bps / 100).toFixed(2)}%${x.role ? ` (${x.role})` : ""}`).join(" · ")
+                        : String(c.value ?? "")}
+                    </div>
+                    <div className="mt-1 text-[10px] text-faint">Attested by <span className="font-mono">{c.attestedBy.slice(0, 6)}…{c.attestedBy.slice(-4)}</span></div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {record?.contributors && record.contributors.length > 1 && (
             <div className="mt-4">
               <MicroLabel>Collaborators (signed splits)</MicroLabel>

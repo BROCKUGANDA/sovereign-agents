@@ -11,6 +11,8 @@ import * as runtimeConnRoute from "../../src/app/api/agents/[id]/runtime-connect
 import * as grantsRoute from "../../src/app/api/agents/[id]/grants/route";
 import * as leaderboardRoute from "../../src/app/api/arena/leaderboard/route";
 import * as credentialsRoute from "../../src/app/api/arena/credentials/route";
+import * as genesisCompleteRoute from "../../src/app/api/agents/[id]/genesis/complete/route";
+import * as passportRoute from "../../src/app/api/agents/[id]/passport/route";
 import * as db from "../../src/lib/db";
 import { confirmGenesisMint } from "../../src/lib/genesis-protocol";
 import { OWNER, OTHER, OWNER_ACCOUNT, OTHER_ACCOUNT, req, P, loginWith, claimFixtureAsOwner, body } from "../helpers";
@@ -123,6 +125,55 @@ describe("Genesis API — prepare-mint and lifecycle", () => {
     const notOwner = await prepareRoute.POST(req(`/api/agents/${id}/prepare-mint`, "POST", { source: "creator" }, ownerCookie), P({ id }));
     expect(notOwner.status).toBe(403);
     await notOwner.text();
+  });
+
+  test("owner attestation API clears a template gap, rejects >100% shares, and flows into the passport API", async () => {
+    const otherCookie = await loginWith(OTHER_ACCOUNT);
+    const id = await createDraft(otherCookie);
+    const prepared = await prepareRoute.POST(req(`/api/agents/${id}/prepare-mint`, "POST", { source: "template", parentAgentId: "ag-atlas" }, otherCookie), P({ id }));
+    expect(prepared.status).toBe(201);
+    // Simulate a broken/legacy record with a missing parent field.
+    const rec = db.db.genesisRecords.find((r) => r.agentId === id)!;
+    rec.parentAgentId = null;
+    rec.templateId = null;
+    const agent = db.getAgentById(id)!;
+    agent.status = "minted";
+    agent.tokenId = "7001";
+
+    const lockedPassport = await body(await passportRoute.GET(req(`/api/agents/${id}/passport`), P({ id })));
+    expect(lockedPassport.genesis.gaps.map((g: { field: string }) => g.field)).toEqual(["parentTemplateId"]);
+
+    const unauth = await genesisCompleteRoute.POST(req(`/api/agents/${id}/genesis/complete`, "POST", { field: "parentTemplateId", value: "ag-atlas" }), P({ id }));
+    expect(unauth.status).toBe(401);
+    await unauth.text();
+    const wrongOwner = await genesisCompleteRoute.POST(req(`/api/agents/${id}/genesis/complete`, "POST", { field: "parentTemplateId", value: "ag-atlas" }, await loginWith(OWNER_ACCOUNT)), P({ id }));
+    expect(wrongOwner.status).toBe(403);
+    await wrongOwner.text();
+    const wrongField = await genesisCompleteRoute.POST(req(`/api/agents/${id}/genesis/complete`, "POST", { field: "contributors", value: [{ address: OTHER, bps: 10000, role: "x" }] }, otherCookie), P({ id }));
+    expect(wrongField.status).toBe(409);
+    await wrongField.text();
+    const over = await genesisCompleteRoute.POST(req(`/api/agents/${id}/genesis/complete`, "POST", { field: "contributors", value: [{ address: OTHER, bps: 6000 }, { address: OWNER, bps: 5000 }] }, otherCookie), P({ id }));
+    expect(over.status).toBe(409);
+    await over.text();
+
+    const ok = await genesisCompleteRoute.POST(req(`/api/agents/${id}/genesis/complete`, "POST", { field: "parentTemplateId", value: "ag-atlas" }, otherCookie), P({ id }));
+    expect(ok.status).toBe(201);
+    const okJ = await body(ok);
+    expect(okJ.completion.field).toBe("parentTemplateId");
+    expect(okJ.gaps).toEqual([]);
+
+    const again = await genesisCompleteRoute.POST(req(`/api/agents/${id}/genesis/complete`, "POST", { field: "parentTemplateId", value: "ag-atlas" }, otherCookie), P({ id }));
+    expect(again.status).toBe(409);
+    await again.text();
+
+    const passport = await body(await passportRoute.GET(req(`/api/agents/${id}/passport`), P({ id })));
+    expect(passport.genesis.gaps).toEqual([]);
+    expect(passport.genesis.completions.length).toBe(1);
+    expect(passport.genesis.sealed.parentAgentId).toBeNull();
+    expect(passport.genesis.sealed.templateId).toBeNull();
+    const gapState = await body(await genesisCompleteRoute.GET(req(`/api/agents/${id}/genesis/complete`), P({ id })));
+    expect(gapState.gaps).toEqual([]);
+    expect(gapState.sealed.parentAgentId).toBeNull();
   });
 
   test("genesis overview exposes authoritative origins and legacy agents are clearly labelled", async () => {

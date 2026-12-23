@@ -7,6 +7,8 @@
  * evidence bundle and signs the outcome with an Ed25519 evaluator key.
  */
 import crypto from "crypto";
+import fs from "fs";
+import path from "path";
 import { db, persist } from "@/lib/db";
 import { putJson } from "@/lib/content";
 import { getAgentRating, agentArenaStats } from "@/lib/arena";
@@ -110,16 +112,35 @@ interface EvaluatorIdentity {
 
 const g = globalThis as unknown as { __SA_EVALUATOR__?: EvaluatorIdentity };
 
-export function evaluatorIdentity(): EvaluatorIdentity {
-  if (g.__SA_EVALUATOR__) return g.__SA_EVALUATOR__;
-  let privateKey: crypto.KeyObject;
+const DATA_DIR = process.env.SOVEREIGN_DATA_DIR || path.join(process.cwd(), ".data");
+const EVALUATOR_KEY_FILE = path.join(DATA_DIR, "keys", "evaluator-ed25519.pem");
+
+function loadOrCreateEvaluatorPrivateKey(): crypto.KeyObject {
   const envPem = process.env.EVALUATOR_PRIVATE_KEY_PEM;
   if (envPem && envPem.includes("PRIVATE KEY")) {
-    privateKey = crypto.createPrivateKey(envPem.replace(/\\n/g, "\n"));
-  } else {
-    const pair = crypto.generateKeyPairSync("ed25519");
-    privateKey = pair.privateKey;
+    return crypto.createPrivateKey(envPem.replace(/\\n/g, "\n"));
   }
+  // Persist a generated Ed25519 key so credentials stay verifiable across restarts.
+  try {
+    if (fs.existsSync(EVALUATOR_KEY_FILE)) {
+      return crypto.createPrivateKey(fs.readFileSync(EVALUATOR_KEY_FILE, "utf8"));
+    }
+  } catch {
+    /* regenerate below */
+  }
+  const pair = crypto.generateKeyPairSync("ed25519");
+  try {
+    fs.mkdirSync(path.dirname(EVALUATOR_KEY_FILE), { recursive: true });
+    fs.writeFileSync(EVALUATOR_KEY_FILE, pair.privateKey.export({ type: "pkcs8", format: "pem" }).toString(), { mode: 0o600 });
+  } catch {
+    /* data dir may be read-only; the in-memory key still works for this process */
+  }
+  return pair.privateKey;
+}
+
+export function evaluatorIdentity(): EvaluatorIdentity {
+  if (g.__SA_EVALUATOR__) return g.__SA_EVALUATOR__;
+  const privateKey = loadOrCreateEvaluatorPrivateKey();
   const publicKeyPem = crypto.createPublicKey(privateKey).export({ type: "spki", format: "pem" }).toString();
   const pubDer = crypto.createPublicKey(privateKey).export({ type: "spki", format: "der" });
   const id = `${EVALUATOR_ID_PREFIX}-${crypto.createHash("sha256").update(pubDer).digest("hex").slice(0, 16)}`;

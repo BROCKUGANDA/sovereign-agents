@@ -17,6 +17,10 @@ import {
   recoverMetadata,
   resolveGenesis,
   resolveTierForMint,
+  provenanceGaps,
+  completeProvenance,
+  getGenesisCompletions,
+  validateContributorShares,
 } from "../../src/lib/genesis-protocol";
 import { tierForRarity as legacyTierForRarity } from "../../src/lib/genesis";
 import { getContent } from "../../src/lib/content";
@@ -145,6 +149,30 @@ describe("prepare-mint, lifecycle and recovery", () => {
     expect(caught).not.toBeNull();
     expect(caught!.status).toBe(409);
     expect(getMintLifecycle(b.id)).toBeUndefined();
+  });
+
+  test("Template Genesis can reference a minted parent agent directly (Forge picker path)", async () => {
+    const parent = db.getAgentById("ag-atlas")!;
+    parent.status = "minted";
+    parent.tokenId = parent.tokenId ?? "5";
+    const child = draft("Picker Derivative", OTHER.address, ["coding"]);
+    const res = await prepareMint({ agentId: child.id, actor: OTHER.address, isAdmin: false, source: "template", parentAgentId: "ag-atlas" });
+    expect(res.record.source).toBe("template");
+    expect(res.record.parentAgentId).toBe("ag-atlas");
+    expect(res.record.templateId).toBeNull();
+    expect(res.record.tier).toBe("ascendant");
+    expect(provenanceGaps(child).some((g) => g.field === "parentTemplateId")).toBe(false);
+
+    // Missing or draft parent is rejected before any lifecycle is created.
+    const orphan = draft("Orphan Derivative", OTHER.address, ["coding"]);
+    let err: GenesisError | null = null;
+    try {
+      await prepareMint({ agentId: orphan.id, actor: OTHER.address, isAdmin: false, source: "template", parentAgentId: "ag-missing" });
+    } catch (e) {
+      err = e as GenesisError;
+    }
+    expect(err?.status).toBe(404);
+    expect(getMintLifecycle(orphan.id)).toBeUndefined();
   });
 
   test("every genesis source produces its origin record and attribution", async () => {
@@ -307,5 +335,89 @@ describe("prepare-mint, lifecycle and recovery", () => {
     expect(g.legacy).toBe(true);
     expect(g.originLabel).toMatch(/Legacy/i);
     expect(getGenesisRecord(legacy.id)).toBeUndefined();
+  });
+
+  test("a template provenance gap is cleared only by an owner attestation; the sealed record is never rewritten", async () => {
+    const a = draft("Gap Template Agent", OTHER.address, ["coding"]);
+    const prep = await prepareMint({ agentId: a.id, actor: OTHER.address, isAdmin: false, source: "template", parentAgentId: "ag-atlas" });
+    const record = getGenesisRecord(a.id)!;
+    expect(record.parentAgentId).toBe("ag-atlas");
+    // Simulate a legacy/broken record whose sealed parent fields are empty.
+    record.parentAgentId = null;
+    record.templateId = null;
+    a.status = "minted";
+    a.tokenId = "9001";
+    const sealedCopy = JSON.parse(JSON.stringify(record));
+
+    const gaps = provenanceGaps(a);
+    expect(gaps.map((g) => g.field)).toEqual(["parentTemplateId"]);
+
+    // Non-owner cannot attest.
+    let err: GenesisError | null = null;
+    try {
+      completeProvenance({ agentId: a.id, actor: THIRD.address, field: "parentTemplateId", value: "ag-atlas" });
+    } catch (e) {
+      err = e as GenesisError;
+    }
+    expect(err?.status).toBe(403);
+
+    // Field-to-origin pairing is enforced.
+    err = null;
+    try {
+      completeProvenance({ agentId: a.id, actor: OTHER.address, field: "contributors", value: [{ address: OTHER.address, bps: 10000, role: "creator" }] });
+    } catch (e) {
+      err = e as GenesisError;
+    }
+    expect(err?.status).toBe(409);
+
+    const res = completeProvenance({ agentId: a.id, actor: OTHER.address, field: "parentTemplateId", value: "ag-atlas" });
+    expect(res.completion.field).toBe("parentTemplateId");
+    expect(res.completion.attestedBy).toBe(OTHER.address.toLowerCase());
+    expect(res.gaps).toEqual([]);
+    expect(getGenesisCompletions(a.id).length).toBe(1);
+
+    // Sealed genesis record is untouched.
+    const after = getGenesisRecord(a.id)!;
+    expect(after.parentAgentId).toBeNull();
+    expect(after.templateId).toBeNull();
+    expect({ ...after, revealAcknowledgedAt: undefined }).toMatchObject({ ...sealedCopy });
+    expect(db.db.genesisEvents.some((e) => e.agentId === a.id && e.type === "provenance.attested")).toBe(true);
+
+    // Already-attested fields return 409.
+    err = null;
+    try {
+      completeProvenance({ agentId: a.id, actor: OTHER.address, field: "parentTemplateId", value: "ag-atlas" });
+    } catch (e) {
+      err = e as GenesisError;
+    }
+    expect(err?.status).toBe(409);
+  });
+
+  test("collaborative contributor attestation validates shares (>100% rejected) and clears the gap", async () => {
+    const a = draft("Gap Collab Agent", OTHER.address, ["coding"]);
+    await prepareMint({ agentId: a.id, actor: OTHER.address, isAdmin: false, source: "creator" });
+    const record = getGenesisRecord(a.id)!;
+    record.source = "collaborative";
+    record.contributors = [];
+    a.status = "minted";
+    a.tokenId = "9002";
+    expect(provenanceGaps(a).map((g) => g.field)).toContain("contributors");
+
+    expect(validateContributorShares([{ address: OTHER.address, bps: 6000, role: "a" }, { address: THIRD.address, bps: 5000, role: "b" }])).toContain("exceed 100%");
+    let err: GenesisError | null = null;
+    try {
+      completeProvenance({ agentId: a.id, actor: OTHER.address, field: "contributors", value: [{ address: OTHER.address, bps: 6000, role: "a" }, { address: THIRD.address, bps: 5000, role: "b" }] });
+    } catch (e) {
+      err = e as GenesisError;
+    }
+    expect(err?.status).toBe(400);
+    expect(getGenesisCompletions(a.id).length).toBe(0);
+
+    const ok = completeProvenance({ agentId: a.id, actor: OTHER.address, field: "contributors", value: [{ address: OTHER.address, bps: 6000, role: "lead" }, { address: THIRD.address, bps: 3000, role: "artist" }] });
+    expect(ok.gaps).toEqual([]);
+    expect(Array.isArray(ok.completion.value)).toBe(true);
+    // The sealed record still has no contributors — the completion lives separately.
+    expect(getGenesisRecord(a.id)!.contributors).toEqual([]);
+    expect(validateContributorShares(ok.completion.value as { address: string; bps: number }[])).toBeNull();
   });
 });

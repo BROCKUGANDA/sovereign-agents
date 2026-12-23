@@ -29,6 +29,19 @@ export function toolsForCapabilities(capabilities: string[]): string[] {
   return [...out];
 }
 
+/**
+ * Platform-level OpenAI-compatible provider defaults. When configured, owners
+ * may omit endpoint/model in runtime-connection requests and the platform key
+ * (PLATFORM_LLM_API_KEY) is used as the provider credential fallback.
+ */
+export function platformRuntimeDefaults(): { endpoint: string; model: string; configured: boolean } | null {
+  const endpoint = process.env.PLATFORM_LLM_BASE_URL?.trim();
+  const model = process.env.PLATFORM_LLM_MODEL?.trim();
+  if (!endpoint || !model) return null;
+  if (!isHttpsUrl(endpoint)) return null;
+  return { endpoint, model, configured: !!process.env.PLATFORM_LLM_API_KEY };
+}
+
 function sha256(input: string): string {
   return crypto.createHash("sha256").update(input).digest("hex");
 }
@@ -119,9 +132,10 @@ export function connectRuntime(agentId: string, actor: string, input: ConnectRun
   if (!RUNTIME_ADAPTERS.includes(adapter)) {
     throw new RuntimeConfigError(`adapter must be one of: ${RUNTIME_ADAPTERS.join(", ")}`, 400);
   }
-  const endpoint = clean(input.endpoint, 500);
+  const defaults = platformRuntimeDefaults();
+  const endpoint = clean(input.endpoint, 500) || defaults?.endpoint || "";
   if (!isHttpsUrl(endpoint)) throw new RuntimeConfigError("Runtime endpoint must be an https URL", 400);
-  const model = clean(input.model, 120);
+  const model = clean(input.model, 120) || defaults?.model || "";
   if (!model) throw new RuntimeConfigError("model is required", 400);
   const capabilities = Array.isArray(input.capabilities)
     ? [...new Set(input.capabilities.filter((c): c is string => typeof c === "string"))]

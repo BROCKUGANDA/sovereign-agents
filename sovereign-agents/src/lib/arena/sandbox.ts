@@ -43,7 +43,8 @@ export interface SandboxResult {
   durationMs: number;
   executionMs: number;
   outputBytes: number;
-  hardened: false;
+  /** True only when the optional container (SANDBOX_DOCKER_IMAGE) executor is used. */
+  hardened: boolean;
 }
 
 const RUNNER_SOURCE = String.raw`
@@ -121,6 +122,8 @@ export async function runJavaScriptSandbox(input: RunSandboxInput): Promise<Sand
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "sovereign-sandbox-"));
   const runnerPath = path.join(tmpDir, "runner.cjs");
   fs.writeFileSync(runnerPath, RUNNER_SOURCE, "utf8");
+  const dockerImage = process.env.SANDBOX_DOCKER_IMAGE?.trim() || "";
+  const useDocker = !!dockerImage;
 
   const tests = input.tests.map(({ name, args, expected }) => ({ name, args, expected }));
   const payload = JSON.stringify({ code: String(input.code ?? ""), tests, timeoutMs });
@@ -131,9 +134,16 @@ export async function runJavaScriptSandbox(input: RunSandboxInput): Promise<Sand
     let settled = false;
     let timedOut = false;
     const maxBytes = 16 * 1024;
-    const child = spawn(process.execPath, [`--max-old-space-size=${memoryMb}`, "--disable-proto=throw", runnerPath], {
+    // Preferred production boundary: container with no network, read-only FS,
+    // pids/cpu/memory caps. Without SANDBOX_DOCKER_IMAGE we use a hardened
+    // child Node process (permission model + VM isolation).
+    const command = useDocker ? "docker" : process.execPath;
+    const args = useDocker
+      ? ["run", "--rm", "--network", "none", "--memory", `${memoryMb}m`, "--cpus", "0.5", "--pids-limit", "64", "--read-only", "--user", "65534:65534", "-v", `${tmpDir}:/sandbox:ro`, "-i", dockerImage, "node", `--max-old-space-size=${memoryMb}`, "--disable-proto=throw", "/sandbox/runner.cjs"]
+      : ["--permission", `--allow-fs-read=${runnerPath}`, `--max-old-space-size=${memoryMb}`, "--disable-proto=throw", runnerPath];
+    const child = spawn(command, args, {
       cwd: tmpDir,
-      env: { PATH: process.env.PATH ?? "", NODE_ENV: "production" },
+      env: useDocker ? undefined : { PATH: process.env.PATH ?? "", NODE_ENV: "production" },
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
     });
@@ -157,7 +167,7 @@ export async function runJavaScriptSandbox(input: RunSandboxInput): Promise<Sand
       settled = true;
       clearTimeout(hardTimer);
       cleanup(tmpDir);
-      resolve({ ok: false, passed: 0, total, cases: [], error: `Sandbox failed to start: ${err.message}`, timedOut: false, durationMs: Date.now() - started, executionMs: 0, outputBytes: 0, hardened: false });
+      resolve({ ok: false, passed: 0, total, cases: [], error: `Sandbox failed to start${useDocker ? ` (container executor "${dockerImage}")` : ""}: ${err.message}`, timedOut: false, durationMs: Date.now() - started, executionMs: 0, outputBytes: 0, hardened: useDocker });
     });
     child.on("close", (code) => {
       if (settled) return;
@@ -184,7 +194,7 @@ export async function runJavaScriptSandbox(input: RunSandboxInput): Promise<Sand
         durationMs: Date.now() - started,
         executionMs: typeof parsed.executionMs === "number" ? parsed.executionMs : 0,
         outputBytes: stdout.length + stderr.length,
-        hardened: false,
+        hardened: useDocker,
       });
     });
 

@@ -17,12 +17,13 @@ import { keccak256, toBytes, verifyMessage, type Address } from "viem";
 import { db, persist, getAgentById, mintAgent, addAudit } from "@/lib/db";
 import { putJson } from "@/lib/content";
 import { catalogFor } from "@/lib/agent-metadata";
-import { genesisMetadata, GENESIS_TIERS, TIER_BY_ID, type GenesisTier } from "@/lib/genesis";
+import { genesisMetadata, GENESIS_TIERS, TIER_BY_ID, collaborationMessage, validateContributorShares, type GenesisTier } from "@/lib/genesis";
 import { DEFAULT_DEVNET_DEPLOYER_KEY } from "@/lib/chain/devnet";
 import type { IntroEvent } from "@/lib/genesis/vfx-registry";
 import type {
   Agent,
   GenesisCollection,
+  GenesisCompletion,
   GenesisContributor,
   GenesisEvent,
   GenesisRecord,
@@ -32,7 +33,11 @@ import type {
   MintLifecycle,
   MintLifecycleState,
   MintVoucher,
+  ProvenanceCompletionField,
+  ProvenanceGap,
 } from "@/lib/types";
+
+export { collaborationMessage, validateContributorShares };
 
 export const GENESIS_POLICY_VERSION = "1.0.0";
 export const VOUCHER_DOMAIN_NAME = "SovereignAgentIdentity";
@@ -223,8 +228,24 @@ export function countTierSupply(collectionId: string | null, tier: GenesisTierId
   return ids.size;
 }
 
-export function editionNumberFor(collectionId: string | null, tier: GenesisTierId): number {
-  return countTierSupply(collectionId, tier) + 1;
+/**
+ * Editions are unique per collection hash (across all tiers) because the V2
+ * contract keys `usedEdition` by (collectionIdHash, edition). Live lifecycle
+ * reservations and confirmed genesis records both consume an edition.
+ */
+export function editionNumberFor(collectionId: string | null, _tier: GenesisTierId): number {
+  const ids = new Set<string>();
+  for (const l of db.mintLifecycles ?? []) {
+    if (l.state === "FAILED") continue;
+    if ((l.collectionId ?? null) !== (collectionId ?? null)) continue;
+    ids.add(l.agentId);
+  }
+  for (const r of db.genesisRecords ?? []) {
+    if ((r.collectionId ?? null) !== (collectionId ?? null)) continue;
+    if (r.status === "prepared") continue;
+    ids.add(r.agentId);
+  }
+  return ids.size + 1;
 }
 
 export function resolveTierForMint(input: {
@@ -280,14 +301,6 @@ export function resolveTierForMint(input: {
 }
 
 /* ─────────────────────────── collaboration signatures ─────────────────────────── */
-
-export function collaborationMessage(agentId: string, contributors: Pick<GenesisContributor, "address" | "bps" | "role">[]): string {
-  const lines = contributors
-    .map((c) => `${c.address.toLowerCase()}:${c.bps}:${c.role}`)
-    .sort()
-    .join("\n");
-  return `Sovereign Agents — Collaborative Genesis\nAgent: ${agentId}\nSplits (basis points, sum 10000):\n${lines}`;
-}
 
 export function normalizeContributors(raw: unknown): GenesisContributor[] {
   if (!Array.isArray(raw) || raw.length < 2) {
@@ -491,15 +504,24 @@ export async function prepareMint(input: PrepareMintInput): Promise<PrepareMintR
 
   if (src === "template") {
     templateId = clean(input.templateId, 64) || null;
-    if (!templateId) throw new GenesisError(400, "Template required", "Template Genesis mints must specify templateId");
-    const template = (db.genesisTemplates ?? []).find((t) => t.id === templateId);
-    if (!template || !template.active) throw new GenesisError(404, "Template not found", "The agent blueprint does not exist or is inactive");
-    parentAgentId = template.sourceAgentId ?? null;
-    // Template provenance is mandatory: caller must keep the template's declared capabilities.
-    if (!template.capabilities.every((c) => agent.capabilities.includes(c))) {
-      throw new GenesisError(400, "Template capabilities missing", "Template derivatives must retain the blueprint's declared capabilities");
+    const requestedParent = clean(input.parentAgentId, 64) || null;
+    const template = templateId ? (db.genesisTemplates ?? []).find((t) => t.id === templateId) : undefined;
+    if (templateId) {
+      if (!template || !template.active) throw new GenesisError(404, "Template not found", "The agent blueprint does not exist or is inactive");
+      parentAgentId = template.sourceAgentId ?? requestedParent ?? null;
+      // Template provenance is mandatory: caller must keep the template's declared capabilities.
+      if (!template.capabilities.every((c) => agent.capabilities.includes(c))) {
+        throw new GenesisError(400, "Template capabilities missing", "Template derivatives must retain the blueprint's declared capabilities");
+      }
+    } else if (requestedParent) {
+      const parent = db.agents.find((a) => a.id === requestedParent);
+      if (!parent) throw new GenesisError(404, "Parent agent not found", "The selected parent template agent does not exist");
+      if (parent.status === "draft") throw new GenesisError(409, "Parent is a draft", "A template parent must be a minted agent");
+      parentAgentId = parent.id;
+      templateId = null;
+    } else {
+      throw new GenesisError(400, "Parent template required", "Template Genesis requires a parent template id or a minted parent agent");
     }
-    templateId = template.id;
   }
 
   if (src === "import") {
@@ -558,6 +580,8 @@ export async function prepareMint(input: PrepareMintInput): Promise<PrepareMintR
     rarityBasis: resolved.rarityBasis,
     policyVersion: GENESIS_POLICY_VERSION,
     visualProfileId: resolved.visualProfileId,
+    importFramework: src === "import" ? clean(input.importFramework, 80) : null,
+    importSourceUrl: src === "import" ? clean(input.importSourceUrl, 300) || null : null,
     chainId: chain.chainId,
     contractAddress: chain.contractAddress,
     tokenId: null,
@@ -999,6 +1023,142 @@ export function genesisOverviewAgents(): (Agent & { genesisTier: string; genesis
       genesisEdition: g.record?.editionNumber ?? null,
     };
   });
+}
+
+/* ─────────────────────────── provenance gaps & owner attestations ─────────────────────────── */
+
+export function getGenesisCompletions(agentId: string): GenesisCompletion[] {
+  return (db.genesisCompletions ?? []).filter((c) => c.agentId === agentId).sort((a, b) => b.at.localeCompare(a.at));
+}
+
+function latestCompletion(agentId: string, field: ProvenanceCompletionField): GenesisCompletion | undefined {
+  return getGenesisCompletions(agentId).find((c) => c.field === field);
+}
+
+/**
+ * What a Passport must flag rather than hide. Owner attestations clear the
+ * matching gap without rewriting the sealed genesis record.
+ */
+export function provenanceGaps(agent: Agent): ProvenanceGap[] {
+  const gaps: ProvenanceGap[] = [];
+  const record = getGenesisRecord(agent.id);
+  if (!record) {
+    // Legacy records have no sealed origin record to inspect; only token sanity applies.
+    if (agent.status !== "draft" && !agent.tokenId) gaps.push({ field: "tokenId", label: "Minted record has no token ID", detail: "The agent is marked minted but no token ID is recorded." });
+    return gaps;
+  }
+  const parentCompletion = latestCompletion(agent.id, "parentTemplateId");
+  const importCompletion = latestCompletion(agent.id, "importedFrom");
+  const contributorCompletion = latestCompletion(agent.id, "contributors");
+  const parent = record.templateId ?? record.parentAgentId ?? (typeof parentCompletion?.value === "string" && parentCompletion.value.trim() ? parentCompletion.value.trim() : null);
+  const imported = record.importFramework ?? (typeof importCompletion?.value === "string" && importCompletion.value.trim() ? importCompletion.value.trim() : null);
+  const contributors = record.contributors && record.contributors.length > 0 ? record.contributors : Array.isArray(contributorCompletion?.value) ? (contributorCompletion.value as GenesisContributor[]) : null;
+
+  if (record.source === "template" && !parent) {
+    gaps.push({ field: "parentTemplateId", label: "Parent template not recorded", detail: "This derivative does not identify the template or minted parent agent it was derived from." });
+  }
+  if (record.source === "import" && !imported) {
+    gaps.push({ field: "importedFrom", label: "External runtime/framework of origin not recorded", detail: "An imported agent must identify the external framework or runtime it came from." });
+  }
+  if (record.source === "collaborative") {
+    if (!contributors || contributors.length === 0) {
+      gaps.push({ field: "contributors", label: "No contributor shares recorded", detail: "Collaborative genesis requires contributor attribution and royalty shares." });
+    } else {
+      const shareError = validateContributorShares(contributors);
+      if (shareError) gaps.push({ field: "contributors", label: "Contributor royalty shares invalid", detail: shareError });
+    }
+  }
+  if (agent.status !== "draft" && !agent.tokenId) {
+    gaps.push({ field: "tokenId", label: "Minted record has no token ID", detail: "The agent is marked minted but no token ID is recorded." });
+  }
+  return gaps;
+}
+
+const COMPLETION_FIELD_SOURCE: Record<ProvenanceCompletionField, GenesisSource> = {
+  parentTemplateId: "template",
+  importedFrom: "import",
+  contributors: "collaborative",
+};
+
+/**
+ * Owner-only append-only attestation for a provenance gap. The sealed genesis
+ * record is never rewritten; already-recorded or completed fields return 409.
+ * Field-to-origin pairing is enforced.
+ */
+export function completeProvenance(input: {
+  agentId: string;
+  actor: string;
+  field: unknown;
+  value: unknown;
+}): { completion: GenesisCompletion; gaps: ProvenanceGap[] } {
+  const agent = db.agents.find((a) => a.id === input.agentId);
+  if (!agent) throw new GenesisError(404, "Agent not found", "No agent exists with this id");
+  if (agent.owner.toLowerCase() !== input.actor.toLowerCase()) {
+    throw new GenesisError(403, "Not the owner", "Only the current owner may attest provenance for this agent");
+  }
+  const record = getGenesisRecord(agent.id);
+  if (!record) throw new GenesisError(409, "No genesis record", "This agent has no genesis record to complete");
+  const field = String(input.field ?? "") as ProvenanceCompletionField;
+  if (!(field in COMPLETION_FIELD_SOURCE)) throw new GenesisError(400, "Invalid provenance field", "field must be parentTemplateId, importedFrom or contributors");
+  if (record.source !== COMPLETION_FIELD_SOURCE[field]) {
+    throw new GenesisError(409, "Field does not apply", `The ${field} attestation applies only to ${COMPLETION_FIELD_SOURCE[field]} genesis`);
+  }
+  if (field === "parentTemplateId") {
+    if (record.templateId || record.parentAgentId) throw new GenesisError(409, "Already recorded", "The sealed genesis record already names a parent template or parent agent");
+    if (latestCompletion(agent.id, field)) throw new GenesisError(409, "Already attested", "A parent template attestation is already recorded");
+  }
+  if (field === "importedFrom") {
+    if (record.importFramework) throw new GenesisError(409, "Already recorded", "The sealed genesis record already names the import framework");
+    if (latestCompletion(agent.id, field)) throw new GenesisError(409, "Already attested", "An import origin attestation is already recorded");
+  }
+  if (field === "contributors") {
+    if (record.contributors && record.contributors.length > 0) throw new GenesisError(409, "Already recorded", "The sealed genesis record already lists contributors");
+    if (latestCompletion(agent.id, field)) throw new GenesisError(409, "Already attested", "A contributor attestation is already recorded");
+  }
+
+  let value: string | GenesisContributor[];
+  if (field === "contributors") {
+    if (!Array.isArray(input.value)) throw new GenesisError(400, "Invalid contributors", "value must be an array of contributors with address, basis-point share and role");
+    if (input.value.length > 8) throw new GenesisError(400, "Too many contributors", "At most 8 contributors are supported");
+    const rows: GenesisContributor[] = [];
+    for (const raw of input.value) {
+      if (!raw || typeof raw !== "object") throw new GenesisError(400, "Invalid contributor", "Each contributor must be an object");
+      const c = raw as Record<string, unknown>;
+      if (!isAddress(c.address)) throw new GenesisError(400, "Invalid contributor address", "Each contributor address must be a 20-byte hex address");
+      const bps = Number(c.bps);
+      if (!Number.isInteger(bps) || bps < 0 || bps > 10_000) throw new GenesisError(400, "Invalid contributor share", "Contributor shares must be whole basis points between 0 and 10000");
+      rows.push({ address: c.address.toLowerCase(), bps, role: clean(c.role, 40) || "contributor" });
+    }
+    const shareError = validateContributorShares(rows);
+    if (shareError) throw new GenesisError(400, "Invalid contributor shares", shareError);
+    value = rows;
+  } else {
+    const text = clean(input.value, 160);
+    if (!text) throw new GenesisError(400, "Value required", `Provide the missing ${field === "parentTemplateId" ? "parent template or parent agent id" : "external framework/runtime of origin"}`);
+    if (field === "parentTemplateId" && /\s/.test(text)) throw new GenesisError(400, "Invalid parent reference", "Use the template or agent id without whitespace");
+    value = text;
+  }
+
+  const completion: GenesisCompletion = {
+    id: `gcp-${crypto.randomBytes(5).toString("hex")}`,
+    agentId: agent.id,
+    field,
+    value,
+    attestedBy: input.actor.toLowerCase(),
+    at: now(),
+  };
+  db.genesisCompletions ??= [];
+  db.genesisCompletions.unshift(completion);
+  recordGenesisEvent({
+    agentId: agent.id,
+    type: "provenance.attested",
+    detail: `Owner attestation appended for ${field} (sealed genesis record unchanged)`,
+    actor: input.actor,
+    data: { completionId: completion.id, field },
+  });
+  addAudit({ actor: input.actor, action: "Provenance gap attested", target: `${agent.name} - ${field}`, category: "contracts", severity: "info" });
+  persist();
+  return { completion, gaps: provenanceGaps(agent) };
 }
 
 export function tierDistribution() {

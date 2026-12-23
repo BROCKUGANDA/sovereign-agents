@@ -34,6 +34,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       source: typeof body.source === "string" ? body.source : undefined,
       collectionId: typeof body.collectionId === "string" ? body.collectionId : null,
       templateId: typeof body.templateId === "string" ? body.templateId : null,
+      parentAgentId: typeof body.parentAgentId === "string" ? body.parentAgentId : null,
       requestedTier: typeof body.requestedTier === "string" ? body.requestedTier : null,
       contributors: body.contributors,
       importFramework: typeof body.importFramework === "string" ? body.importFramework : null,

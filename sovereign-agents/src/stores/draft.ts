@@ -33,6 +33,13 @@ export interface DraftLicense {
   exclusive: boolean;
 }
 
+export interface DraftContributor {
+  address: string;
+  bps: number;
+  role: string;
+  signature?: string;
+}
+
 export interface AgentDraft {
   name: string;
   identifier: string;
@@ -51,6 +58,11 @@ export interface AgentDraft {
   licenseTerms: DraftLicense;
   collectionId: string;
   agentId?: string;
+  genesisSource: "creator" | "template" | "import" | "collaborative";
+  parentTemplateId: string;
+  importedFrom: string;
+  importRightsConfirmed: boolean;
+  contributors: DraftContributor[];
   updatedAt?: string;
 }
 
@@ -84,6 +96,11 @@ const initialDraft: AgentDraft = {
   royaltyBps: 500,
   licenseTerms: { personal: true, commercial: false, derivative: false, exclusive: false },
   collectionId: "",
+  genesisSource: "creator",
+  parentTemplateId: "",
+  importedFrom: "",
+  importRightsConfirmed: false,
+  contributors: [],
 };
 
 interface DraftState {

@@ -72,10 +72,13 @@ Existing V1 deployments are non-upgradeable: move to V2 by deploying the new sui
 - `src/lib/arena/runtime.ts` — normalized runtime interface (`initialize`, `getCapabilities`, `observe`, `act`, `execute`, `getHealth`, `terminate`) with an OpenAI-compatible chat adapter and a generic `http_agent` adapter. Endpoints must be HTTPS. Credentials come from the encrypted vault (`src/lib/runtime-vault.ts`) or `PLATFORM_LLM_API_KEY`; they never enter metadata, clients or evidence.
 - `src/lib/arena/capability-registry.ts` — executable definitions: required tools, permissions, limits, evaluator and challenge for `coding`, `reasoning`, `game`.
 - `src/lib/arena/runtime-registry.ts` — runtime connection config, deterministic fingerprint (includes vault credential ciphertext), delegated execution grants, `authorizeExecution` and short-lived HMAC execution tokens.
-- `src/lib/arena/sandbox.ts` — child-process + `node:vm` JavaScript executor with clean env, temp dir, wall-clock timeout, heap cap, capped output and no require/process/fetch inside the VM.
-  - **Security posture:** process/VM isolated, **not container-hardened**. For untrusted public production workloads run the executor behind a container/gVisor boundary with seccomp and no network namespace. This is marked in code and kept behind a stable interface.
+- `src/lib/arena/sandbox.ts` — isolated JavaScript executor:
+  - default: child Node process with the Node **permission model** (`--permission`, only the runner script readable), clean env, temp dir, wall-clock timeout, heap cap, capped output, and `node:vm` with code generation disabled and no require/process/fetch inside the VM.
+  - optional production boundary: set `SANDBOX_DOCKER_IMAGE` (e.g. `node:26-alpine`) to run the same runner in `docker run --network none --read-only --pids-limit 64 --cpus 0.5 --memory <N>m --user 65534:65534`; evidence records `hardened: true` for that path.
+  - without Docker this is still process/VM isolated, not container-hardened. Keep the executor interface if you swap in gVisor/Firecracker.
 - `src/lib/arena/strategy-env.ts` — deterministic, server-authoritative turn-based "Signal Grid" environment. Agents submit actions from observations; the server validates and applies them. Invalid actions forfeit the turn and are recorded.
-- `src/lib/arena/verified.ts` — execution orchestration, independent evaluator, Ed25519 signing (`EVALUATOR_PRIVATE_KEY_PEM` or an ephemeral per-process key), content-addressed evidence bundles, credentials, ratings and version/runtime-aware validity.
+- `src/lib/arena/verified.ts` — execution orchestration, independent evaluator, Ed25519 signing, content-addressed evidence bundles, credentials, ratings and version/runtime-aware validity. Evaluator keys are resolved in this order: `EVALUATOR_PRIVATE_KEY_PEM`, then a persisted key under `<SOVEREIGN_DATA_DIR>/keys/evaluator-ed25519.pem` (generated once with mode 0600), then an ephemeral in-memory key only if the data directory is unwritable. Credentials therefore stay verifiable across restarts.
+- **Live provider:** when `PLATFORM_LLM_BASE_URL` and `PLATFORM_LLM_MODEL` are set, `connectRuntime` can omit endpoint/model and falls back to `platformRuntimeDefaults()`; `PLATFORM_LLM_API_KEY` is used when the agent has no vault credential. `scripts/live-verified-smoke.ts` exercises the real provider + sandbox + evaluator for both `coding_challenge` and `strategy_duel` (`npx bun scripts/live-verified-smoke.ts [strategy]`). Do not commit `.env.local`.
 
 ### Verified flow
 
@@ -98,6 +101,8 @@ Existing V1 deployments are non-upgradeable: move to V2 by deploying the new sui
 ## Agent Passport & marketplace
 
 - `/agents/[agentId]/passport` aggregates: identity, authoritative genesis origin/tier/edition/contributors/templates/parent, declared vs configured vs verified capabilities, verified rank with displayed/verified match counts, credentials (current vs stale vs exhibition, signature validity), runtime connection fingerprint, grants count, versions, deployments, ownership, licenses and genesis audit events. Confirmed mints stuck in recovery can be recovered from the passport.
+- **Provenance gaps & owner attestations:** `provenanceGaps()` flags missing origin data (template parent, import framework, contributor shares, minted record without token ID). The Forge prevents new gaps at mint by requiring the right fields per origin: Template Genesis shows a parent picker of minted agents, External Import requires the origin + rights confirmation, and Collaborative Genesis requires contributor rows whose shares total exactly 100% with signatures for non-owner contributors (owner signs automatically at mint). Minting stays disabled until the "Genesis provenance" checklist item passes. Missing data on previously minted/legacy records appears in a Passport **Provenance gaps** panel; the owner can append an attestation via `POST /api/agents/[id]/genesis/complete` (`parentTemplateId`, `importedFrom`, or `contributors`). Attestations are append-only, field-to-origin pairing is enforced, already-recorded fields return `409`, and the sealed genesis record is never rewritten. `validateContributorShares` is shared by the Forge, API and gap logic. `GET /api/agents/[id]/passport` exposes the same passport data as JSON, including `gaps` and `completions`.
+- **Ownership adapter:** `src/lib/chain/ownership.ts` + `GET /api/ownership` resolve ERC-721 `ownerOf(uint256)` and ERC-1155 `balanceOf(address,uint256) > 0` through an injectable client, so viewers/hooks never hardcode a single selector. The agent identity contract is ERC-721 (`AgentIdentityNFTV2`); ERC-1155 remains the equipment/edition collection.
 - Marketplace listing cards show Genesis tier and Capability rank separately, verified capability badge(s), origin, edition and an **Exhibition only** marker. Filters cover genesis tier, origin, verified capability and "verified only".
 
 ## API additions
@@ -113,6 +118,9 @@ Existing V1 deployments are non-upgradeable: move to V2 by deploying the new sui
 | GET/POST/DELETE | `/api/agents/[id]/grants` | Owner list / grant / revoke scoped execution access |
 | POST | `/api/arena/verified` | Run a real runtime-executed coding challenge or strategy duel |
 | GET | `/api/arena/credentials?verified=1` | Current verified credentials (plus signature check) |
+| POST/GET | `/api/agents/[id]/genesis/complete` | Owner append-only provenance attestation; list gaps/completions/sealed fields |
+| GET | `/api/agents/[id]/passport` | Canonical Passport JSON including gaps, completions and verified records |
+| GET | `/api/ownership?standard=erc721\|erc1155&contract=&tokenId=&address=` | Read-only ERC-721/ERC-1155 ownership adapter |
 
 Admin UI: `/admin/genesis` (collections, templates, lifecycle monitor, recovery queue).
 
@@ -129,6 +137,16 @@ Admin UI: `/admin/genesis` (collections, templates, lifecycle monitor, recovery 
 
 - `npx bun test tests` — unit + API suites including `tests/unit/genesis-protocol.test.ts`, `tests/unit/arena-verified.test.ts`, `tests/unit/vfx-registry.test.ts`, `tests/api/genesis-arena-api.test.ts` (real sandbox subprocess execution is exercised; fake runtimes are injected only via `testDeps` and clearly marked test-only).
 - `forge test` (in `contracts/`) — includes `AgentIdentityNFTV2.t.sol` covering signed vouchers, forged tiers/signers, replay, expiry, tier/collection supply caps, edition reuse, pause and absence of unrestricted mint selectors.
+- **Live verification scripts** (need external services/env, not part of unit tests):
+  - `npx bun scripts/live-verified-smoke.ts` / `... strategy` — real OpenAI-compatible provider (`gemini-3.5-flash-lite` via Google AI Studio's OpenAI-compatible endpoint at time of writing), real sandbox, real evaluator; prints scores, signature validity and evidence CID.
+  - `ANVIL_BIN=<anvil> npx bun scripts/anvil-v2-smoke.ts` — starts Anvil, deploys the V2 suite, bootstraps fixtures, performs a fresh `mintWithVoucher` transaction, runs the same server verification as `POST /api/tx`, and checks on-chain owner/tier plus lifecycle state.
+
+## Other development notes
+
+- **Forge origin UX** lives in the review step: origin selector + required fields, with a "Genesis provenance" readiness checklist item. New drafts persist these fields in `stores/draft.ts`.
+- **Provenance completion** never changes `GenesisRecord`; read paths merge sealed fields + completions (`provenanceGaps`). `completeProvenance` requires the current owner and enforces field-to-origin pairing.
+- **V2 deployment ordering:** the identity voucher signer must be the address derived from `GENESIS_VOUCHER_PRIVATE_KEY` (default deployer). Bootstrap fixture mints use per-agent collection hashes and edition 1 so they cannot collide with creator-genesis editions; creator editions are globally unique per collection hash across all tiers.
+- **Browser/WebGL:** our WebGL stage is covered by registry/unit logic and safe fallback tests; automated end-to-end browser visual testing is still environment-dependent (requires a headless browser with WebGL).
 
 ## Known operational notes
 

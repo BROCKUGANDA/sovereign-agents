@@ -586,6 +586,9 @@ export interface GenesisRecord {
   rarityBasis: string;
   policyVersion: string;
   visualProfileId: string;
+  /** Origin metadata captured at prepare time for import genesis records. */
+  importFramework?: string | null;
+  importSourceUrl?: string | null;
   chainId: number | null;
   contractAddress: string | null;
   tokenId: string | null;
@@ -599,6 +602,28 @@ export interface GenesisRecord {
   revealAcknowledgedAt?: string;
   /** Explicitly records whether the tier was derived from a legacy record rather than a policy decision. */
   legacy?: boolean;
+}
+
+export type ProvenanceCompletionField = "parentTemplateId" | "importedFrom" | "contributors";
+
+/**
+ * Append-only owner attestation that fills a missing provenance gap without
+ * rewriting the sealed GenesisRecord.
+ */
+export interface GenesisCompletion {
+  id: string;
+  agentId: string;
+  field: ProvenanceCompletionField;
+  value: string | GenesisContributor[] | null;
+  attestedBy: string;
+  at: string;
+  note?: string;
+}
+
+export interface ProvenanceGap {
+  field: ProvenanceCompletionField | "tokenId";
+  label: string;
+  detail: string;
 }
 
 export interface GenesisEvent {
@@ -618,7 +643,8 @@ export interface GenesisEvent {
     | "collection.updated"
     | "template.created"
     | "source.imported"
-    | "source.collaborative";
+    | "source.collaborative"
+    | "provenance.attested";
   detail: string;
   actor?: string;
   data?: Record<string, unknown>;

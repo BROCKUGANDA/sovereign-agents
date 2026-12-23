@@ -241,6 +241,34 @@ export function genesisMetadata(input: {
   };
 }
 
+/** Validate collaborator shares. Returns a rejection reason, or null when valid (total must not exceed 100%). */
+export function validateContributorShares(
+  contributors: { address?: string; bps?: number; role?: string; creatorId?: string; royaltyBps?: number }[] | null | undefined
+): string | null {
+  if (!Array.isArray(contributors) || contributors.length === 0) return "At least one contributor is required";
+  if (contributors.length > 8) return "At most 8 contributors are supported";
+  let total = 0;
+  for (const c of contributors) {
+    const id = c.address ?? c.creatorId ?? "";
+    if (!id.trim()) return "Every contributor needs an address or creator id";
+    const bps = c.bps ?? c.royaltyBps ?? 0;
+    if (!Number.isInteger(bps) || bps < 0 || bps > 10_000) return "Contributor shares must be whole basis points between 0 and 10000";
+    total += bps;
+  }
+  if (total > 10_000) return `Contributor shares total ${(total / 100).toFixed(2)}% - they must not exceed 100%`;
+  if (total <= 0) return "Contributor shares must total more than 0%";
+  return null;
+}
+
+/** Canonical collaboration attestation message (shared by client signing and server verification). */
+export function collaborationMessage(agentId: string, contributors: { address: string; bps: number; role?: string }[]): string {
+  const lines = contributors
+    .map((c) => `${c.address.toLowerCase()}:${c.bps}:${c.role ?? "contributor"}`)
+    .sort()
+    .join("\n");
+  return `Sovereign Agents — Collaborative Genesis\nAgent: ${agentId}\nSplits (basis points, sum 10000):\n${lines}`;
+}
+
 export function tierDistribution(): { id: GenesisTierId; name: string; rarity: string; count: number; maxSupply: number; color: string }[] {
   return GENESIS_TIERS.map((t) => ({
     id: t.id,

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { jsonProblem } from "@/lib/api-utils";
-import { getMintLifecycle, getGenesisRecord, resolveGenesis, isRevealUnlocked, eligibleIntroEvents } from "@/lib/genesis-protocol";
+import { getMintLifecycle, getGenesisRecord, resolveGenesis, isRevealUnlocked, eligibleIntroEvents, provenanceGaps, getGenesisCompletions } from "@/lib/genesis-protocol";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +27,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ agentId
       legacy: resolved.legacy,
       record,
       lifecycle,
+      gaps: provenanceGaps(agent),
+      completions: getGenesisCompletions(agentId),
       events,
       eligibleEvents: eligibleIntroEvents(agent),
       revealUnlocked: isRevealUnlocked(agent),

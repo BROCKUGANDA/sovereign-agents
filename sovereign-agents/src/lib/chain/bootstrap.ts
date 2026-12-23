@@ -75,7 +75,6 @@ export async function bootstrapChain(deployment: ChainDeployment): Promise<Boots
         { name: "nonce", type: "uint256" },
       ],
     } as const;
-    let editionCounter = 0;
     for (const agent of db.agents) {
       if (agent.status === "draft") continue;
       let tokenId: bigint | null = null;
@@ -98,13 +97,14 @@ export async function bootstrapChain(deployment: ChainDeployment): Promise<Boots
       if (tokenId === null) {
         const metadataURI = `https://agents.aiazimara.com/api/agents/${agent.id}/metadata`;
         const tier = resolveGenesis(agent).tier;
-        editionCounter += 1;
         const voucher = {
           recipient: owner,
           agentIdHash: keccak256(toBytes(agent.id)),
-          collectionIdHash: keccak256(toBytes("")),
+          // Each fixture gets its own namespace hash so bootstrap editions never
+          // collide with creator-genesis (empty collection hash) editions.
+          collectionIdHash: keccak256(toBytes(`bootstrap:${agent.id}`)),
           tier: TIER_INDEX[tier.id],
-          edition: editionCounter,
+          edition: 1,
           supplyCap: 0,
           collectionSupplyCap: 0,
           deadline: BigInt(Math.floor(Date.now() / 1000) + 365 * 24 * 3600),

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import {
@@ -12,6 +12,7 @@ import {
   Sparkles,
   Wallet as WalletIcon,
 } from "lucide-react";
+import { Field, Input } from "@/components/ui/input";
 import { Badge, MicroLabel, StatusPill } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Panel, Skeleton } from "@/components/ui/panel";
@@ -22,8 +23,10 @@ import { useTx } from "@/components/providers";
 import { useToast } from "@/components/ui/toast";
 import { useWallet } from "@/stores/wallet";
 import { getWagmiConfig } from "@/lib/chain/wagmi";
-import { mintIdentityWithVoucherOnChain } from "@/lib/chain/client-tx";
-import { useDraft, slugify } from "@/stores/draft";
+import { mintIdentityWithVoucherOnChain, signSiweMessage } from "@/lib/chain/client-tx";
+import { useDraft, slugify, type DraftContributor } from "@/stores/draft";
+import { collaborationMessage, validateContributorShares } from "@/lib/genesis";
+import type { Agent, GenesisSource } from "@/lib/types";
 import { WizardFooter, useMounted } from "@/components/forge/wizard-shell";
 import { capById, CATEGORIES, RUNTIME_PROVIDERS } from "@/lib/catalog";
 import type { AgentForm, Rarity } from "@/lib/types";
@@ -50,13 +53,51 @@ export function ReviewStep() {
   const [connectOpen, setConnectOpen] = useState(false);
   const [minting, setMinting] = useState(false);
   const [minted, setMinted] = useState<MintedSnapshot | null>(null);
+  const [mintedAgents, setMintedAgents] = useState<Agent[]>([]);
+
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/agents?status=minted")
+      .then((r) => (r.ok ? r.json() : { agents: [] }))
+      .then((j: { agents?: Agent[] }) => {
+        if (alive) setMintedAgents((j.agents ?? []).slice(0, 200));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const genesisSource = (draft.genesisSource ?? "creator") as Exclude<GenesisSource, "official_collection">;
+  const draftContributors: DraftContributor[] = draft.contributors ?? [];
+  const contributorShareError = genesisSource === "collaborative" ? validateContributorShares(draftContributors) : null;
+  const contributorTotal = draftContributors.reduce((s, c) => s + (Number(c.bps) || 0), 0);
+  const ownerRowSigned = (c: DraftContributor) => c.address.toLowerCase() === (address ?? "").toLowerCase();
+  const contributorsReady =
+    genesisSource !== "collaborative"
+      ? true
+      : !contributorShareError &&
+        draftContributors.length >= 2 &&
+        contributorTotal === 10_000 &&
+        new Set(draftContributors.map((c) => c.address.trim().toLowerCase())).size === draftContributors.length &&
+        draftContributors.some((c) => c.address.trim().toLowerCase() === (address ?? "").toLowerCase()) &&
+        draftContributors.every((c) => /^0x[0-9a-fA-F]{40}$/.test(c.address.trim()) && (c.address.toLowerCase() === (address ?? "").toLowerCase() || (c.signature ?? "").startsWith("0x")));
+
+  const provenanceOk =
+    genesisSource === "creator"
+      ? true
+      : genesisSource === "template"
+        ? Boolean(draft.parentTemplateId?.trim())
+        : genesisSource === "import"
+          ? Boolean(draft.importedFrom?.trim()) && draft.importRightsConfirmed === true
+          : contributorsReady;
 
   const nameOk = draft.name.trim().length >= 2 && draft.name.trim().length <= 40;
   const taglineOk = draft.tagline.trim().length >= 1 && draft.tagline.length <= 90;
   const descriptionOk = draft.description.trim().length >= 40;
   const capsOk = draft.capabilities.length >= 1;
   const royaltyOk = draft.royaltyBps <= 1000;
-  const allReady = nameOk && taglineOk && descriptionOk && capsOk && royaltyOk;
+  const allReady = nameOk && taglineOk && descriptionOk && capsOk && royaltyOk && provenanceOk;
 
   const startMint = async () => {
     if (minting || minted) return;
@@ -106,10 +147,33 @@ export function ReviewStep() {
       }
       // 1. Server-authoritative genesis preparation: resolves the tier from
       // policy, reserves an edition and signs the EIP-712 supply voucher.
+      // Origin requirements are validated server-side and mirror the Forge UI.
+      const prepareBody: Record<string, unknown> = { source: genesisSource, idempotencyKey: `forge:${agentId}` };
+      if (genesisSource === "template") {
+        prepareBody.parentAgentId = draft.parentTemplateId?.trim();
+      } else if (genesisSource === "import") {
+        prepareBody.importFramework = draft.importedFrom?.trim();
+        prepareBody.importRightsConfirmed = draft.importRightsConfirmed === true;
+      } else if (genesisSource === "collaborative") {
+        const normalized = draftContributors
+          .map((c) => ({ address: c.address.trim().toLowerCase(), bps: Number(c.bps), role: (c.role ?? "").trim() || "contributor", signature: c.signature?.trim() }))
+          .sort((a, b) => `${a.address}`.localeCompare(`${b.address}`));
+        const message = collaborationMessage(agentId, normalized);
+        const signed: typeof normalized = [];
+        for (const c of normalized) {
+          let signature = c.signature;
+          if (!signature && address && c.address === address.toLowerCase()) {
+            // The connected wallet signs its own contributor row.
+            signature = await signSiweMessage(getWagmiConfig(), message);
+          }
+          signed.push({ ...c, signature });
+        }
+        prepareBody.contributors = signed;
+      }
       const prepRes = await fetch(`/api/agents/${agentId}/prepare-mint`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ source: "creator", idempotencyKey: `forge:${agentId}` }),
+        body: JSON.stringify(prepareBody),
       });
       const prep = (await prepRes.json().catch(() => ({}))) as {
         voucher?: import("@/lib/chain/client-tx").MintVoucherInput;
@@ -263,6 +327,31 @@ export function ReviewStep() {
     { ok: capsOk, label: "Capabilities", detail: capsOk ? `${draft.capabilities.length} declared` : "Declare at least one capability", fix: "/create/capabilities" },
     { ok: true, label: "Form configured", detail: `${draft.form.type} vessel · glow ${Math.round(draft.form.glow * 100)}% · speed ${Math.round(draft.form.speed * 100)}%`, fix: "/create/appearance" },
     { ok: royaltyOk, label: "Royalty within bounds", detail: royaltyOk ? `${draft.royaltyBps / 100}% (ERC-2981)` : "Royalty cannot exceed 10%", fix: "/create/metadata" },
+    {
+      ok: provenanceOk,
+      label: "Genesis provenance",
+      detail:
+        genesisSource === "template"
+          ? draft.parentTemplateId?.trim()
+            ? `derived from ${draft.parentTemplateId.trim()}`
+            : "parent template required above"
+          : genesisSource === "import"
+            ? draft.importedFrom?.trim()
+              ? draft.importRightsConfirmed
+                ? `imported from ${draft.importedFrom.trim()} (rights confirmed)`
+                : "confirm import rights above"
+              : "import origin required above"
+            : genesisSource === "collaborative"
+              ? contributorShareError ??
+                (contributorTotal !== 10_000
+                  ? `shares total ${(contributorTotal / 100).toFixed(2)}% - must total exactly 100%`
+                  : draftContributors.length < 2
+                    ? "add at least two contributors"
+                    : !contributorsReady
+                      ? "each non-owner contributor needs a valid 0x signature"
+                      : `${draftContributors.length} contributors - signed splits recorded`)
+              : "creator genesis - nothing missing",
+    },
   ];
 
   return (
@@ -327,6 +416,160 @@ export function ReviewStep() {
 
       {/* ── right: readiness + mint ── */}
       <div className="space-y-6">
+        <Panel className="p-6" data-genesis-source-panel>
+          <div className="flex items-center justify-between">
+            <MicroLabel className="text-accent">genesis origin</MicroLabel>
+            <span className="font-mono text-[10px] text-faint">sealed at mint</span>
+          </div>
+          <p className="mt-1.5 text-xs leading-relaxed text-muted">
+            Origin determines the genesis record and tier policy. Missing provenance blocks minting here and is flagged on the Agent Passport.
+          </p>
+          <div className="mt-3 grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Genesis origin">
+            {([
+              { id: "creator", label: "Creator Genesis" },
+              { id: "template", label: "Template Genesis" },
+              { id: "import", label: "External Import" },
+              { id: "collaborative", label: "Collaborative" },
+            ] as const).map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                role="radio"
+                aria-checked={genesisSource === s.id}
+                onClick={() => {
+                  update({ genesisSource: s.id });
+                  if (s.id === "collaborative" && (draft.contributors ?? []).length === 0) {
+                    update({ contributors: [{ address: (address ?? "").toLowerCase(), bps: 10_000, role: "creator" }] });
+                  }
+                }}
+                className={cn(
+                  "rounded-lg border px-3 py-2 text-xs transition-colors",
+                  genesisSource === s.id ? "border-accent/50 bg-accent/10 text-accent" : "border-line text-muted hover:text-ink"
+                )}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+
+          {genesisSource === "template" && (
+            <div className="mt-4">
+              <Field label="Parent template" hint="Pick the minted agent this derivative is built from">
+                <select
+                  value={draft.parentTemplateId ?? ""}
+                  onChange={(e) => update({ parentTemplateId: e.target.value })}
+                  aria-label="Parent template"
+                  className="h-10 w-full rounded-lg border border-line bg-obsidian/70 px-3 text-sm text-ink focus:border-accent/50 focus:outline-none"
+                >
+                  <option value="">Select a minted parent agent…</option>
+                  {mintedAgents.map((a) => (
+                    <option key={a.id} value={a.id}>{a.name} · {a.id}{a.tokenId ? ` · #${a.tokenId}` : ""}</option>
+                  ))}
+                </select>
+              </Field>
+              {mintedAgents.length === 0 && <p className="mt-1.5 text-[11px] text-gold">No minted agents exist yet. Mint an original agent first to use it as a template.</p>}
+            </div>
+          )}
+
+          {genesisSource === "import" && (
+            <div className="mt-4 space-y-3">
+              <Field label="Imported from" hint="External framework or runtime of origin">
+                <Input
+                  value={draft.importedFrom ?? ""}
+                  onChange={(e) => update({ importedFrom: e.target.value })}
+                  placeholder="e.g. langgraph-runtime-v2"
+                  aria-label="Imported from"
+                />
+              </Field>
+              <label className="flex items-start gap-2 text-[11px] leading-relaxed text-muted">
+                <input
+                  type="checkbox"
+                  checked={draft.importRightsConfirmed === true}
+                  onChange={(e) => update({ importRightsConfirmed: e.target.checked })}
+                  className="mt-0.5 accent-[var(--color-accent)]"
+                />
+                I confirm I have the right to tokenize this external agent. Importing never proves ownership of the underlying model or code.
+              </label>
+            </div>
+          )}
+
+          {genesisSource === "collaborative" && (
+            <div className="mt-4 space-y-2">
+              {draftContributors.map((row, i) => {
+                const isOwnerRow = ownerRowSigned(row);
+                return (
+                  <div key={i} className="space-y-1.5 rounded-lg border border-line bg-obsidian/50 p-2.5">
+                    <div className="grid gap-2 sm:grid-cols-[1fr_82px_96px]">
+                      <input
+                        value={row.address}
+                        onChange={(e) => update({ contributors: draftContributors.map((r, j) => (j === i ? { ...r, address: e.target.value } : r)) })}
+                        placeholder="0x contributor address"
+                        aria-label={`Contributor ${i + 1} address`}
+                        className="h-9 w-full rounded-lg border border-line bg-obsidian/70 px-2.5 font-mono text-[11px] text-ink focus:border-accent/50 focus:outline-none"
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        max={10000}
+                        value={row.bps}
+                        onChange={(e) => update({ contributors: draftContributors.map((r, j) => (j === i ? { ...r, bps: Number(e.target.value) } : r)) })}
+                        aria-label={`Contributor ${i + 1} basis points`}
+                        className="h-9 w-full rounded-lg border border-line bg-obsidian/70 px-2.5 text-xs text-ink focus:border-accent/50 focus:outline-none"
+                      />
+                      <input
+                        value={row.role}
+                        onChange={(e) => update({ contributors: draftContributors.map((r, j) => (j === i ? { ...r, role: e.target.value } : r)) })}
+                        placeholder="role"
+                        aria-label={`Contributor ${i + 1} role`}
+                        className="h-9 w-full rounded-lg border border-line bg-obsidian/70 px-2.5 text-xs text-ink focus:border-accent/50 focus:outline-none"
+                      />
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        value={row.signature ?? ""}
+                        disabled={isOwnerRow || !address}
+                        onChange={(e) => update({ contributors: draftContributors.map((r, j) => (j === i ? { ...r, signature: e.target.value } : r)) })}
+                        placeholder={isOwnerRow ? "signed automatically by your connected wallet at mint" : "0x signature over the collaboration message"}
+                        aria-label={`Contributor ${i + 1} signature`}
+                        className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-obsidian/70 px-2.5 font-mono text-[10px] text-ink disabled:opacity-60 focus:border-accent/50 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        className="text-[11px] text-faint hover:text-danger disabled:opacity-30"
+                        disabled={draftContributors.length <= 1}
+                        onClick={() => update({ contributors: draftContributors.filter((_, j) => j !== i) })}
+                      >
+                        remove
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+              <div className="flex items-center justify-between">
+                <button
+                  type="button"
+                  className="text-xs text-accent hover:underline disabled:opacity-40"
+                  disabled={draftContributors.length >= 8}
+                  onClick={() => update({ contributors: [...draftContributors, { address: "", bps: 0, role: "contributor" }] })}
+                >
+                  + Add contributor
+                </button>
+                <span className={cn("font-mono text-[11px]", contributorShareError || contributorTotal !== 10_000 ? "text-danger" : "text-faint")}>
+                  total {(contributorTotal / 100).toFixed(2)}% / 100%
+                </span>
+              </div>
+              {(contributorShareError || (contributorTotal !== 10_000 && draftContributors.length > 0)) && (
+                <p className="text-xs text-danger" role="alert">
+                  {contributorShareError ?? "Collaborative genesis shares must total 100.00% before minting."}
+                </p>
+              )}
+              <p className="text-[11px] leading-relaxed text-faint">
+                Each non-owner contributor must sign the canonical collaboration message; your connected wallet signs its own row automatically at mint.
+              </p>
+            </div>
+          )}
+        </Panel>
+
         <Panel glow className="p-6">
           <div className="flex items-center justify-between">
             <MicroLabel className="text-accent">mint readiness</MicroLabel>

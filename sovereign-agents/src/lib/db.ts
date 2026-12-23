@@ -35,6 +35,7 @@ import type {
   AuditSeverity,
   AgentPermissions,
   GenesisRecord,
+  GenesisCompletion,
   GenesisEvent,
   GenesisCollection,
   GenesisTemplate,
@@ -128,6 +129,7 @@ interface DbShape {
   equipped: Record<string, Partial<Record<EquipmentSlot, string>>>;
   /** Server-authoritative genesis records, collections, templates and lifecycle audit events. */
   genesisRecords: GenesisRecord[];
+  genesisCompletions: GenesisCompletion[];
   genesisEvents: GenesisEvent[];
   genesisCollections: GenesisCollection[];
   genesisTemplates: GenesisTemplate[];
@@ -218,6 +220,7 @@ function freshDb(): DbShape {
     equipment: [],
     equipped: {},
     genesisRecords: [],
+    genesisCompletions: [],
     genesisEvents: [],
     genesisCollections: [],
     genesisTemplates: [],
@@ -295,6 +298,7 @@ function loadDb(): DbShape {
           equipment: Array.isArray(raw.equipment) ? raw.equipment : [],
           equipped: raw.equipped && typeof raw.equipped === "object" ? raw.equipped : {},
           genesisRecords: Array.isArray(raw.genesisRecords) ? raw.genesisRecords : [],
+          genesisCompletions: Array.isArray(raw.genesisCompletions) ? raw.genesisCompletions : [],
           genesisEvents: Array.isArray(raw.genesisEvents) ? raw.genesisEvents : [],
           genesisCollections: Array.isArray(raw.genesisCollections) ? raw.genesisCollections : [],
           genesisTemplates: Array.isArray(raw.genesisTemplates) ? raw.genesisTemplates : [],
@@ -414,6 +418,7 @@ export async function initDb(): Promise<{ source: string }> {
           equipment: Array.isArray(raw.equipment) ? raw.equipment : [],
           equipped: raw.equipped && typeof raw.equipped === "object" ? raw.equipped : {},
           genesisRecords: Array.isArray(raw.genesisRecords) ? raw.genesisRecords : [],
+          genesisCompletions: Array.isArray(raw.genesisCompletions) ? raw.genesisCompletions : [],
           genesisEvents: Array.isArray(raw.genesisEvents) ? raw.genesisEvents : [],
           genesisCollections: Array.isArray(raw.genesisCollections) ? raw.genesisCollections : [],
           genesisTemplates: Array.isArray(raw.genesisTemplates) ? raw.genesisTemplates : [],
