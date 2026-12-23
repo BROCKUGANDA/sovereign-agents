@@ -4,6 +4,8 @@ import { getAgents, getDeployments, getPlatforms } from "@/lib/db";
 import { Skeleton } from "@/components/ui/panel";
 import { DeploymentsConsole } from "@/components/metaverse/deployments-client";
 
+export const dynamic = "force-dynamic";
+
 export const metadata = {
   title: "Deployment Console — Metaverse Deployment Network",
   description:

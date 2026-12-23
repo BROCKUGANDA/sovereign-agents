@@ -18,28 +18,27 @@ import { cn } from "@/lib/utils";
 /* ── Q&A panel ──────────────────────────────────────────
    Loads GET /api/questions?agentId= on mount, renders the
    thread with answered blocks highlighted, asks new questions
-   via POST, and lets anyone preview the creator workflow with
-   a demo PATCH answer. */
-
-const DEMO_ANSWER =
-  "Creator response typically arrives within 48h. This demo answer simulates the creator workflow.";
+   via POST, and lets the agent owner answer through PATCH. */
 
 export function QAPanel({
   agentId,
   agentName,
+  agentOwner,
   initialQuestions,
 }: {
   agentId: string;
   agentName: string;
+  agentOwner?: string;
   initialQuestions?: Question[];
 }) {
   const { toast } = useToast();
   const address = useWallet((s) => s.address);
+  const isAgentOwner = !!address && !!agentOwner && address.toLowerCase() === agentOwner.toLowerCase();
 
   const [questions, setQuestions] = useState<Question[]>(initialQuestions ?? []);
   const [loading, setLoading] = useState(!initialQuestions);
   const [asking, setAsking] = useState(false);
-  const [answeringId, setAnsweringId] = useState<string | null>(null);
+  const [answering, setAnswering] = useState<Question | null>(null);
 
   /* raw fetcher — callers settle state from async continuations only */
   const fetchQuestions = useCallback(
@@ -71,26 +70,6 @@ export function QAPanel({
       cancelled = true;
     };
   }, [fetchQuestions, initialQuestions, toast]);
-
-  const answerDemo = async (q: Question) => {
-    if (answeringId) return;
-    setAnsweringId(q.id);
-    try {
-      const res = await fetch("/api/questions", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: q.id, answer: DEMO_ANSWER }),
-      });
-      if (!res.ok) throw new Error("bad status");
-      const { question } = (await res.json()) as { question: Question };
-      setQuestions((prev) => prev.map((x) => (x.id === question.id ? question : x)));
-      toast({ kind: "info", title: "Demo answer posted", body: "The creator workflow is simulated in this preview." });
-    } catch {
-      toast({ kind: "error", title: "Answer not recorded", body: "The question service is unreachable — try again." });
-    } finally {
-      setAnsweringId(null);
-    }
-  };
 
   const answered = questions.filter((q) => q.answer).length;
 
@@ -154,19 +133,18 @@ export function QAPanel({
                     answered by {q.answeredBy ?? "creator"} · <TimeAgo at={q.answeredAt ?? q.createdAt} />
                   </div>
                 </div>
-              ) : (
+              ) : isAgentOwner ? (
                 <div className="mt-3.5 border-t border-line pt-3.5">
                   <Button
                     variant="outline"
                     size="sm"
                     icon={<Sparkles className="size-3.5" />}
-                    onClick={() => answerDemo(q)}
-                    disabled={answeringId === q.id}
+                    onClick={() => setAnswering(q)}
                   >
-                    {answeringId === q.id ? "Answering…" : "Answer (demo)"}
+                    Answer question
                   </Button>
                 </div>
-              )}
+              ) : null}
             </Panel>
           ))}
         </div>
@@ -183,7 +161,103 @@ export function QAPanel({
             .catch(() => {});
         }}
       />
+
+      <AnswerQuestionModal
+        question={answering}
+        agentName={agentName}
+        onClose={() => setAnswering(null)}
+        onAnswered={(question) => {
+          setQuestions((prev) => prev.map((x) => (x.id === question.id ? question : x)));
+          toast({ kind: "success", title: "Answer published", body: `Your response is now visible on ${agentName}'s record.` });
+        }}
+      />
     </div>
+  );
+}
+
+/* ── owner answer composer ── */
+
+function AnswerQuestionModal({
+  question,
+  agentName,
+  onClose,
+  onAnswered,
+}: {
+  question: Question | null;
+  agentName: string;
+  onClose: () => void;
+  onAnswered: (q: Question) => void;
+}) {
+  const { toast } = useToast();
+  const [answer, setAnswer] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  const submit = async () => {
+    if (!question) return;
+    if (answer.trim().length < 5) {
+      setError("Answers need at least 5 characters");
+      return;
+    }
+    setError(null);
+    setPending(true);
+    try {
+      const res = await fetch("/api/questions", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: question.id, answer: answer.trim() }),
+      });
+      const payload = (await res.json().catch(() => ({}))) as { question?: Question; title?: string; detail?: string };
+      if (!res.ok || !payload.question) {
+        toast({ kind: "error", title: payload.title ?? "Could not publish answer", body: payload.detail });
+        return;
+      }
+      onAnswered(payload.question);
+      onClose();
+      setAnswer("");
+    } catch {
+      toast({ kind: "error", title: "Network error", body: "The answer could not be submitted — try again." });
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return (
+    <Modal open={!!question} onClose={onClose} eyebrow="Q&A" title="Answer as the agent owner">
+      <div className="space-y-5">
+        {question && (
+          <div className="rounded-xl border border-line bg-obsidian/50 p-4 text-sm text-muted">
+            <div className="micro !text-[9px] text-faint">question from {question.author}</div>
+            <p className="mt-1.5 leading-relaxed text-ink">{question.body}</p>
+          </div>
+        )}
+        <Field label={`Your answer on behalf of ${agentName}`} required hint="public — shown under the question">
+          <Textarea
+            value={answer}
+            onChange={(e) => {
+              setAnswer(e.target.value);
+              if (error) setError(null);
+            }}
+            placeholder="Explain how the agent behaves, what it needs, or what it will never do…"
+            maxLength={2000}
+            aria-invalid={!!error}
+          />
+          {error && (
+            <p role="alert" className="text-xs text-danger">
+              {error}
+            </p>
+          )}
+        </Field>
+        <div className="flex gap-3">
+          <Button variant="secondary" size="md" full onClick={onClose}>
+            Discard
+          </Button>
+          <Button variant="primary" size="md" full onClick={submit} disabled={pending}>
+            {pending ? "Publishing…" : "Publish answer"}
+          </Button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 

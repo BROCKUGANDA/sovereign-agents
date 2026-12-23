@@ -14,15 +14,17 @@ import { AgentPortrait } from "@/components/ui/portrait";
 import { FollowButton } from "@/components/discovery/follow-button";
 import { Reveal } from "@/components/discovery/reveal";
 
+export const dynamic = "force-dynamic";
+
 
 type Params = Promise<{ creatorId: string }>;
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const { creatorId } = await params;
   const creator = getCreator(creatorId);
-  if (!creator) return { title: "Creator not found — Sovereign Agents" };
+  if (!creator) return { title: "Creator not found" };
   return {
-    title: `${creator.name} (@${creator.handle}) — Sovereign Agents`,
+    title: `${creator.name} (@${creator.handle})`,
     description: creator.bio,
   };
 }

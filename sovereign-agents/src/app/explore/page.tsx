@@ -15,9 +15,11 @@ import { DiscoveryRails } from "@/components/discovery/discovery-rails";
 import type { RailItem } from "@/components/discovery/agent-rail";
 import { Reveal } from "@/components/discovery/reveal";
 
+export const dynamic = "force-dynamic";
+
 
 export const metadata: Metadata = {
-  title: "Explore — Sovereign Agents",
+  title: "Explore",
   description:
     "Discovery hub of the living constellation — featured agents, trending signals, fresh mints, live activity and the creators shaping the open metaverse.",
 };

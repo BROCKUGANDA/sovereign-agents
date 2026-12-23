@@ -6,9 +6,11 @@ import { PageHeader, Panel } from "@/components/ui/panel";
 import { AgentsBrowser, type BrowserListing } from "@/components/discovery/agents-browser";
 import { Reveal } from "@/components/discovery/reveal";
 
+export const dynamic = "force-dynamic";
+
 
 export const metadata: Metadata = {
-  title: "Agent Index — Sovereign Agents",
+  title: "Agent Index",
   description:
     "Browse every sovereign agent on the platform. Filter by discipline, capability, rarity and chain; sort by signal, recency or price.",
 };

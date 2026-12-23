@@ -5,6 +5,7 @@ import { Check, Copy, ExternalLink, Lock, PauseCircle, ShieldCheck } from "lucid
 import { useToast } from "@/components/ui/toast";
 import { CONTRACTS } from "@/lib/catalog";
 import { formatDate } from "@/lib/format";
+import { useApi } from "@/components/dashboard/data";
 import { PageHeader, Panel, SectionHeading } from "@/components/ui/panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -57,10 +58,46 @@ function CopyButton({ value }: { value: string }) {
   );
 }
 
+interface PlatformConfig {
+  platformFeeBps: number;
+  mintingPaused: boolean;
+}
+
 export function AdminContracts() {
   const { toast } = useToast();
-  const [paused, setPaused] = useState(false);
+  const config = useApi<PlatformConfig>("/api/platform/config");
+  const [pausedOverride, setPausedOverride] = useState<boolean | null>(null);
+  const paused = pausedOverride ?? config.data?.mintingPaused ?? false;
   const [pauseOpen, setPauseOpen] = useState(false);
+  const [pending, setPending] = useState(false);
+
+  const setMintingPaused = async (next: boolean) => {
+    setPending(true);
+    try {
+      const res = await fetch("/api/platform/config", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mintingPaused: next }),
+      });
+      if (!res.ok) {
+        const p = (await res.json().catch(() => ({}))) as { title?: string };
+        throw new Error(p.title ?? "Update failed");
+      }
+      setPausedOverride(next);
+      config.refetch();
+      toast({
+        kind: "chain",
+        title: next ? "Minting paused" : "Minting resumed",
+        body: next
+          ? "Sovereign Identity minting frozen — admin action recorded in the audit log."
+          : "Sovereign Identity minting resumed — new mints are accepted again.",
+      });
+    } catch (e) {
+      toast({ kind: "error", title: "Minting control failed", body: e instanceof Error ? e.message : "Try again." });
+    } finally {
+      setPending(false);
+    }
+  };
 
   return (
     <div className="space-y-8">
@@ -128,7 +165,8 @@ export function AdminContracts() {
                     variant={paused ? "outline" : "danger"}
                     icon={<PauseCircle className="size-3.5" />}
                     className="flex-1"
-                    onClick={() => (paused ? setPaused(false) : setPauseOpen(true))}
+                    disabled={pending}
+                    onClick={() => (paused ? void setMintingPaused(false) : setPauseOpen(true))}
                   >
                     {paused ? "Resume minting" : "Pause minting"}
                   </Button>
@@ -186,10 +224,10 @@ export function AdminContracts() {
             <Button
               variant="danger"
               full
+              disabled={pending}
               onClick={() => {
-                setPaused(true);
+                void setMintingPaused(true);
                 setPauseOpen(false);
-                toast({ kind: "chain", title: "Minting paused", body: "Sovereign Identity minting frozen — admin action recorded in the audit log." });
               }}
             >
               Pause minting

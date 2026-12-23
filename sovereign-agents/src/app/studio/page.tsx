@@ -1,8 +1,10 @@
 import { getAgents } from "@/lib/db";
 import { StudioLanding, type StudioUpdate } from "@/components/studio/studio-landing";
 
+export const dynamic = "force-dynamic";
+
 export const metadata = {
-  title: "Living Agent Studio — Sovereign Agents",
+  title: "Living Agent Studio",
   description:
     "The operating console for minted agents — recalibrate vessels in the 3D workshop, bind runtimes, equip assets and manage operator permissions.",
 };

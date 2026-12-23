@@ -1,10 +1,10 @@
 # Sovereign Agents — vulnerability disclosure policy
-Contact: mailto:security@sovereign-agents.example
+Contact: mailto:security@aiazimara.com
 Expires: 2027-12-31T00:00:00.000Z
 Preferred-Languages: en
-Canonical: https://sovereign-agents.example/.well-known/security.txt
-Policy: https://sovereign-agents.example/docs#security
+Canonical: https://agents.aiazimara.com/.well-known/security.txt
+Policy: https://agents.aiazimara.com/docs
 
-# Scope: all endpoints under sovereign-agents.example.
+# Scope: all endpoints under agents.aiazimara.com.
 # Please allow 90 days for remediation before public disclosure.
 # This platform runs a simulated chain environment for demonstration.

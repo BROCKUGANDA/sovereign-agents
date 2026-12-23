@@ -103,16 +103,35 @@ function ReportModal({ open, onClose, agent }: { open: boolean; onClose: () => v
     }
     setError(null);
     setPending(true);
-    /* simulated moderation enqueue — no network call in this preview */
-    await new Promise((r) => setTimeout(r, 650));
-    setPending(false);
-    onClose();
-    reset();
-    toast({
-      kind: "success",
-      title: "Report submitted to moderation queue",
-      body: `${agent.name} will be reviewed by the moderation desk. This preview queues the report locally (demo).`,
-    });
+    try {
+      const label = REPORT_REASONS.find((r) => r.id === reason)?.label ?? reason;
+      const res = await fetch("/api/moderation", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "agent",
+          refId: agent.id,
+          refLabel: `${agent.name} (${agent.id})`,
+          reason: label,
+          detail: detail.trim(),
+        }),
+      });
+      if (!res.ok) {
+        const p = (await res.json().catch(() => ({}))) as { title?: string; detail?: string };
+        throw new Error(p.detail ?? p.title ?? "The report was rejected");
+      }
+      onClose();
+      reset();
+      toast({
+        kind: "success",
+        title: "Report submitted to moderation queue",
+        body: `${agent.name} will be reviewed by the moderation desk.`,
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not submit the report — try again.");
+    } finally {
+      setPending(false);
+    }
   };
 
   return (
@@ -151,8 +170,7 @@ function ReportModal({ open, onClose, agent }: { open: boolean; onClose: () => v
         </Field>
 
         <p className="text-[11px] leading-relaxed text-faint">
-          Reports enter the platform moderation queue for review. This demo environment simulates the queue
-          client-side.
+          Reports enter the platform moderation queue for review. Reviewers see your reason and detail.
         </p>
 
         <div className="flex gap-3">

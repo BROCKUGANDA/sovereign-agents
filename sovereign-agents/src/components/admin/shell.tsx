@@ -3,8 +3,12 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowLeft, Blocks, LayoutDashboard, Plug, ScrollText, Server, Shield, ShieldCheck, Store, Users } from "lucide-react";
+import { ArrowLeft, Blocks, KeyRound, LayoutDashboard, Plug, ScrollText, Server, Shield, ShieldCheck, Store, Users } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Panel } from "@/components/ui/panel";
+import { ConnectModal } from "@/components/wallet/connect-modal";
+import { useWallet } from "@/stores/wallet";
 import { cn } from "@/lib/utils";
 
 const NAV = [
@@ -20,25 +24,37 @@ const NAV = [
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const address = useWallet((s) => s.address);
   const isActive = (href: string) =>
     href === "/admin" ? pathname === href : pathname === href || pathname?.startsWith(href + "/");
 
-  /* pending moderation count — fetched client-side just for the nav badge */
+  /* admin check + pending moderation count — fetched client-side */
+  const [adminState, setAdminState] = useState<"loading" | "admin" | "denied">("loading");
   const [pendingCount, setPendingCount] = useState<number | null>(null);
+  const [connectOpen, setConnectOpen] = useState(false);
+
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/moderation?status=pending")
+    fetch("/api/platform/config")
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("failed"))))
-      .then((d: { items?: unknown[] }) => {
-        if (!cancelled) setPendingCount(Array.isArray(d.items) ? d.items.length : 0);
+      .then((d: { isAdmin?: boolean }) => {
+        if (cancelled) return;
+        const isAdmin = d.isAdmin === true;
+        setAdminState(isAdmin ? "admin" : "denied");
+        if (!isAdmin) return;
+        return fetch("/api/moderation?status=pending")
+          .then((r) => (r.ok ? r.json() : Promise.reject(new Error("failed"))))
+          .then((m: { items?: unknown[] }) => {
+            if (!cancelled) setPendingCount(Array.isArray(m.items) ? m.items.length : 0);
+          });
       })
       .catch(() => {
-        if (!cancelled) setPendingCount(null);
+        if (!cancelled) setAdminState("denied");
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [address]);
 
   return (
     <div className="min-h-screen">
@@ -67,6 +83,39 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       </header>
 
       <div className="mx-auto max-w-[1440px] px-6 pb-24 pt-6">
+        {adminState === "loading" ? (
+          <div className="flex min-h-[50vh] items-center justify-center" aria-busy="true">
+            <span className="micro animate-pulse text-faint">verifying administrator session…</span>
+          </div>
+        ) : adminState === "denied" ? (
+          <div className="mx-auto max-w-xl py-16">
+            <Panel className="flex flex-col items-center gap-5 p-8 text-center">
+              <span className="flex size-12 items-center justify-center rounded-2xl border border-gold/30 bg-gold/10 text-gold">
+                <KeyRound className="size-5" aria-hidden="true" />
+              </span>
+              <div>
+                <h1 className="font-display text-xl font-semibold tracking-tight text-ink">Administrator wallet required</h1>
+                <p className="mt-2 text-sm leading-relaxed text-muted">
+                  The admin console is restricted to the platform administrator wallet.
+                  {address ? (
+                    <> The connected wallet <span className="font-mono text-ink">{address.slice(0, 10)}…</span> does not hold the admin role.</>
+                  ) : (
+                    <> Connect the administrator wallet to continue.</>
+                  )}
+                </p>
+              </div>
+              {address ? (
+                <Button variant="secondary" href="/">
+                  Back to platform
+                </Button>
+              ) : (
+                <Button variant="primary" onClick={() => setConnectOpen(true)}>
+                  Connect wallet
+                </Button>
+              )}
+            </Panel>
+          </div>
+        ) : (
         <div className="grid gap-8 lg:grid-cols-[240px_1fr]">
           <aside>
             {/* desktop rail */}
@@ -136,7 +185,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
           <div className="min-w-0">{children}</div>
         </div>
+        )}
       </div>
+      <ConnectModal open={connectOpen} onClose={() => setConnectOpen(false)} />
     </div>
   );
 }

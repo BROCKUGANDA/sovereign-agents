@@ -1,7 +1,5 @@
-import { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { connection } from "next/server";
 import { ArrowUpRight } from "lucide-react";
 import { getActivity, getAgent, getCreator, getListing, getPriceHistory } from "@/lib/db";
 import { capById } from "@/lib/catalog";
@@ -11,12 +9,14 @@ import { Badge, MicroLabel, StatusPill } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ChainBadge } from "@/components/ui/chain";
 import { Identicon } from "@/components/ui/address";
-import { Panel, Skeleton } from "@/components/ui/panel";
+import { Panel } from "@/components/ui/panel";
 import { TradePanel } from "@/components/marketplace/trade-panel";
 import { WatchButton } from "@/components/marketplace/watch-button";
 import { OffersPanel } from "@/components/marketplace/offers-panel";
 import { PriceHistoryCard } from "@/components/marketplace/price-history-card";
 import { TradeHistory } from "@/components/marketplace/trade-history";
+
+export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ listingId: string }> }) {
   const { listingId } = await params;
@@ -30,35 +30,20 @@ export async function generateMetadata({ params }: { params: Promise<{ listingId
   };
 }
 
-export default function ListingPage({ params }: { params: Promise<{ listingId: string }> }) {
+export default async function ListingPage({ params }: { params: Promise<{ listingId: string }> }) {
+  const { listingId } = await params;
+  const listing = getListing(listingId);
+  if (!listing) notFound();
+  const agent = getAgent(listing.agentId);
+  if (!agent) notFound();
   return (
     <div className="mx-auto max-w-7xl px-6 pb-24 pt-28 md:pt-32">
-      <Suspense fallback={<ListingFallback />}>
-        <ListingContent params={params} />
-      </Suspense>
+      <ListingContent listingId={listing.id} />
     </div>
   );
 }
 
-function ListingFallback() {
-  return (
-    <div aria-busy="true" aria-label="Loading listing" className="grid gap-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-      <div className="space-y-6">
-        <Skeleton className="h-[520px]" />
-        <Skeleton className="h-64" />
-      </div>
-      <div className="space-y-6">
-        <Skeleton className="h-48" />
-        <Skeleton className="h-80" />
-        <Skeleton className="h-56" />
-      </div>
-    </div>
-  );
-}
-
-async function ListingContent({ params }: { params: Promise<{ listingId: string }> }) {
-  const { listingId } = await params;
-  await connection();
+function ListingContent({ listingId }: { listingId: string }) {
   const listing = getListing(listingId);
   if (!listing) notFound();
   const agent = getAgent(listing.agentId);

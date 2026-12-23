@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { DocsView } from "@/components/docs/docs-view";
 
 export const metadata: Metadata = {
-  title: "Documentation — Sovereign Agents",
+  title: "Documentation",
   description:
     "Developer documentation — REST API reference, smart contract suite, metaverse adapter interface, licensing mechanics and the security model.",
 };

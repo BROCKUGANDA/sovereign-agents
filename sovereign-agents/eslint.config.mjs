@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Solidity toolchain (OpenZeppelin / forge-std vendor JS is not app code)
+    "contracts/**",
   ]),
 ]);
 

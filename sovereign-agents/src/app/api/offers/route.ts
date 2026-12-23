@@ -1,43 +1,99 @@
 import { NextResponse } from "next/server";
-import { getOffers, makeOffer, resolveOffer } from "@/lib/db";
-import { isId, isPositiveNumber, jsonProblem, readJsonBody, sanitizeText } from "@/lib/security";
+import { db, getListing, getOffers, makeOffer, resolveOffer } from "@/lib/db";
+import { cleanString, jsonProblem, ok, parseBody, getSession } from "@/lib/api-utils";
+import { isId, isPositiveNumber } from "@/lib/security";
+import type { Offer } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
-/** Offers on listings — GET ?listingId=&status=, POST make, PATCH resolve. */
+const OFFER_STATUSES: Offer["status"][] = ["active", "accepted", "declined", "cancelled"];
+
+/**
+ * Offers on listings — GET ?listingId=&status=, POST make, PATCH resolve.
+ * Offers created through this API are stored in `db.offers` AND mirrored
+ * inline on the listing; offers created before the offer table existed live
+ * inline only. The GET merges both, de-duplicated by id.
+ */
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const listingId = searchParams.get("listingId") ?? undefined;
-  const status = (searchParams.get("status") ?? "active") as "active" | "accepted" | "declined" | "cancelled";
-  return NextResponse.json({ offers: getOffers(listingId, status) });
+  const rawStatus = searchParams.get("status") ?? "active";
+  if (!OFFER_STATUSES.includes(rawStatus as Offer["status"])) {
+    return jsonProblem(400, "Invalid status", `status must be one of: ${OFFER_STATUSES.join(", ")}`);
+  }
+  const status = rawStatus as Offer["status"];
+  const stored = getOffers(listingId, status);
+  const seen = new Set(stored.map((o) => o.id));
+  const merged: Offer[] = [...stored];
+  const listings = listingId ? [getListing(listingId)].filter((l): l is NonNullable<typeof l> => !!l) : db.listings;
+  for (const l of listings) {
+    for (const o of l.offers ?? []) {
+      if (o.status === status && !seen.has(o.id)) {
+        merged.push(o);
+        seen.add(o.id);
+      }
+    }
+  }
+  merged.sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt));
+  return ok({ offers: merged });
 }
 
 export async function POST(req: Request) {
-  const parsed = await readJsonBody(req);
+  const parsed = await parseBody(req);
   if (!parsed.ok) return parsed.response;
-  const { listingId, from, amountEth, message, expiresInDays } = parsed.body;
+  const body = parsed.body;
+  const { listingId, amountEth, message, expiresInDays } = body;
   if (!isId(listingId)) return jsonProblem(400, "Invalid listing id");
-  if (typeof from !== "string" || from.length < 3) return jsonProblem(400, "Invalid sender address");
-  if (!isPositiveNumber(amountEth) || amountEth > 10000) return jsonProblem(400, "Invalid amount", "Offer must be between 0 and 10000 ETH");
+  const session = getSession(req);
+  if (!session) return jsonProblem(401, "Wallet required", "Connect a wallet before making an offer");
+  if (!isPositiveNumber(amountEth) || amountEth > 10_000) {
+    return jsonProblem(400, "Invalid amount", "Offer must be between 0 and 10000 ETH");
+  }
+  const listing = getListing(listingId);
+  if (!listing) return jsonProblem(404, "Listing not found");
+  if (listing.status !== "active") return jsonProblem(409, "Listing is not active");
+  if (listing.seller.toLowerCase() === session.address.toLowerCase()) {
+    return jsonProblem(409, "Own listing", "You cannot make an offer on your own listing");
+  }
+  if (listing.type === "auction") {
+    const min = (listing.topOfferEth ?? listing.priceEth) + 0.05;
+    if (amountEth < min) return jsonProblem(400, "Bid too low", `Minimum bid is ${min} ETH`);
+  }
   const offer = makeOffer({
     listingId,
-    from,
+    from: session.address,
     amountEth: Math.round(amountEth * 1000) / 1000,
-    message: sanitizeText(message, 300) || undefined,
+    message: cleanString(message, 300) || undefined,
     expiresInDays: typeof expiresInDays === "number" && expiresInDays >= 1 && expiresInDays <= 30 ? expiresInDays : undefined,
   });
-  return NextResponse.json({ offer }, { status: 201 });
+  if (!offer) return jsonProblem(409, "Offer rejected");
+  return NextResponse.json({ offer }, { status: 201, headers: { "Cache-Control": "no-store" } });
 }
 
 export async function PATCH(req: Request) {
-  const parsed = await readJsonBody(req);
+  const parsed = await parseBody(req);
   if (!parsed.ok) return parsed.response;
   const { id, action } = parsed.body;
   if (!isId(id)) return jsonProblem(400, "Invalid offer id");
   if (action !== "accept" && action !== "decline" && action !== "cancel") {
     return jsonProblem(400, "Invalid action", "Use accept, decline or cancel");
   }
-  const offer = resolveOffer(id, action);
+  const offer =
+    getOffers(undefined, "active").find((o) => o.id === id) ??
+    db.listings.flatMap((l) => l.offers ?? []).find((o) => o.id === id && o.status === "active");
   if (!offer) return jsonProblem(404, "Offer not found or not active");
-  return NextResponse.json({ offer });
+  const listing = getListing(offer.listingId);
+  if (!listing) return jsonProblem(404, "Listing not found");
+  const session = getSession(req);
+  if (!session) return jsonProblem(401, "Wallet required", "Connect a wallet before resolving an offer");
+  if (action === "accept" || action === "decline") {
+    if (listing.seller.toLowerCase() !== session.address.toLowerCase()) {
+      return jsonProblem(403, "Not the seller", "Only the listing seller can accept or decline an offer");
+    }
+  } else if (offer.from.toLowerCase() !== session.address.toLowerCase()) {
+    return jsonProblem(403, "Not the offerer", "Only the offerer can cancel their offer");
+  }
+  const resolved = resolveOffer(id, action);
+  if (!resolved) return jsonProblem(409, "Offer could not be resolved");
+  return ok({ offer: resolved });
 }

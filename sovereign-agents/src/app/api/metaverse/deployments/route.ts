@@ -1,33 +1,71 @@
 import { NextResponse } from "next/server";
-import { db, deployAgent, getDeployments, pauseDeployment, retireDeployment, syncDeployment } from "@/lib/db";
+import { db, deployAgent, getAgentById, getDeployment, getDeployments, pauseDeployment, retireDeployment, syncDeployment } from "@/lib/db";
+import { cleanString, jsonProblem, ok, parseBody, getSession } from "@/lib/api-utils";
+import { METAVERSE_REGIONS } from "@/lib/catalog";
+
+export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const owner = searchParams.get("owner");
   let deployments = getDeployments();
-  if (owner) deployments = deployments.filter((d) => d.owner === owner);
-  return NextResponse.json({ deployments });
+  if (owner) deployments = deployments.filter((d) => d.owner.toLowerCase() === owner.toLowerCase());
+  return ok({ deployments });
 }
 
+/**
+ * Deployment actions (sync | pause | retire) and new deployments.
+ * Every mutation requires a connected wallet session; control actions are
+ * limited to the wallet that owns the deployment.
+ */
 export async function POST(req: Request) {
-  const body = await req.json();
-  if (body.action === "sync") {
-    const d = syncDeployment(body.id);
-    return NextResponse.json({ deployment: d });
+  const parsed = await parseBody(req);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.body;
+
+  const session = getSession(req);
+  if (!session) return jsonProblem(401, "Wallet required", "Connect a wallet before managing deployments");
+
+  if (body.action === "sync" || body.action === "pause" || body.action === "retire") {
+    const id = typeof body.id === "string" ? body.id : "";
+    const deployment = getDeployment(id);
+    if (!deployment) return jsonProblem(404, "Deployment not found");
+    if (deployment.owner.toLowerCase() !== session.address.toLowerCase()) {
+      return jsonProblem(403, "Not the owner", "Only the deployment owner can control it");
+    }
+    if (deployment.status === "retired") return jsonProblem(409, "Deployment is retired");
+    if (body.action === "sync") {
+      const d = syncDeployment(id);
+      if (!d) return jsonProblem(409, "Deployment could not be synced");
+      return ok({ deployment: d });
+    }
+    if (body.action === "pause") {
+      const d = pauseDeployment(id);
+      if (!d) return jsonProblem(409, "Deployment cannot be paused in its current state");
+      return ok({ deployment: d });
+    }
+    const d = retireDeployment(id);
+    if (!d) return jsonProblem(409, "Deployment already retired");
+    return ok({ deployment: d });
   }
-  if (body.action === "pause") {
-    const d = pauseDeployment(body.id);
-    return NextResponse.json({ deployment: d });
+
+  const { agentId, platformId } = body;
+  if (typeof agentId !== "string" || !agentId || typeof platformId !== "string" || !platformId) {
+    return jsonProblem(400, "agentId and platformId required");
   }
-  if (body.action === "retire") {
-    const d = retireDeployment(body.id);
-    return NextResponse.json({ deployment: d });
+  const agent = getAgentById(agentId);
+  if (!agent) return jsonProblem(404, "Agent not found");
+  if (agent.owner.toLowerCase() !== session.address.toLowerCase()) {
+    return jsonProblem(403, "Not the owner", "Only the owner can deploy this agent");
   }
-  const { agentId, platformId, region, land } = body;
-  if (!agentId || !platformId) return NextResponse.json({ error: "agentId and platformId required" }, { status: 400 });
-  const agent = db.agents.find((a) => a.id === agentId);
-  if (!agent) return NextResponse.json({ error: "agent not found" }, { status: 404 });
-  if (agent.status === "draft") return NextResponse.json({ error: "mint the agent before deploying" }, { status: 400 });
+  if (agent.status === "draft") return jsonProblem(409, "Mint first", "Mint the agent before deploying");
+  const platform = db.platforms.find((p) => p.id === platformId);
+  if (!platform) return jsonProblem(404, "Platform not found");
+  if (platform.status === "coming") return jsonProblem(409, "Platform not available", `${platform.name} adapter is not yet certified`);
+
+  const region = cleanString(body.region, 60) || METAVERSE_REGIONS[0];
+  const land = cleanString(body.land, 60) || undefined;
   const deployment = deployAgent({ agentId, platformId, region, land });
-  return NextResponse.json({ deployment });
+  if (!deployment) return jsonProblem(409, "Deployment failed");
+  return NextResponse.json({ deployment }, { status: 201, headers: { "Cache-Control": "no-store" } });
 }

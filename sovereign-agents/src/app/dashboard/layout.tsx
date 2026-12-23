@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { DashboardSidebar } from "@/components/dashboard/sidebar";
 
 export const metadata: Metadata = {
-  title: "Dashboard — Sovereign Agents",
+  title: "Dashboard",
   description:
     "Creator and collector command deck — portfolio value, agents, collections, activity, earnings, licenses and account settings.",
 };

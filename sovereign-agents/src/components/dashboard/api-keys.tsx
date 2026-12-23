@@ -31,7 +31,7 @@ const VALID_SCOPES = [
 
 export function ApiKeysPanel() {
   const { toast } = useToast();
-  const { data, loading, refetch } = useApi<{ keys: ApiKey[] }>("/api/apikeys");
+  const { data, loading, error, refetch } = useApi<{ keys: ApiKey[] }>("/api/apikeys");
 
   /* create flow */
   const [createOpen, setCreateOpen] = useState(false);
@@ -47,6 +47,24 @@ export function ApiKeysPanel() {
 
   const keys = data?.keys ?? [];
   const activeCount = keys.filter((k) => !k.revoked).length;
+
+  if (error && !data) {
+    return (
+      <Panel className="p-6">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-gold/30 bg-gold/10 text-gold" aria-hidden="true">
+            <ShieldAlert className="size-4" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <MicroLabel bright>Developer keys · restricted</MicroLabel>
+            <p className="mt-1.5 text-xs leading-relaxed text-muted">
+              API keys are managed by the platform administrator wallet. Connect the administrator wallet to list, create or revoke keys.
+            </p>
+          </div>
+        </div>
+      </Panel>
+    );
+  }
 
   const toggleScope = (scope: string, checked: boolean) => {
     setScopes((prev) => (checked ? [...new Set([...prev, scope])] : prev.filter((s) => s !== scope)));

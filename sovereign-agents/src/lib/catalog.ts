@@ -1,5 +1,19 @@
 import type { FormType, LicenseType } from "./types";
 
+/**
+ * Configurable deployment constants. Every value lives here so the platform
+ * can move to another chain / fee policy without touching domain code.
+ */
+export const PLATFORM = {
+  productName: "Sovereign Agents",
+  companyName: "AI Azimara",
+  siteUrl: process.env.NEXT_PUBLIC_SITE_URL || "https://agents.aiazimara.com",
+  feeBps: 250, // 2.5% marketplace fee on every sale
+  maxFeeBps: 500,
+  maxRoyaltyBps: 1000, // matches the ERC-2981 royalty cap enforced by the contract
+  defaultRoyaltyBps: 500,
+} as const;
+
 export const CHAINS = [
   { id: 1, name: "Ethereum", symbol: "ETH", color: "#8f9bff", testnet: false },
   { id: 8453, name: "Base", symbol: "ETH", color: "#3f6fff", testnet: false },
@@ -11,6 +25,8 @@ export const CHAINS = [
 export function chainById(id?: number) {
   return CHAINS.find((c) => c.id === id) ?? CHAINS[0];
 }
+
+export const CHAIN_IDS: number[] = CHAINS.map((c) => c.id);
 
 export const CONTRACTS = {
   identity: "0x7A1f3dC9b4E2a08D5c6F1b9E8d3A4c2B5e7F6a0D",
@@ -34,6 +50,8 @@ export const CATEGORIES = [
   { id: "data", label: "Data & Analytics" },
 ] as const;
 
+export const CATEGORY_IDS: string[] = CATEGORIES.map((c) => c.id);
+
 export const CAPABILITIES = [
   { id: "conversation", label: "Conversational Interaction", short: "Dialogue", icon: "MessageCircle" },
   { id: "research", label: "Research & Synthesis", short: "Research", icon: "Search" },
@@ -49,6 +67,8 @@ export const CAPABILITIES = [
   { id: "negotiation", label: "Negotiation & Deals", short: "Negotiate", icon: "Handshake" },
 ] as const;
 
+export const CAPABILITY_IDS: string[] = CAPABILITIES.map((c) => c.id);
+
 export function capById(id: string) {
   return CAPABILITIES.find((c) => c.id === id);
 }
@@ -60,6 +80,8 @@ export const FORM_TYPES: { id: FormType; label: string; blurb: string }[] = [
   { id: "warden", label: "Warden", blurb: "Heavy containment lattice — armored sphere, cage geometry." },
 ];
 
+export const FORM_TYPE_IDS: FormType[] = FORM_TYPES.map((f) => f.id);
+
 export const RUNTIME_PROVIDERS = [
   { id: "sovereign-core", label: "Sovereign Core Runtime", models: ["SC-1 Omni", "SC-1 Mini", "SC-1 Reason"] },
   { id: "openai-compatible", label: "OpenAI-compatible endpoint", models: ["gpt-4o", "gpt-4o-mini", "o3-mini"] },
@@ -67,6 +89,8 @@ export const RUNTIME_PROVIDERS = [
   { id: "ollama", label: "Ollama (self-hosted)", models: ["llama3.1-70b", "qwen2.5-32b", "mistral-nemo"] },
   { id: "unbound", label: "Unbound (identity only)", models: ["—"] },
 ];
+
+export const RUNTIME_PROVIDER_IDS: string[] = RUNTIME_PROVIDERS.map((p) => p.id);
 
 export const LICENSE_TYPES: { id: LicenseType; label: string; blurb: string }[] = [
   { id: "personal", label: "Personal Use", blurb: "Private, non-commercial deployment of the agent." },
@@ -77,6 +101,8 @@ export const LICENSE_TYPES: { id: LicenseType; label: string; blurb: string }[] 
   { id: "developer", label: "Developer Integration", blurb: "Programmatic API access to agent capabilities." },
   { id: "exclusive", label: "Exclusive License", blurb: "Sole rights for the license scope and duration." },
 ];
+
+export const LICENSE_TYPE_IDS: LicenseType[] = LICENSE_TYPES.map((l) => l.id);
 
 export const METAVERSE_REGIONS = [
   "Genesis Plaza",
@@ -98,5 +124,7 @@ export const RARITY_ORDER: Record<string, number> = {
   epic: 2,
   mythic: 3,
 };
+
+export const RARITY_IDS = ["standard", "rare", "epic", "mythic"] as const;
 
 export const TOKEN_PREFIXES = ["SA"];

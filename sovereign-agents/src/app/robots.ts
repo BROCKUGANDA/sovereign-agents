@@ -9,6 +9,6 @@ export default function robots(): MetadataRoute.Robots {
         disallow: ["/api/", "/admin", "/dashboard/settings"],
       },
     ],
-    sitemap: "https://sovereign-agents.example/sitemap.xml",
+    sitemap: `${process.env.NEXT_PUBLIC_SITE_URL || "https://agents.aiazimara.com"}/sitemap.xml`,
   };
 }

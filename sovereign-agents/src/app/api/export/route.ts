@@ -1,5 +1,6 @@
 import { db, getActivity, getLicenses } from "@/lib/db";
 import { jsonProblem } from "@/lib/security";
+import { getSession, requireAdmin } from "@/lib/api-utils";
 
 export const dynamic = "force-dynamic";
 
@@ -7,16 +8,27 @@ function toCsv(rows: Record<string, unknown>[]): string {
   if (rows.length === 0) return "";
   const headers = Object.keys(rows[0]);
   const esc = (v: unknown) => {
-    const s = typeof v === "object" && v !== null ? JSON.stringify(v) : String(v ?? "");
+    let s = typeof v === "object" && v !== null ? JSON.stringify(v) : String(v ?? "");
+    // Neutralize spreadsheet formula injection (=, +, -, @, tab, CR) and strip CR.
+    s = s.replace(/\r/g, "");
+    if (/^[=+\-@\t]/.test(s)) s = `'${s}`;
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   return [headers.join(","), ...rows.map((r) => headers.map((h) => esc(r[h])).join(","))].join("\n");
 }
 
-/** CSV export for activity, audit (admin) and license reports. */
+/** CSV export for activity, audit/moderation (admin) and license/earnings reports. */
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const type = searchParams.get("type") ?? "activity";
+
+  if (type === "audit" || type === "moderation") {
+    const gate = requireAdmin(req);
+    if (!gate.ok) return gate.response;
+  } else if (type === "earnings") {
+    const session = getSession(req);
+    if (!session) return jsonProblem(401, "Wallet required", "Connect a wallet to export earnings");
+  }
 
   let rows: Record<string, unknown>[];
   let filename: string;
@@ -34,6 +46,17 @@ export async function GET(req: Request) {
     }));
     filename = "sovereign-activity.csv";
   } else if (type === "audit") {
+    rows = db.auditLog.map((e) => ({
+      id: e.id,
+      at: e.at,
+      actor: e.actor,
+      action: e.action,
+      target: e.target,
+      category: e.category,
+      severity: e.severity,
+    }));
+    filename = "sovereign-audit.csv";
+  } else if (type === "moderation") {
     rows = db.moderation.map((m) => ({
       id: m.id,
       reportedAt: m.reportedAt,
@@ -44,7 +67,7 @@ export async function GET(req: Request) {
       status: m.status,
       reporter: m.reporter,
     }));
-    filename = "sovereign-audit.csv";
+    filename = "sovereign-moderation.csv";
   } else if (type === "licenses") {
     rows = getLicenses().map((l) => ({
       id: l.id,
@@ -71,7 +94,7 @@ export async function GET(req: Request) {
       }));
     filename = "sovereign-earnings.csv";
   } else {
-    return jsonProblem(400, "Unknown export type", "Use activity, audit, licenses or earnings");
+    return jsonProblem(400, "Unknown export type", "Use activity, audit, moderation, licenses or earnings");
   }
 
   // BOM keeps Excel happy with UTF-8

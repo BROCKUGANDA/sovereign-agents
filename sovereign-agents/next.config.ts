@@ -23,7 +23,7 @@ const csp = [
   "frame-src 'self'",
   "manifest-src 'self'",
   "media-src 'self' blob:",
-  isDev ? "frame-ancestors *" : "frame-ancestors 'self' https://*.space-z.ai https://*.z.ai",
+  isDev ? "frame-ancestors *" : "frame-ancestors 'self'",
 ].join("; ");
 
 const cspProd = [csp, "upgrade-insecure-requests"].join("; ");
@@ -78,35 +78,19 @@ const nextConfig: NextConfig = {
   // reload) by default. The sandbox preview gateway serves the app under
   // its own domain, so those origins must be allowlisted for hot reload
   // to work — otherwise the preview shows stale/frozen content.
-  allowedDevOrigins: [
-    "127.0.0.1",
-    "localhost",
-    "space-z.ai",
-    "**.space-z.ai",
-    "z.ai",
-    "**.z.ai",
-  ],
+  allowedDevOrigins: ["127.0.0.1", "localhost"],
   devIndicators: false,
+  // NOTE: cacheComponents/partialPrefetching are intentionally disabled —
+  // the live data layer (in-memory db + force-dynamic API routes) is
+  // incompatible with them.
   poweredByHeader: false,
   reactStrictMode: true,
   compress: true,
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
-      // Immutable hashed static assets — cache hard in PRODUCTION only.
-      // In dev this header poisons the browser cache with Turbopack HMR
-      // chunks and breaks live-reload (Next.js warns about exactly this),
-      // which made the preview show stale or broken content.
-      ...(isDev
-        ? []
-        : [
-            {
-              source: "/_next/static/:path*",
-              headers: [
-                { key: "Cache-Control", value: "public, max-age=31536000, immutable" },
-              ],
-            },
-          ]),
+      // NOTE: /_next/static/* already gets `public, max-age=31536000, immutable`
+      // from Next.js in production; setting it manually triggers a build warning.
       {
         // Never cache API responses (they are live data)
         source: "/api/:path*",

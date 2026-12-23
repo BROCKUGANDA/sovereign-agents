@@ -1,6 +1,8 @@
 import { getAgents } from "@/lib/db";
 import { CreateEntry } from "@/components/forge/create-entry";
 
+export const dynamic = "force-dynamic";
+
 export const metadata = {
   title: "Identity Forge — Create a Sovereign Agent",
   description:

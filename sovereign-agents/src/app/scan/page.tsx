@@ -8,6 +8,8 @@ import { PageHeader, Panel, EmptyState } from "@/components/ui/panel";
 import { TimeAgo } from "@/components/ui/time";
 import { chainById } from "@/lib/catalog";
 
+export const dynamic = "force-dynamic";
+
 // Request-time rendering: page reads live time-sensitive data.
 
 export const metadata = { title: "Sovereign Scan — Transaction Explorer" };

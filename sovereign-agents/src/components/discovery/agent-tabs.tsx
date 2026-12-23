@@ -52,6 +52,7 @@ export function AgentTabs({
   licenseTerms,
   agentId,
   agentName,
+  agentOwner,
   royaltyLabel,
   reviews,
   questions,
@@ -64,6 +65,7 @@ export function AgentTabs({
   licenseTerms: TabLicenseTerms;
   agentId: string;
   agentName: string;
+  agentOwner?: string;
   royaltyLabel: string;
   reviews: Review[];
   questions: Question[];
@@ -192,7 +194,7 @@ export function AgentTabs({
         }
 
         if (active === "questions") {
-          return <QAPanel agentId={agentId} agentName={agentName} initialQuestions={questions} />;
+          return <QAPanel agentId={agentId} agentName={agentName} agentOwner={agentOwner} initialQuestions={questions} />;
         }
 
         if (active === "versions") {

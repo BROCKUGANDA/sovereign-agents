@@ -332,9 +332,34 @@ export function DocsView() {
                 { method: "POST", path: "/api/licenses", desc: "Issue a license. Body: agentId, licensee, type, scope, revenueEth (optional). Records in the License Registry." },
                 { method: "GET", path: "/api/activity", desc: "Event-sourced network feed. Query: limit (default 50)." },
                 { method: "GET", path: "/api/analytics", desc: "With address: portfolio (agents, listings, licenses, deployments, holdings, royalties) + platform stats. Without: platform stats and a volume series." },
-                { method: "GET", path: "/api/notifications", desc: "Notification stream for the active wallet — sales, offers, deployments, licenses, mints." },
+                { method: "GET", path: "/api/notifications", desc: "Notification stream — sales, offers, deployments, licenses, mints." },
+                { method: "POST", path: "/api/notifications/read", desc: "Mark all notifications read. Requires a connected wallet session." },
               ]}
             />
+
+            <h3 className="pt-2 font-display text-lg font-semibold text-ink">Administration (admin wallet only)</h3>
+            <EndpointTable
+              rows={[
+                { method: "GET", path: "/api/platform/config", desc: "Marketplace fee, minting pause state, royalty cap and isAdmin (true when the session is the platform administrator)." },
+                { method: "PATCH", path: "/api/platform/config", desc: "Admin only. Change platformFeeBps (0–500) or mintingPaused. Audit-logged." },
+                { method: "GET / PATCH", path: "/api/feature-flags", desc: "List flags; PATCH { key, enabled, rollout } — admin only." },
+                { method: "GET / POST / PATCH", path: "/api/announcements", desc: "Read announcements; create/toggle — admin only." },
+                { method: "GET / POST / PATCH", path: "/api/moderation", desc: "POST files a public report; GET queue and PATCH resolve are admin only." },
+                { method: "GET / POST / DELETE", path: "/api/apikeys", desc: "Developer API keys — admin only." },
+                { method: "GET", path: "/api/audit", desc: "Append-only admin audit log — admin only." },
+                { method: "GET", path: "/api/export", desc: "CSV export: activity, licenses (public); audit, moderation (admin only); earnings (wallet session required)." },
+              ]}
+            />
+
+            <P>
+              <strong className="text-ink">Authentication &amp; roles.</strong> Mutating routes resolve the acting wallet
+              only from the HMAC-signed HttpOnly session cookie established at sign-in (SIWE-style nonce message signed
+              with EIP-191 for browser wallets). Admin-only routes return <code className="rounded bg-raised/60 px-1.5 py-0.5 font-mono text-xs text-gold">401</code> without a
+              session and <code className="rounded bg-raised/60 px-1.5 py-0.5 font-mono text-xs text-gold">403</code> when the session wallet is not the platform administrator
+              (configured by <code className="rounded bg-raised/60 px-1.5 py-0.5 font-mono text-xs text-cyanx">SOVEREIGN_ADMIN_ADDRESS</code> or the first wallet that claims
+              the demo workspace). Ownership-scoped actions (editing an agent, issuing licenses, deploying, answering
+              Q&amp;A) additionally require the session wallet to equal the resource owner.
+            </P>
 
             <P>
               A minimal creation flow with <code className="rounded bg-raised/60 px-1.5 py-0.5 font-mono text-xs text-cyanx">fetch</code>:

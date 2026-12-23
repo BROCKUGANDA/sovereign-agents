@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { KeyRound, Plus, ShieldCheck, UserCog, Wallet as WalletIcon } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { KeyRound, Loader2, Plus, ShieldCheck, UserCog, Wallet as WalletIcon } from "lucide-react";
 import { Badge, MicroLabel, StatusPill } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Chip, Field, Input, Select, Slider, Toggle } from "@/components/ui/input";
@@ -14,10 +14,10 @@ import { StudioNav } from "@/components/studio/studio-nav";
 import { useToast } from "@/components/ui/toast";
 import { useWallet } from "@/stores/wallet";
 import type { Agent, ProvenanceEvent } from "@/lib/types";
-import { uid } from "@/lib/utils";
 import { cn } from "@/lib/utils";
 
-/* ── local operator model ────────────────────────────────── */
+/* ── operator delegation + execution policy, persisted via
+      /api/agents/[id]/permissions (owner-only writes) ─────── */
 
 const SCOPES = ["Run", "Speak", "Transact", "Deploy"] as const;
 type Scope = (typeof SCOPES)[number];
@@ -26,28 +26,10 @@ interface Operator {
   address: string;
   role: string;
   scopes: Scope[];
-  budget: string;
+  budgetCallsPerDay: number;
   status: "active" | "paused";
+  grantedAt: string;
 }
-
-const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
-
-const SEED_OPERATORS: Operator[] = [
-  {
-    address: "0x5A9c1E4b8D2f6A03c7B1e9D4a8F2b6C0d3E7a1F5",
-    role: "Runner — deployed agent operations",
-    scopes: ["Run", "Speak"],
-    budget: "2,000 calls/day",
-    status: "active",
-  },
-  {
-    address: "0x8E5b2A9f4C7d1E63b0A8c3F6e9D2b5A1c7E4f8B3",
-    role: "Observer — read-only telemetry",
-    scopes: ["Speak"],
-    budget: "500 calls/day",
-    status: "active",
-  },
-];
 
 interface Policy {
   confirmTransfers: boolean;
@@ -63,47 +45,69 @@ const DEFAULT_POLICY: Policy = {
   sessionTtl: "24h",
 };
 
+const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
+
 export function PermissionsConsole({ agent }: { agent: Agent }) {
   const { toast } = useToast();
   const address = useWallet((s) => s.address);
+  const isOwner = !!address && address.toLowerCase() === agent.owner.toLowerCase();
 
-  const [operators, setOperators] = useState<Operator[]>(SEED_OPERATORS);
+  const [operators, setOperators] = useState<Operator[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [revokeTarget, setRevokeTarget] = useState<Operator | null>(null);
 
-  const [policyDraft, setPolicyDraft] = useState<Policy>(DEFAULT_POLICY);
   const [policyApplied, setPolicyApplied] = useState<Policy>(DEFAULT_POLICY);
+  const [policyDraft, setPolicyDraft] = useState<Policy>(DEFAULT_POLICY);
   const policyDirty =
     policyDraft.confirmTransfers !== policyApplied.confirmTransfers ||
     policyDraft.allowExternalApis !== policyApplied.allowExternalApis ||
     policyDraft.rateLimit !== policyApplied.rateLimit ||
     policyDraft.sessionTtl !== policyApplied.sessionTtl;
 
-  const [log, setLog] = useState<ProvenanceEvent[]>(() => [
-    {
-      id: "pl-1",
-      type: "updated",
-      title: "Operator granted — runner",
-      detail: "Scopes Run, Speak · 2,000 calls/day · 7d session",
-      at: agent.mintedAt ?? agent.createdAt,
-      actor: agent.owner,
-    },
-    {
-      id: "pl-2",
-      type: "updated",
-      title: "Transfer confirmation policy enabled",
-      detail: "Owner signature now required for any ownership transfer",
-      at: agent.createdAt,
-      actor: agent.owner,
-    },
-  ]);
+  const [log, setLog] = useState<ProvenanceEvent[]>([]);
 
-  const appendLog = (title: string, detail: string) => {
-    setLog((l) => [
-      { id: uid("pl-"), type: "updated", title, detail, at: new Date().toISOString(), actor: address ?? agent.owner },
-      ...l,
-    ]);
-  };
+  const appendLog = useCallback(
+    (title: string, detail: string, actor: string) => {
+      setLog((l) => [
+        { id: `pl-${Date.now().toString(36)}`, type: "updated", title, detail, at: new Date().toISOString(), actor },
+        ...l,
+      ]);
+    },
+    []
+  );
+
+  const applyServerPermissions = useCallback(
+    (data: { operators: Operator[]; policy: Policy }) => {
+      setOperators(data.operators ?? []);
+      setPolicyApplied({ ...DEFAULT_POLICY, ...(data.policy ?? {}) });
+      setPolicyDraft({ ...DEFAULT_POLICY, ...(data.policy ?? {}) });
+    },
+    []
+  );
+
+  /* load persisted permissions on mount */
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/agents/${encodeURIComponent(agent.id)}/permissions`)
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`Request failed (${res.status})`);
+        return (await res.json()) as { permissions: { operators: Operator[]; policy: Policy } };
+      })
+      .then((data) => {
+        if (!cancelled) applyServerPermissions(data.permissions);
+      })
+      .catch(() => {
+        /* fall back to defaults */
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [agent.id, applyServerPermissions]);
 
   /* add operator form */
   const [newAddress, setNewAddress] = useState("");
@@ -116,42 +120,78 @@ export function PermissionsConsole({ agent }: { agent: Agent }) {
   const scopesOk = newScopes.length >= 1;
   const budgetOk = /^\d+$/.test(newBudget.trim()) && Number(newBudget) > 0;
 
-  const saveOperator = () => {
+  const saveOperator = async () => {
     setFormTouched(true);
-    if (!addressOk || !scopesOk || !budgetOk) return;
-    const scopesLabel = newScopes.join(", ");
-    setOperators((ops) => [
-      ...ops,
-      {
-        address: newAddress,
-        role: newRole.trim() || "Operator — custom grant",
-        scopes: newScopes,
-        budget: `${Number(newBudget).toLocaleString()} calls/day`,
-        status: "active",
-      },
-    ]);
-    appendLog("Operator granted", `Scopes ${scopesLabel} · ${Number(newBudget).toLocaleString()} calls/day`);
-    toast({
-      kind: "chain",
-      title: "Operator granted",
-      body: `${newAddress.slice(0, 10)}… can now ${scopesLabel.toLowerCase()} on behalf of ${agent.name}.`,
-    });
-    setNewAddress("");
-    setNewRole("");
-    setNewScopes([]);
-    setNewBudget("1000");
-    setFormTouched(false);
-    setAddOpen(false);
+    if (!addressOk || !scopesOk || !budgetOk || busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/agents/${encodeURIComponent(agent.id)}/permissions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          address: newAddress,
+          role: newRole.trim(),
+          scopes: newScopes,
+          budgetCallsPerDay: Number(newBudget),
+        }),
+      });
+      if (!res.ok) {
+        const p = (await res.json().catch(() => ({}))) as { title?: string; detail?: string };
+        throw new Error(p.detail ?? p.title ?? "Grant failed");
+      }
+      const { permissions } = (await res.json()) as { permissions: { operators: Operator[]; policy: Policy } };
+      applyServerPermissions(permissions);
+      appendLog(
+        "Operator granted",
+        `Scopes ${newScopes.join(", ")} · ${Number(newBudget).toLocaleString()} calls/day`,
+        address ?? agent.owner
+      );
+      toast({
+        kind: "chain",
+        title: "Operator granted",
+        body: `${newAddress.slice(0, 10)}… can now ${newScopes.join(", ").toLowerCase()} on behalf of ${agent.name}.`,
+      });
+      setNewAddress("");
+      setNewRole("");
+      setNewScopes([]);
+      setNewBudget("1000");
+      setFormTouched(false);
+      setAddOpen(false);
+    } catch (e) {
+      toast({ kind: "error", title: "Could not grant operator", body: e instanceof Error ? e.message : "Try again." });
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const revoke = (op: Operator) => {
-    setOperators((ops) => ops.filter((o) => o.address !== op.address));
-    appendLog("Operator revoked", `${op.address.slice(0, 10)}… — all scopes withdrawn immediately`);
-    toast({ kind: "success", title: "Operator revoked", body: `${op.address.slice(0, 10)}… lost all execution authority.` });
-    setRevokeTarget(null);
+  const revoke = async (op: Operator) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/agents/${encodeURIComponent(agent.id)}/permissions`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "revoke", address: op.address }),
+      });
+      if (!res.ok) {
+        const p = (await res.json().catch(() => ({}))) as { title?: string; detail?: string };
+        throw new Error(p.detail ?? p.title ?? "Revoke failed");
+      }
+      const { permissions } = (await res.json()) as { permissions: { operators: Operator[]; policy: Policy } };
+      applyServerPermissions(permissions);
+      appendLog("Operator revoked", `${op.address.slice(0, 10)}… — all scopes withdrawn immediately`, address ?? agent.owner);
+      toast({ kind: "success", title: "Operator revoked", body: `${op.address.slice(0, 10)}… lost all execution authority.` });
+      setRevokeTarget(null);
+    } catch (e) {
+      toast({ kind: "error", title: "Could not revoke operator", body: e instanceof Error ? e.message : "Try again." });
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const applyPolicy = () => {
+  const applyPolicy = async () => {
+    if (busy || !policyDirty) return;
+    setBusy(true);
     const changes: string[] = [];
     if (policyDraft.confirmTransfers !== policyApplied.confirmTransfers)
       changes.push(`transfer confirmation ${policyDraft.confirmTransfers ? "required" : "off"}`);
@@ -159,9 +199,29 @@ export function PermissionsConsole({ agent }: { agent: Agent }) {
       changes.push(`external APIs ${policyDraft.allowExternalApis ? "allowed" : "blocked"}`);
     if (policyDraft.rateLimit !== policyApplied.rateLimit) changes.push(`rate limit ${policyDraft.rateLimit}/min`);
     if (policyDraft.sessionTtl !== policyApplied.sessionTtl) changes.push(`session TTL ${policyDraft.sessionTtl}`);
-    setPolicyApplied(policyDraft);
-    appendLog("Execution policy updated", changes.join(" · ") || "no material change");
-    toast({ kind: "success", title: "Policy applied", body: `${changes.length} change${changes.length === 1 ? "" : "s"} committed to the delegation contract.` });
+    try {
+      const res = await fetch(`/api/agents/${encodeURIComponent(agent.id)}/permissions`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ policy: policyDraft }),
+      });
+      if (!res.ok) {
+        const p = (await res.json().catch(() => ({}))) as { title?: string; detail?: string };
+        throw new Error(p.detail ?? p.title ?? "Policy update failed");
+      }
+      const { permissions } = (await res.json()) as { permissions: { operators: Operator[]; policy: Policy } };
+      applyServerPermissions(permissions);
+      appendLog("Execution policy updated", changes.join(" · ") || "no material change", address ?? agent.owner);
+      toast({
+        kind: "success",
+        title: "Policy applied",
+        body: `${changes.length} change${changes.length === 1 ? "" : "s"} saved to the delegation registry.`,
+      });
+    } catch (e) {
+      toast({ kind: "error", title: "Could not apply policy", body: e instanceof Error ? e.message : "Try again." });
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -182,7 +242,7 @@ export function PermissionsConsole({ agent }: { agent: Agent }) {
                 <div className="flex flex-wrap items-center gap-2.5">
                   <span className="text-sm font-semibold text-ink">Token authority</span>
                   <Badge tone="gold">owner</Badge>
-                  {address === agent.owner && <Badge tone="accent" dot>you</Badge>}
+                  {isOwner && <Badge tone="accent" dot>you</Badge>}
                 </div>
                 <div className="mt-2">
                   <AddressChip address={agent.owner} size={18} />
@@ -198,6 +258,12 @@ export function PermissionsConsole({ agent }: { agent: Agent }) {
               </div>
             </Panel>
 
+            {!isOwner && (
+              <div className="rounded-xl border border-gold/30 bg-gold/5 px-4 py-3 text-xs text-gold" role="note">
+                Connect the owner wallet ({agent.owner.slice(0, 10)}…) to add or revoke operators and change the execution policy.
+              </div>
+            )}
+
             {/* ── (b) operators ── */}
             <section>
               <div className="flex flex-wrap items-end justify-between gap-4">
@@ -207,52 +273,62 @@ export function PermissionsConsole({ agent }: { agent: Agent }) {
                     Who can act as this agent?
                   </h2>
                 </div>
-                <Button variant="primary" size="sm" icon={<Plus className="size-3.5" />} onClick={() => setAddOpen(true)}>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon={<Plus className="size-3.5" />}
+                  onClick={() => setAddOpen(true)}
+                  disabled={!isOwner}
+                >
                   Add operator
                 </Button>
               </div>
               <div className="mt-6">
-                <DataTable
-                  empty="No operators — this agent cannot execute anything on its own."
-                  columns={[
-                    {
-                      key: "address",
-                      label: "Address",
-                      render: (op: Operator) => (
-                        <div className="min-w-0">
-                          <AddressChip address={op.address} size={18} />
-                          <div className="mt-1.5 max-w-56 truncate text-[11px] text-faint">{op.role}</div>
-                        </div>
-                      ),
-                    },
-                    {
-                      key: "scopes",
-                      label: "Scopes",
-                      render: (op: Operator) => (
-                        <div className="flex flex-wrap gap-1.5">
-                          {SCOPES.map((s) => (
-                            <Badge key={s} tone={op.scopes.includes(s) ? "cyan" : "outline"} className={cn(!op.scopes.includes(s) && "opacity-40")}>
-                              {s}
-                            </Badge>
-                          ))}
-                        </div>
-                      ),
-                    },
-                    { key: "budget", label: "Budget", render: (op: Operator) => <span className="font-mono text-xs text-muted">{op.budget}</span> },
-                    { key: "status", label: "Status", render: (op: Operator) => <StatusPill status={op.status} /> },
-                    {
-                      key: "actions",
-                      label: "",
-                      className: "text-right",
-                      render: (op: Operator) => (
-                        <Button variant="danger" size="sm" onClick={() => setRevokeTarget(op)}>
-                          Revoke
-                        </Button>
-                      ),
-                    },
-                  ]}
-                  rows={operators}
-                />
+                {loading ? (
+                  <p className="py-10 text-center text-xs text-faint">Loading operators…</p>
+                ) : (
+                  <DataTable
+                    empty="No operators — this agent cannot execute anything on its own."
+                    columns={[
+                      {
+                        key: "address",
+                        label: "Address",
+                        render: (op: Operator) => (
+                          <div className="min-w-0">
+                            <AddressChip address={op.address} size={18} />
+                            <div className="mt-1.5 max-w-56 truncate text-[11px] text-faint">{op.role}</div>
+                          </div>
+                        ),
+                      },
+                      {
+                        key: "scopes",
+                        label: "Scopes",
+                        render: (op: Operator) => (
+                          <div className="flex flex-wrap gap-1.5">
+                            {SCOPES.map((s) => (
+                              <Badge key={s} tone={op.scopes.includes(s) ? "cyan" : "outline"} className={cn(!op.scopes.includes(s) && "opacity-40")}>
+                                {s}
+                              </Badge>
+                            ))}
+                          </div>
+                        ),
+                      },
+                      { key: "budget", label: "Budget", render: (op: Operator) => <span className="font-mono text-xs text-muted">{op.budgetCallsPerDay.toLocaleString()} calls/day</span> },
+                      { key: "status", label: "Status", render: (op: Operator) => <StatusPill status={op.status} /> },
+                      {
+                        key: "actions",
+                        label: "",
+                        className: "text-right",
+                        render: (op: Operator) => (
+                          <Button variant="danger" size="sm" onClick={() => setRevokeTarget(op)} disabled={!isOwner || busy}>
+                            Revoke
+                          </Button>
+                        ),
+                      },
+                    ]}
+                    rows={operators}
+                  />
+                )}
               </div>
             </section>
 
@@ -301,13 +377,15 @@ export function PermissionsConsole({ agent }: { agent: Agent }) {
                 </Field>
               </div>
               <div className="mt-7 flex items-center gap-3 border-t border-line pt-6">
-                <Button variant="primary" disabled={!policyDirty} onClick={applyPolicy}>
-                  Apply policy
+                <Button variant="primary" disabled={!policyDirty || !isOwner || busy} onClick={() => void applyPolicy()}>
+                  {busy ? <Loader2 className="size-4 animate-spin" /> : "Apply policy"}
                 </Button>
                 <Button variant="ghost" disabled={!policyDirty} onClick={() => setPolicyDraft(policyApplied)}>
                   Revert
                 </Button>
-                <span className="micro ml-auto hidden !text-[8px] sm:inline">applies to all {operators.length} operator{operators.length === 1 ? "" : "s"}</span>
+                <span className="micro ml-auto hidden !text-[8px] sm:inline">
+                  applies to all {operators.length} operator{operators.length === 1 ? "" : "s"}
+                </span>
               </div>
             </Panel>
           </div>
@@ -320,7 +398,11 @@ export function PermissionsConsole({ agent }: { agent: Agent }) {
                 <span className="font-mono text-xs text-faint">{log.length}</span>
               </div>
               <div className="mt-5 max-h-[420px] overflow-y-auto pr-1">
-                <Timeline events={log} />
+                {log.length === 0 ? (
+                  <p className="py-6 text-center text-xs text-faint">Changes made in this session appear here.</p>
+                ) : (
+                  <Timeline events={log} />
+                )}
               </div>
             </Panel>
 
@@ -403,7 +485,7 @@ export function PermissionsConsole({ agent }: { agent: Agent }) {
             <Button variant="secondary" full onClick={() => setAddOpen(false)}>
               Cancel
             </Button>
-            <Button variant="primary" full icon={<WalletIcon className="size-4" />} onClick={saveOperator}>
+            <Button variant="primary" full icon={busy ? <Loader2 className="size-4 animate-spin" /> : <WalletIcon className="size-4" />} onClick={() => void saveOperator()} disabled={busy}>
               Grant authority
             </Button>
           </div>
@@ -435,8 +517,8 @@ export function PermissionsConsole({ agent }: { agent: Agent }) {
               <Button variant="secondary" full onClick={() => setRevokeTarget(null)}>
                 Keep operator
               </Button>
-              <Button variant="danger" full onClick={() => revoke(revokeTarget)}>
-                Revoke now
+              <Button variant="danger" full onClick={() => void revoke(revokeTarget)} disabled={busy}>
+                {busy ? "Revoking…" : "Revoke now"}
               </Button>
             </div>
           </>

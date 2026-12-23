@@ -5,6 +5,8 @@ import { StatusPill, Badge } from "@/components/ui/badge";
 import { Panel } from "@/components/ui/panel";
 import { chainById } from "@/lib/catalog";
 
+export const dynamic = "force-dynamic";
+
 export default async function TxDetailPage({ params }: { params: Promise<{ hash: string }> }) {
   const { hash } = await params;
   const tx = getTx(hash);

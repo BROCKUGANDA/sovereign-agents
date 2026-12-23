@@ -11,15 +11,17 @@ import { AgentPortrait } from "@/components/ui/portrait";
 import { AgentCard, ActivityRow } from "@/components/ui/agent-card";
 import { Reveal } from "@/components/discovery/reveal";
 
+export const dynamic = "force-dynamic";
+
 
 type Params = Promise<{ collectionId: string }>;
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const { collectionId } = await params;
   const collection = getCollection(collectionId);
-  if (!collection) return { title: "Collection not found — Sovereign Agents" };
+  if (!collection) return { title: "Collection not found" };
   return {
-    title: `${collection.name} — Sovereign Agents`,
+    title: `${collection.name}`,
     description: collection.description,
   };
 }

@@ -7,6 +7,8 @@ import { Trust, FinalCta } from "@/components/landing/trust";
 import { AnnouncementsBanner } from "@/components/global/announcements-banner";
 import { db, platformStats } from "@/lib/db";
 
+export const dynamic = "force-dynamic";
+
 export default function Home() {
   const stats = platformStats();
   const agents = db.agents.filter((a) => a.status !== "draft").slice(0, 8);

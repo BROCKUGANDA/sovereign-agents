@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { AdminShell } from "@/components/admin/shell";
 
 export const metadata: Metadata = {
-  title: "Admin Console — Sovereign Agents",
+  title: "Admin Console",
   description:
     "Enterprise operations console — system health, users, marketplace supervision, contract registry, integrations, audit trail and live operations.",
 };

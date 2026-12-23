@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: sovereign-agents
+    runtime: node
+    region: frankfurt
+    plan: starter
+    rootDir: sovereign-agents
+    repo: https://github.com/BROCKUGANDA/sovereign-agents
+    branch: main
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm run start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: 22.14.0
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+      - key: NEXT_PUBLIC_SITE_URL
+        value: https://agents.aiazimara.com
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: SOVEREIGN_DATA_DIR
+        value: /tmp/sovereign-agents-data

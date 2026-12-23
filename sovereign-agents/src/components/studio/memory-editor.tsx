@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Brain, Pin, PinOff, Plus, Search, Trash2 } from "lucide-react";
 import { Badge, MicroLabel } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,12 +11,9 @@ import { useToast } from "@/components/ui/toast";
 import { cn, uid } from "@/lib/utils";
 
 /* ── agent memory core ────────────────────────────────────
-   Client-side knowledge base persisted to localStorage under
-   `agent-memory-{agentId}` — one entry store per agent.
-
-   The store is a tiny module-level external store (stable
-   snapshots + EventTarget notifications) so the component can
-   read it through useSyncExternalStore with no effects. */
+   Server-persisted per agent through /api/agents/[id]/memory
+   (GET on mount, PUT on every change). A localStorage mirror
+   keeps the UI usable while the request is in flight. */
 
 export interface MemoryEntry {
   id: string;
@@ -25,11 +22,9 @@ export interface MemoryEntry {
   pinned: boolean;
 }
 
-const MAX_CONTENT = 500;
-const MAX_LABEL = 40;
+const MAX_CONTENT = 2000;
+const MAX_LABEL = 60;
 
-const CHANGE_EVENT = "sovereign-memory-change";
-const emitter = new EventTarget();
 const EMPTY: MemoryEntry[] = [];
 
 function isMemoryEntry(v: unknown): v is MemoryEntry {
@@ -48,43 +43,20 @@ function parseEntries(raw: string | null): MemoryEntry[] {
   }
 }
 
-/* keep snapshots referentially stable while the raw value is unchanged */
-let snapshotCache: { key: string; raw: string | null; value: MemoryEntry[] } | null = null;
-
-function getSnapshot(key: string): MemoryEntry[] {
-  let raw: string | null = null;
+function readCache(key: string): MemoryEntry[] {
   try {
-    raw = window.localStorage.getItem(key);
+    return parseEntries(window.localStorage.getItem(key));
   } catch {
     return EMPTY;
   }
-  if (snapshotCache && snapshotCache.key === key && snapshotCache.raw === raw) return snapshotCache.value;
-  const value = parseEntries(raw);
-  snapshotCache = { key, raw, value };
-  return value;
 }
 
-function getServerSnapshot(): MemoryEntry[] {
-  return EMPTY;
-}
-
-function subscribe(callback: () => void): () => void {
-  emitter.addEventListener(CHANGE_EVENT, callback);
-  window.addEventListener("storage", callback);
-  return () => {
-    emitter.removeEventListener(CHANGE_EVENT, callback);
-    window.removeEventListener("storage", callback);
-  };
-}
-
-function updateEntries(key: string, updater: (prev: MemoryEntry[]) => MemoryEntry[]): void {
-  const next = updater(getSnapshot(key));
+function writeCache(key: string, entries: MemoryEntry[]) {
   try {
-    window.localStorage.setItem(key, JSON.stringify(next));
+    window.localStorage.setItem(key, JSON.stringify(entries));
   } catch {
-    /* storage blocked — the UI still updates for this session */
+    /* storage blocked — server remains the source of truth */
   }
-  emitter.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
 export function MemoryEditor({ agentId, agentName }: { agentId: string; agentName?: string }) {
@@ -92,16 +64,72 @@ export function MemoryEditor({ agentId, agentName }: { agentId: string; agentNam
   const storageKey = `agent-memory-${agentId}`;
   const who = agentName ?? "this agent";
 
-  const entries = useSyncExternalStore(
-    useCallback((cb: () => void) => subscribe(cb), []),
-    useCallback(() => getSnapshot(storageKey), [storageKey]),
-    getServerSnapshot
-  );
+  const [entries, setEntries] = useState<MemoryEntry[]>(EMPTY);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [persisted, setPersisted] = useState(true);
 
   const [label, setLabel] = useState("");
   const [content, setContent] = useState("");
   const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
+
+  /* Load from the server on mount; fall back to the local mirror offline. */
+  useEffect(() => {
+    let cancelled = false;
+    const fallback = readCache(storageKey);
+    fetch(`/api/agents/${encodeURIComponent(agentId)}/memory`)
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`Request failed (${res.status})`);
+        return (await res.json()) as { entries: MemoryEntry[] };
+      })
+      .then((data) => {
+        if (cancelled) return;
+        setEntries(Array.isArray(data.entries) ? data.entries : []);
+        setPersisted(true);
+        setLoading(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setEntries(fallback);
+        setPersisted(false);
+        setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [agentId, storageKey]);
+
+  const commit = useCallback(
+    async (next: MemoryEntry[], successTitle: string, successBody: string) => {
+      setEntries(next);
+      writeCache(storageKey, next);
+      setSaving(true);
+      try {
+        const res = await fetch(`/api/agents/${encodeURIComponent(agentId)}/memory`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ entries: next }),
+        });
+        if (!res.ok) {
+          const p = (await res.json().catch(() => ({}))) as { title?: string; detail?: string };
+          throw new Error(p.detail ?? p.title ?? "The memory core rejected the write");
+        }
+        setPersisted(true);
+        toast({ kind: "success", title: successTitle, body: successBody });
+      } catch (e) {
+        setPersisted(false);
+        toast({
+          kind: "error",
+          title: "Saved locally only",
+          body: e instanceof Error ? e.message : "The memory core is unreachable — the change is cached on this device.",
+        });
+      } finally {
+        setSaving(false);
+      }
+    },
+    [agentId, storageKey, toast]
+  );
 
   const pinnedCount = useMemo(() => entries.filter((e) => e.pinned).length, [entries]);
 
@@ -124,35 +152,38 @@ export function MemoryEditor({ agentId, agentName }: { agentId: string; agentNam
       setError("Memory content cannot be empty.");
       return;
     }
+    if (cleanLabel.length > MAX_LABEL) {
+      setError(`Label is limited to ${MAX_LABEL} characters.`);
+      return;
+    }
     if (cleanContent.length > MAX_CONTENT) {
       setError(`Content is limited to ${MAX_CONTENT} characters.`);
       return;
     }
     setError(null);
-    updateEntries(storageKey, (prev) => [{ id: uid("mem-"), label: cleanLabel, content: cleanContent, pinned: false }, ...prev]);
+    const entry: MemoryEntry = { id: uid("mem-"), label: cleanLabel, content: cleanContent, pinned: false };
+    void commit([entry, ...entries], "Memory written", `“${cleanLabel}” was committed to ${who}’s memory core.`);
     setLabel("");
     setContent("");
-    toast({ kind: "success", title: "Memory written", body: `“${cleanLabel}” was committed to ${who}’s memory core.` });
   };
 
   const togglePin = (id: string) => {
     const entry = entries.find((e) => e.id === id);
-    updateEntries(storageKey, (prev) => prev.map((e) => (e.id === id ? { ...e, pinned: !e.pinned } : e)));
-    if (entry) {
-      toast({
-        kind: "info",
-        title: entry.pinned ? "Memory unpinned" : "Memory pinned",
-        body: entry.pinned
-          ? `“${entry.label}” drops back into the rotating context window.`
-          : `“${entry.label}” stays loaded in every session for ${who}.`,
-      });
-    }
+    if (!entry) return;
+    const next = entries.map((e) => (e.id === id ? { ...e, pinned: !e.pinned } : e));
+    void commit(
+      next,
+      entry.pinned ? "Memory unpinned" : "Memory pinned",
+      entry.pinned
+        ? `“${entry.label}” drops back into the rotating context window.`
+        : `“${entry.label}” stays loaded in every session for ${who}.`
+    );
   };
 
   const remove = (id: string) => {
     const entry = entries.find((e) => e.id === id);
-    updateEntries(storageKey, (prev) => prev.filter((e) => e.id !== id));
-    if (entry) toast({ kind: "info", title: "Memory purged", body: `“${entry.label}” was removed from the memory core.` });
+    const next = entries.filter((e) => e.id !== id);
+    void commit(next, "Memory purged", entry ? `“${entry.label}” was removed from the memory core.` : "Entry removed.");
   };
 
   return (
@@ -160,13 +191,19 @@ export function MemoryEditor({ agentId, agentName }: { agentId: string; agentNam
       <div className="flex flex-wrap items-center justify-between gap-3">
         <MicroLabel className="text-accent">memory core · knowledge base</MicroLabel>
         <span className="font-mono text-xs text-faint">
-          {entries.length} entries · {pinnedCount} pinned
+          {loading ? "loading…" : `${entries.length} entries · ${pinnedCount} pinned`}
         </span>
       </div>
       <p className="text-xs leading-relaxed text-muted">
         Pinned entries stay loaded in every session; the rest rotate in and out of {who}’s context window.
-        The core persists locally on this device — it is not part of the on-chain identity.
+        The core is stored on the server for this agent — it is not part of the on-chain identity.
       </p>
+
+      {!persisted && !loading && (
+        <p role="alert" className="rounded-xl border border-gold/30 bg-gold/5 px-4 py-3 text-xs text-gold">
+          Server persistence is unreachable — memory edits are cached on this device until the API recovers.
+        </p>
+      )}
 
       {/* add form */}
       <div className="space-y-4 rounded-xl border border-line bg-obsidian/50 p-4">
@@ -200,7 +237,8 @@ export function MemoryEditor({ agentId, agentName }: { agentId: string; agentNam
             {error}
           </p>
         )}
-        <div className="flex justify-end">
+        <div className="flex items-center justify-end gap-3">
+          {saving && <span className="font-mono text-[10px] text-faint">saving…</span>}
           <Button variant="primary" size="sm" icon={<Plus className="size-3.5" />} onClick={add} disabled={!label.trim() && !content.trim()}>
             Write memory
           </Button>
@@ -220,7 +258,9 @@ export function MemoryEditor({ agentId, agentName }: { agentId: string; agentNam
       </div>
 
       {/* entries */}
-      {visible.length === 0 ? (
+      {loading ? (
+        <p className="py-8 text-center text-xs text-faint">Loading memory core…</p>
+      ) : visible.length === 0 ? (
         <EmptyState
           icon={<Brain className="size-7" />}
           title={query ? "No matching memories" : "Memory core is empty"}

@@ -1,15 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Copy, Eye, EyeOff, KeyRound, Loader2, PlugZap, RefreshCw } from "lucide-react";
+import { Check, Copy, Eye, EyeOff, KeyRound, Loader2, PlugZap, Plus, Trash2 } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
 import { useApi } from "@/components/dashboard/data";
 import { PageHeader, Panel, SectionHeading, Skeleton } from "@/components/ui/panel";
 import { DataTable } from "@/components/ui/table";
 import { Badge, StatusPill } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Field, Input } from "@/components/ui/input";
+import { Modal } from "@/components/ui/modal";
+import { EmptyState } from "@/components/ui/empty-state";
+import { TimeAgo } from "@/components/ui/time";
 import { formatNumber } from "@/lib/format";
-import type { Platform } from "@/lib/types";
+import type { ApiKey, Platform } from "@/lib/types";
 
 const LAST_SYNC: Record<string, string> = {
   "pf-hyperverse": "2m ago",
@@ -19,34 +23,38 @@ const LAST_SYNC: Record<string, string> = {
   "pf-spatial": "—",
 };
 
-interface ApiKey {
-  id: string;
-  label: string;
-  prefix: string;
-  suffix: string;
-  env: "live" | "test";
-}
-
-const INITIAL_KEYS: ApiKey[] = [
-  { id: "k1", label: "Production key", prefix: "sk_live", suffix: "abc123", env: "live" },
-  { id: "k2", label: "Integration test key", prefix: "sk_test", suffix: "9f2d1a", env: "test" },
-];
-
-function randomSuffix() {
-  return Math.random().toString(36).slice(2, 8);
-}
+const API_SCOPES = [
+  "agents:read",
+  "agents:write",
+  "licenses:read",
+  "licenses:write",
+  "deployments:read",
+  "deployments:write",
+  "analytics:read",
+  "activity:read",
+] as const;
 
 export function AdminIntegrations() {
   const { toast } = useToast();
   const platforms = useApi<{ platforms: Platform[] }>("/api/platforms");
+  const keysApi = useApi<{ keys: ApiKey[] }>("/api/apikeys");
 
   const [connected, setConnected] = useState<Record<string, boolean>>({});
   const [testing, setTesting] = useState<string | null>(null);
-  const [keys, setKeys] = useState(INITIAL_KEYS);
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newLabel, setNewLabel] = useState("");
+  const [newScopes, setNewScopes] = useState<string[]>(["agents:read"]);
+  const [creating, setCreating] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [revokeTarget, setRevokeTarget] = useState<ApiKey | null>(null);
+  const [revoking, setRevoking] = useState(false);
 
   const isConnected = (p: Platform) => connected[p.id] ?? p.status === "connected";
+  const connectedCount = (platforms.data?.platforms ?? []).filter((p) => isConnected(p)).length;
+  const keys = keysApi.data?.keys ?? [];
+  const activeKeys = keys.filter((k) => !k.revoked);
 
   const testWebhook = (p: Platform) => {
     setTesting(p.id);
@@ -73,9 +81,66 @@ export function AdminIntegrations() {
   };
 
   const copyKey = (k: ApiKey) => {
-    navigator.clipboard?.writeText(`${k.prefix}_${"•".repeat(24)}${k.suffix}`).catch(() => {});
+    navigator.clipboard?.writeText(`${k.prefix}_…`).catch(() => {});
     setCopiedKey(k.id);
     setTimeout(() => setCopiedKey(null), 1400);
+  };
+
+  const createKey = async () => {
+    const label = newLabel.trim();
+    if (label.length < 3) {
+      setFormError("Label must be at least 3 characters.");
+      return;
+    }
+    if (newScopes.length === 0) {
+      setFormError("Select at least one scope.");
+      return;
+    }
+    setFormError(null);
+    setCreating(true);
+    try {
+      const res = await fetch("/api/apikeys", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ label, scopes: newScopes }),
+      });
+      if (!res.ok) {
+        const p = (await res.json().catch(() => ({}))) as { title?: string; detail?: string };
+        throw new Error(p.detail ?? p.title ?? "Key creation failed");
+      }
+      toast({ kind: "success", title: "API key created", body: `“${label}” is now active.` });
+      setNewLabel("");
+      setNewScopes(["agents:read"]);
+      setCreateOpen(false);
+      keysApi.refetch();
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : "Could not create the key.");
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const revokeKey = async () => {
+    if (!revokeTarget) return;
+    setRevoking(true);
+    try {
+      const res = await fetch("/api/apikeys", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: revokeTarget.id }),
+      });
+      if (!res.ok) {
+        const p = (await res.json().catch(() => ({}))) as { title?: string; detail?: string };
+        throw new Error(p.detail ?? p.title ?? "Revoke failed");
+      }
+      toast({ kind: "success", title: "Key revoked", body: `“${revokeTarget.label}” can no longer authenticate.` });
+      setRevokeTarget(null);
+      keysApi.refetch();
+    } catch (e) {
+      toast({ kind: "error", title: "Revoke failed", body: e instanceof Error ? e.message : "Try again." });
+    } finally {
+      setRevoking(false);
+    }
   };
 
   return (
@@ -87,7 +152,9 @@ export function AdminIntegrations() {
         actions={
           <div className="flex items-center gap-2">
             <StatusPill status="active" />
-            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-faint">2 connected</span>
+            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-faint">
+              {connectedCount} connected
+            </span>
           </div>
         }
       />
@@ -181,67 +248,147 @@ export function AdminIntegrations() {
       </section>
 
       <section className="space-y-4">
-        <SectionHeading
-          eyebrow="Credentials"
-          title="API keys"
-          description="Server-to-server access to the Sovereign API. Keys are scoped per environment and rotate without downtime."
-          className="max-w-lg"
-        />
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <SectionHeading
+            eyebrow="Credentials"
+            title="API keys"
+            description="Server-to-server access to the Sovereign API. Keys are scoped and revocable."
+            className="max-w-lg"
+          />
+          <Button variant="primary" size="sm" icon={<Plus className="size-3.5" />} onClick={() => setCreateOpen(true)}>
+            Create key
+          </Button>
+        </div>
         <Panel className="divide-y divide-line/60">
-          {keys.map((k) => {
-            const shown = revealed[k.id];
-            return (
-              <div key={k.id} className="flex flex-wrap items-center gap-4 p-5">
-                <KeyRound className={k.env === "live" ? "size-5 shrink-0 text-gold" : "size-5 shrink-0 text-cyanx"} />
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-medium text-ink">{k.label}</span>
-                    <Badge tone={k.env === "live" ? "gold" : "cyan"}>{k.env}</Badge>
+          {keysApi.loading && !keysApi.data ? (
+            <div className="p-5">
+              <Skeleton className="h-20" />
+            </div>
+          ) : keys.length === 0 ? (
+            <div className="p-5">
+              <EmptyState
+                icon={<KeyRound className="size-6" />}
+                title="No API keys yet"
+                body="Create a scoped key to access the Sovereign API from your own services."
+                action={<Button variant="outline" size="sm" onClick={() => setCreateOpen(true)}>Create the first key</Button>}
+              />
+            </div>
+          ) : (
+            keys.map((k) => {
+              const shown = revealed[k.id];
+              return (
+                <div key={k.id} className="flex flex-wrap items-center gap-4 p-5">
+                  <KeyRound className={k.revoked ? "size-5 shrink-0 text-faint" : "size-5 shrink-0 text-gold"} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-medium text-ink">{k.label}</span>
+                      {k.revoked ? <Badge tone="neutral">revoked</Badge> : <Badge tone="accent">active</Badge>}
+                    </div>
+                    <div className="mt-1.5 flex items-center gap-2">
+                      <code className="rounded-md border border-line bg-void/60 px-2.5 py-1 font-mono text-[11px] text-cyanx">
+                        {shown ? `${k.prefix}_${"•".repeat(24)}` : `${k.prefix}_••••••••••••`}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => setRevealed((r) => ({ ...r, [k.id]: !r[k.id] }))}
+                        className="rounded-lg border border-line bg-raised/40 p-1.5 text-faint transition-colors hover:border-accent/40 hover:text-ink"
+                        aria-label={shown ? "Hide key" : "Show key"}
+                      >
+                        {shown ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => copyKey(k)}
+                        className="rounded-lg border border-line bg-raised/40 p-1.5 text-faint transition-colors hover:border-accent/40 hover:text-ink"
+                        aria-label="Copy key"
+                      >
+                        {copiedKey === k.id ? <Check className="size-3.5 text-accent" /> : <Copy className="size-3.5" />}
+                      </button>
+                    </div>
+                    <p className="mt-1.5 font-mono text-[10px] text-faint">
+                      created <TimeAgo at={k.createdAt} /> · scopes: {k.scopes.join(", ") || "none"}
+                    </p>
                   </div>
-                  <div className="mt-1.5 flex items-center gap-2">
-                    <code className="rounded-md border border-line bg-void/60 px-2.5 py-1 font-mono text-[11px] text-cyanx">
-                      {shown ? `${k.prefix}_${"•".repeat(24)}${k.suffix}` : `${k.prefix}_••••••••••••${k.suffix.slice(0, 2)}••••`}
-                    </code>
-                    <button
-                      type="button"
-                      onClick={() => setRevealed((r) => ({ ...r, [k.id]: !r[k.id] }))}
-                      className="rounded-lg border border-line bg-raised/40 p-1.5 text-faint transition-colors hover:border-accent/40 hover:text-ink"
-                      aria-label={shown ? "Hide key" : "Show key"}
+                  {!k.revoked && (
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      icon={<Trash2 className="size-3.5" />}
+                      onClick={() => setRevokeTarget(k)}
                     >
-                      {shown ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => copyKey(k)}
-                      className="rounded-lg border border-line bg-raised/40 p-1.5 text-faint transition-colors hover:border-accent/40 hover:text-ink"
-                      aria-label="Copy key"
-                    >
-                      {copiedKey === k.id ? <Check className="size-3.5 text-accent" /> : <Copy className="size-3.5" />}
-                    </button>
-                  </div>
-                  <p className="mt-1.5 font-mono text-[10px] text-faint">created 2025 · last used 2h ago · full access</p>
+                      Revoke
+                    </Button>
+                  )}
                 </div>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  icon={<RefreshCw className="size-3.5" />}
-                  onClick={() => {
-                    const suffix = randomSuffix();
-                    setKeys((prev) => prev.map((x) => (x.id === k.id ? { ...x, suffix } : x)));
-                    toast({
-                      kind: "chain",
-                      title: "Key rotated",
-                      body: `${k.label} rotated to ${k.prefix}_…${suffix}. The previous key stays valid for 24 hours.`,
-                    });
-                  }}
-                >
-                  Rotate
-                </Button>
-              </div>
-            );
-          })}
+              );
+            })
+          )}
         </Panel>
+        <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-faint">
+          {activeKeys.length} active key{activeKeys.length === 1 ? "" : "s"} · full secret values are never stored
+        </p>
       </section>
+
+      {/* create key modal */}
+      <Modal open={createOpen} onClose={() => setCreateOpen(false)} eyebrow="Developer API" title="Create an API key">
+        <div className="space-y-5">
+          <Field label="Label" required hint="what is this key for?">
+            <Input value={newLabel} onChange={(e) => setNewLabel(e.target.value)} placeholder="Production deploy bot" maxLength={60} />
+          </Field>
+          <Field label="Scopes" required>
+            <div className="flex flex-wrap gap-2 pt-1">
+              {API_SCOPES.map((s) => {
+                const active = newScopes.includes(s);
+                return (
+                  <button
+                    key={s}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setNewScopes((prev) => (active ? prev.filter((x) => x !== s) : [...prev, s]))}
+                    className={
+                      active
+                        ? "rounded-full border border-accent/60 bg-accent/15 px-3 py-1.5 font-mono text-[11px] text-accent"
+                        : "rounded-full border border-line bg-raised/50 px-3 py-1.5 font-mono text-[11px] text-muted hover:text-ink"
+                    }
+                  >
+                    {s}
+                  </button>
+                );
+              })}
+            </div>
+          </Field>
+          {formError && (
+            <p role="alert" className="text-xs text-danger">
+              {formError}
+            </p>
+          )}
+          <div className="flex gap-3">
+            <Button variant="secondary" full onClick={() => setCreateOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="primary" full onClick={() => void createKey()} disabled={creating}>
+              {creating ? "Creating…" : "Create key"}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* revoke confirm */}
+      <Modal open={!!revokeTarget} onClose={() => setRevokeTarget(null)} eyebrow="Revoke API key" title="Revoke this key?">
+        <div className="space-y-5">
+          <p className="text-sm leading-relaxed text-muted">
+            “{revokeTarget?.label}” will stop authenticating immediately. This cannot be undone.
+          </p>
+          <div className="flex gap-3">
+            <Button variant="secondary" full onClick={() => setRevokeTarget(null)}>
+              Keep key
+            </Button>
+            <Button variant="danger" full onClick={() => void revokeKey()} disabled={revoking}>
+              {revoking ? "Revoking…" : "Revoke key"}
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

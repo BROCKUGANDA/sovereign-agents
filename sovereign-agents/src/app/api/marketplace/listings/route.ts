@@ -1,39 +1,71 @@
 import { NextResponse } from "next/server";
-import { createListing, getListings } from "@/lib/db";
-import { db } from "@/lib/db";
+import { createListing, db, getListing, getListings } from "@/lib/db";
+import { cleanString, jsonProblem, ok, parseBody, requireAddress, getSession } from "@/lib/api-utils";
+import { MAX_ETH } from "@/lib/db";
+
+export const dynamic = "force-dynamic";
+
+const LISTING_STATUSES = ["active", "sold", "cancelled", "expired"];
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const status = searchParams.get("status") ?? "active";
   const seller = searchParams.get("seller");
+  if (status !== "all" && !LISTING_STATUSES.includes(status)) {
+    return jsonProblem(400, "Invalid status", `status must be one of: all, ${LISTING_STATUSES.join(", ")}`);
+  }
   let listings = getListings();
   if (status !== "all") listings = listings.filter((l) => l.status === status);
-  if (seller) listings = listings.filter((l) => l.seller === seller);
-  return NextResponse.json({ listings });
+  if (seller) listings = listings.filter((l) => l.seller.toLowerCase() === seller.toLowerCase());
+  return ok({ listings });
 }
 
 export async function POST(req: Request) {
-  const body = await req.json();
-  const { agentId, type, priceEth, seller } = body;
-  if (!agentId || !priceEth) return NextResponse.json({ error: "agentId and priceEth required" }, { status: 400 });
+  const parsed = await parseBody(req);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.body;
+
+  const agentId = typeof body.agentId === "string" ? body.agentId : "";
+  if (!agentId) return jsonProblem(400, "agentId required");
+
+  const priceEth = typeof body.priceEth === "number" ? body.priceEth : Number(body.priceEth);
+  if (!Number.isFinite(priceEth) || priceEth <= 0 || priceEth > MAX_ETH) {
+    return jsonProblem(400, "Invalid price", `priceEth must be a number between 0 and ${MAX_ETH}`);
+  }
+
   const agent = db.agents.find((a) => a.id === agentId);
-  if (!agent) return NextResponse.json({ error: "agent not found" }, { status: 404 });
-  if (agent.status === "draft") return NextResponse.json({ error: "cannot list a draft — mint first" }, { status: 400 });
+  if (!agent) return jsonProblem(404, "Agent not found");
+  if (agent.status === "draft") return jsonProblem(409, "Cannot list a draft", "Mint the agent first");
+
+  // Seller is always the authenticated wallet; an explicit seller may only match it.
+  const session = getSession(req);
+  if (!session) return jsonProblem(401, "Wallet required", "Connect a wallet before creating a listing");
+  if (body.seller !== undefined) {
+    const seller = requireAddress(body.seller);
+    if (!seller.ok) return seller.response;
+    if (seller.address.toLowerCase() !== session.address.toLowerCase()) {
+      return jsonProblem(403, "Not the seller", "The seller must be the connected wallet");
+    }
+  }
+  if (agent.owner.toLowerCase() !== session.address.toLowerCase()) {
+    return jsonProblem(403, "Not the owner", "Only the owner can list this agent");
+  }
+  if (getListings().some((l) => l.agentId === agentId && l.status === "active")) {
+    return jsonProblem(409, "Already listed", "This agent already has an active listing");
+  }
+  if (body.type !== undefined && body.type !== "fixed" && body.type !== "auction") {
+    return jsonProblem(400, "Invalid listing type", "type must be fixed or auction");
+  }
+  const txHash = typeof body.txHash === "string" ? cleanString(body.txHash, 80) || undefined : undefined;
+
   const listing = createListing({
     agentId,
-    seller: seller ?? db.wallet?.address ?? agent.owner,
-    type: type === "auction" ? "auction" : "fixed",
-    priceEth: Number(priceEth),
-    txHash: body.txHash,
+    seller: session.address,
+    type: body.type === "auction" ? "auction" : "fixed",
+    priceEth,
+    txHash,
   });
-  if (!listing) return NextResponse.json({ error: "listing creation failed" }, { status: 400 });
-  agent.provenance.push({
-    id: `pv-${Date.now()}`,
-    type: "listed",
-    title: `Listed for ${priceEth} ETH`,
-    detail: type === "auction" ? "Auction opened" : "Fixed price",
-    actor: listing.seller,
-    at: new Date().toISOString(),
-  });
-  return NextResponse.json({ listing });
+  if (!listing) return jsonProblem(400, "Listing creation failed");
+  const stored = getListing(listing.id) ?? listing;
+  return NextResponse.json({ listing: stored }, { status: 201, headers: { "Cache-Control": "no-store" } });
 }

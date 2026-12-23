@@ -28,7 +28,7 @@ export async function GET() {
           ],
           responses: { 200: { description: "Agent list" } },
         },
-        post: { tags: ["agents"], summary: "Create agent draft", responses: { 200: { description: "Created agent" }, 400: { description: "Validation error" } } },
+        post: { tags: ["agents"], summary: "Create agent draft", responses: { 200: { description: "Created agent" }, 400: { description: "Validation error" }, 401: { description: "Wallet session required" } } },
       },
       "/api/agents/{id}": { get: { tags: ["agents"], summary: "Get agent by id", parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }], responses: { 200: { description: "Agent" }, 404: { description: "Not found" } } } },
       "/api/search": { get: { tags: ["platform"], summary: "Global fuzzy search", parameters: [{ name: "q", in: "query", required: true, schema: { type: "string", minLength: 2 } }], responses: { 200: { description: "Grouped results" } } } },
@@ -47,7 +47,7 @@ export async function GET() {
       "/api/questions": {
         get: { tags: ["social"], summary: "Agent Q&A", parameters: [{ name: "agentId", in: "query", schema: { type: "string" } }, { name: "answered", in: "query", schema: { type: "boolean" } }], responses: { 200: { description: "Questions" } } },
         post: { tags: ["social"], summary: "Ask a question", responses: { 201: { description: "Question created" } } },
-        patch: { tags: ["social"], summary: "Answer a question", responses: { 200: { description: "Answered question" } } },
+        patch: { tags: ["social"], summary: "Answer a question (agent owner only)", responses: { 200: { description: "Answered question" }, 401: { description: "Wallet session required" }, 403: { description: "Not the agent owner" } } },
       },
       "/api/watchlist": { get: { tags: ["marketplace"], summary: "Hydrate watched listings", parameters: [{ name: "ids", in: "query", schema: { type: "string" }, description: "comma-separated listing ids" }], responses: { 200: { description: "Listing + agent pairs" } } } },
       "/api/licenses": { get: { tags: ["marketplace"], summary: "License records", responses: { 200: { description: "Licenses" } } } },
@@ -55,29 +55,38 @@ export async function GET() {
       "/api/tx/{hash}": { get: { tags: ["platform"], summary: "Transaction detail", parameters: [{ name: "hash", in: "path", required: true, schema: { type: "string" } }], responses: { 200: { description: "Transaction" } } } },
       "/api/analytics": { get: { tags: ["platform"], summary: "Dashboard analytics", responses: { 200: { description: "Analytics bundle" } } } },
       "/api/activity": { get: { tags: ["platform"], summary: "Activity feed", responses: { 200: { description: "Events" } } } },
-      "/api/notifications": { get: { tags: ["platform"], summary: "Notifications", responses: { 200: { description: "Notifications" } } } },
+      "/api/notifications": {
+        get: { tags: ["platform"], summary: "Notifications", responses: { 200: { description: "Notifications" } } },
+        post: { tags: ["platform"], summary: "Mark all read (wallet session required)", responses: { 200: { description: "Marked read" }, 401: { description: "Wallet session required" } } },
+      },
       "/api/announcements": {
         get: { tags: ["ops"], summary: "Active announcements", responses: { 200: { description: "Announcements" } } },
-        post: { tags: ["ops"], summary: "Broadcast an announcement", responses: { 201: { description: "Created" } } },
-        patch: { tags: ["ops"], summary: "Toggle announcement active", responses: { 200: { description: "Updated" } } },
+        post: { tags: ["ops"], summary: "Broadcast an announcement (admin only)", responses: { 201: { description: "Created" }, 401: { description: "Wallet session required" }, 403: { description: "Admin role required" } } },
+        patch: { tags: ["ops"], summary: "Toggle announcement active (admin only)", responses: { 200: { description: "Updated" }, 401: { description: "Wallet session required" }, 403: { description: "Admin role required" } } },
       },
       "/api/feature-flags": {
         get: { tags: ["ops"], summary: "Feature flags", responses: { 200: { description: "Flags" } } },
-        patch: { tags: ["ops"], summary: "Update flag enabled/rollout", responses: { 200: { description: "Updated flag" } } },
+        patch: { tags: ["ops"], summary: "Update flag enabled/rollout (admin only)", responses: { 200: { description: "Updated flag" }, 401: { description: "Wallet session required" }, 403: { description: "Admin role required" } } },
       },
       "/api/moderation": {
-        get: { tags: ["ops"], summary: "Moderation queue", responses: { 200: { description: "Queue items" } } },
-        patch: { tags: ["ops"], summary: "Approve or reject item", responses: { 200: { description: "Updated item" } } },
+        get: { tags: ["ops"], summary: "Moderation queue (admin only)", responses: { 200: { description: "Queue items" }, 401: { description: "Wallet session required" }, 403: { description: "Admin role required" } } },
+        post: { tags: ["ops"], summary: "File a moderation report", responses: { 201: { description: "Report created" } } },
+        patch: { tags: ["ops"], summary: "Approve or reject item (admin only)", responses: { 200: { description: "Updated item" }, 401: { description: "Wallet session required" }, 403: { description: "Admin role required" } } },
       },
       "/api/apikeys": {
-        get: { tags: ["ops"], summary: "List API keys", responses: { 200: { description: "Keys" } } },
-        post: { tags: ["ops"], summary: "Create API key", responses: { 201: { description: "Created key" } } },
-        delete: { tags: ["ops"], summary: "Revoke API key", responses: { 200: { description: "Revoked key" } } },
+        get: { tags: ["ops"], summary: "List API keys (admin only)", responses: { 200: { description: "Keys" }, 401: { description: "Wallet session required" }, 403: { description: "Admin role required" } } },
+        post: { tags: ["ops"], summary: "Create API key (admin only)", responses: { 201: { description: "Created key" }, 401: { description: "Wallet session required" }, 403: { description: "Admin role required" } } },
+        delete: { tags: ["ops"], summary: "Revoke API key (admin only)", responses: { 200: { description: "Revoked key" }, 401: { description: "Wallet session required" }, 403: { description: "Admin role required" } } },
       },
-      "/api/export": { get: { tags: ["ops"], summary: "CSV export (activity/audit/licenses/earnings)", parameters: [{ name: "type", in: "query", schema: { type: "string", enum: ["activity", "audit", "licenses", "earnings"] } }], responses: { 200: { description: "CSV file" } } } },
+      "/api/platform/config": {
+        get: { tags: ["ops"], summary: "Platform config (fee, minting pause, isAdmin)", responses: { 200: { description: "Config" } } },
+        patch: { tags: ["ops"], summary: "Update fee / minting pause (admin only)", responses: { 200: { description: "Updated config" }, 401: { description: "Wallet session required" }, 403: { description: "Admin role required" } } },
+      },
+      "/api/audit": { get: { tags: ["ops"], summary: "Audit log (admin only)", responses: { 200: { description: "Audit entries" }, 401: { description: "Wallet session required" }, 403: { description: "Admin role required" } } } },
+      "/api/export": { get: { tags: ["ops"], summary: "CSV export (activity/audit/licenses/earnings)", parameters: [{ name: "type", in: "query", schema: { type: "string", enum: ["activity", "audit", "licenses", "earnings"] } }], responses: { 200: { description: "CSV file" }, 401: { description: "Wallet session required (earnings, audit, moderation)" }, 403: { description: "Admin role required (audit, moderation)" } } } },
       "/api/health": { get: { tags: ["platform"], summary: "Liveness & data health probe", responses: { 200: { description: "Health payload" } } } },
       "/api/metrics": { get: { tags: ["platform"], summary: "Platform metrics snapshot", responses: { 200: { description: "Metrics" } } } },
     },
   };
-  return NextResponse.json(spec, { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ ...spec, components: { securitySchemes: { walletSession: { type: "apiKey", in: "cookie", name: "sa_session", description: "HMAC-SHA256 signed wallet session cookie issued by POST /api/wallet/connect. Admin routes also require the session address to be the platform administrator." } } } }, { headers: { "Cache-Control": "no-store" } });
 }

@@ -18,15 +18,17 @@ import { TraitBars } from "@/components/discovery/trait-bars";
 import { CapabilitiesGrid } from "@/components/discovery/capabilities-grid";
 import { Reveal } from "@/components/discovery/reveal";
 
+export const dynamic = "force-dynamic";
+
 
 type Params = Promise<{ agentId: string }>;
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const { agentId } = await params;
   const agent = getAgent(agentId);
-  if (!agent) return { title: "Agent not found — Sovereign Agents" };
+  if (!agent) return { title: "Agent not found" };
   return {
-    title: `${agent.name} — Sovereign Agents`,
+    title: `${agent.name}`,
     description: `${agent.tagline}. ${agent.description}`.slice(0, 180),
   };
 }
@@ -343,6 +345,7 @@ export default async function AgentDetailPage({ params }: { params: Params }) {
             licenseTerms={agent.licenseTerms}
             agentId={agent.id}
             agentName={agent.name}
+            agentOwner={agent.owner}
             reviews={reviews}
             questions={questions}
             versions={versions}

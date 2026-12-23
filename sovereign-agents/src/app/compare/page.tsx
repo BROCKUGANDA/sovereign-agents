@@ -4,9 +4,11 @@ import { PageHeader } from "@/components/ui/panel";
 import { CompareView } from "@/components/discovery/compare-view";
 import { Reveal } from "@/components/discovery/reveal";
 
+export const dynamic = "force-dynamic";
+
 
 export const metadata: Metadata = {
-  title: "Compare Agents — Sovereign Agents",
+  title: "Compare Agents",
   description:
     "Line up to four sovereign agents side by side — stats, capabilities, pricing and runtime in one comparison bench.",
 };

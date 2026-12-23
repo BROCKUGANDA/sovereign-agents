@@ -1,7 +1,7 @@
 import type { MetadataRoute } from "next";
 import { getAgents, getCollections, getCreators } from "@/lib/db";
 
-const SITE = "https://sovereign-agents.example";
+const SITE = process.env.NEXT_PUBLIC_SITE_URL || "https://agents.aiazimara.com";
 
 export const dynamic = "force-dynamic";
 

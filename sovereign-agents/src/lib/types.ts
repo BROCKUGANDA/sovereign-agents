@@ -22,6 +22,27 @@ export interface ProvenanceEvent {
   at: string;
 }
 
+export interface AgentOperator {
+  address: string;
+  role: string;
+  scopes: string[];
+  budgetCallsPerDay: number;
+  status: "active" | "paused";
+  grantedAt: string;
+}
+
+export interface AgentExecutionPolicy {
+  confirmTransfers: boolean;
+  allowExternalApis: boolean;
+  rateLimit: number;
+  sessionTtl: string;
+}
+
+export interface AgentPermissions {
+  operators: AgentOperator[];
+  policy: AgentExecutionPolicy;
+}
+
 export interface Agent {
   id: string;
   name: string;
@@ -225,6 +246,26 @@ export interface WalletSession {
   chainId: number;
   connectedAt: string;
   provider: string;
+}
+
+export interface StoredSession extends WalletSession {
+  id: string;
+  simulated: boolean;
+  expiresAt: number;
+  balanceEth: number;
+}
+
+export type AuditCategory = "security" | "contracts" | "marketplace" | "users" | "system";
+export type AuditSeverity = "info" | "warn" | "critical";
+
+export interface AuditEntry {
+  id: string;
+  actor: string;
+  action: string;
+  target: string;
+  category: AuditCategory;
+  severity: AuditSeverity;
+  at: string;
 }
 
 /* ── v2 platform entities ─────────────────────────────────── */

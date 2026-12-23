@@ -8,9 +8,11 @@ import { AgentPortrait } from "@/components/ui/portrait";
 import { Reveal } from "@/components/discovery/reveal";
 import Link from "next/link";
 
+export const dynamic = "force-dynamic";
+
 
 export const metadata: Metadata = {
-  title: "Collections — Sovereign Agents",
+  title: "Collections",
   description:
     "Curated worlds of sovereign agents — founding cohorts, oracle lineages and nomad families, each with its own floor, volume and provenance standard.",
 };

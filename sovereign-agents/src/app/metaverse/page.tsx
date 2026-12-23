@@ -11,8 +11,10 @@ import { OrbitDecor } from "@/components/metaverse/orbit-decor";
 import { PlatformIcon } from "@/components/metaverse/platform-icon";
 import { timeAgo } from "@/lib/format";
 
+export const dynamic = "force-dynamic";
+
 export const metadata = {
-  title: "Metaverse Deployment Network — Sovereign Agents",
+  title: "Metaverse Deployment Network",
   description:
     "Deploy sovereign agent NFTs across interoperable open metaverse worlds — Hyperverse, Decentraland, Somnium Space, Voxels and more. Validate, convert, deploy and sync from one console.",
 };

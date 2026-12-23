@@ -5,6 +5,8 @@
 
 /* ── RFC 7807 problem+json errors ─────────────────────────── */
 
+export const PROBLEM_TYPE_BASE = "https://agents.aiazimara.com/problems";
+
 export function jsonProblem(
   status: number,
   title: string,
@@ -13,12 +15,13 @@ export function jsonProblem(
 ): Response {
   return new Response(
     JSON.stringify({
-      type: `https://sovereign-agents.dev/problems/${title
+      type: `${PROBLEM_TYPE_BASE}/${title
         .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")}`,
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")}`,
       title,
       status,
-      detail,
+      ...(detail ? { detail } : {}),
       ...(extra ?? {}),
     }),
     {
@@ -99,8 +102,11 @@ export function isMutation(method: string): boolean {
 export function originAllowed(req: Request): boolean {
   const origin = req.headers.get("origin");
   if (!origin) return true; // non-browser client
+  if (origin === "null") return false;
   try {
-    const originHost = new URL(origin).host;
+    const originUrl = new URL(origin);
+    if (originUrl.protocol !== "http:" && originUrl.protocol !== "https:") return false;
+    const originHost = originUrl.host;
     const hosts = new Set<string>();
     try {
       hosts.add(new URL(req.url).host);
@@ -145,11 +151,17 @@ export function detectAttack(pathAndQuery: string): string | null {
 
 /* ── input sanitization & validation for API bodies ───────── */
 
-/** Strip control characters, collapse whitespace, hard-cap length. */
+/**
+ * Strip control characters and HTML tags, collapse whitespace and hard-cap
+ * length. React already escapes output, but stripping tags at the storage
+ * boundary means markup can never be persisted or echoed back verbatim.
+ */
 export function sanitizeText(input: unknown, maxLen = 500): string {
   if (typeof input !== "string") return "";
   return input
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
+    .replace(/<[^>]*>/g, "")
+    .replace(/[<>]/g, "")
     .replace(/\s{3,}/g, "  ")
     .trim()
     .slice(0, maxLen);
@@ -157,6 +169,10 @@ export function sanitizeText(input: unknown, maxLen = 500): string {
 
 export function isAddress(v: unknown): v is string {
   return typeof v === "string" && /^0x[a-fA-F0-9]{40}$/.test(v);
+}
+
+export function sameAddress(a: unknown, b: unknown): boolean {
+  return typeof a === "string" && typeof b === "string" && a.toLowerCase() === b.toLowerCase();
 }
 
 export function isPositiveNumber(v: unknown): v is number {
@@ -175,13 +191,29 @@ export function isEmail(v: unknown): v is string {
   return typeof v === "string" && /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/.test(v);
 }
 
+/** Agent-form palette values are strict hex colors. */
+export function isHexColor(v: unknown): v is string {
+  return typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v);
+}
+
+/** Reject dangerous object keys (prototype pollution) at any depth. */
+export function hasDangerousKeys(value: unknown, depth = 0): boolean {
+  if (depth > 6 || value === null || typeof value !== "object") return false;
+  if (Array.isArray(value)) return value.some((v) => hasDangerousKeys(v, depth + 1));
+  for (const key of Object.keys(value as Record<string, unknown>)) {
+    if (key === "__proto__" || key === "constructor" || key === "prototype") return true;
+    if (hasDangerousKeys((value as Record<string, unknown>)[key], depth + 1)) return true;
+  }
+  return false;
+}
+
 /** Enforce a max JSON body size before parsing. */
 export async function readJsonBody(
   req: Request,
   maxBytes = 64 * 1024
 ): Promise<{ ok: true; body: Record<string, unknown> } | { ok: false; response: Response }> {
   const declared = Number(req.headers.get("content-length") ?? "0");
-  if (declared > maxBytes) {
+  if (Number.isFinite(declared) && declared > maxBytes) {
     return {
       ok: false,
       response: jsonProblem(413, "Payload too large", `Body exceeds ${maxBytes} bytes`),
@@ -202,6 +234,9 @@ export async function readJsonBody(
   }
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     return { ok: false, response: jsonProblem(400, "Invalid body", "Expected a JSON object") };
+  }
+  if (hasDangerousKeys(body)) {
+    return { ok: false, response: jsonProblem(400, "Invalid body", "Object contains forbidden keys") };
   }
   return { ok: true, body: body as Record<string, unknown> };
 }

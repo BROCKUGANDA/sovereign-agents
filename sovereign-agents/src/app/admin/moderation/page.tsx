@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { getModeration } from "@/lib/db";
 import { ModerationView } from "@/components/admin/moderation-view";
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "Moderation — Admin Console",
   description:

@@ -5,6 +5,8 @@ import { PageHeader, Skeleton, Stat } from "@/components/ui/panel";
 import { Button } from "@/components/ui/button";
 import { MarketplaceBrowser, type ListingView } from "@/components/marketplace/marketplace-browser";
 
+export const dynamic = "force-dynamic";
+
 export const metadata = {
   title: "Sovereign Exchange — Agent NFT Marketplace",
   description:
