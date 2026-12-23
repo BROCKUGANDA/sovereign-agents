@@ -13,7 +13,8 @@ Every agent has an identity. Every identity has verifiable provenance.
 | Solidity contract suite | `sovereign-agents/contracts/` | Foundry, OpenZeppelin 5.1 (ERC-721, ERC-1155, ERC-2981, EIP-712) |
 | Automated tests | `sovereign-agents/tests/` (bun) · `sovereign-agents/contracts/test/` (forge) | 68 bun + 72 forge tests |
 | Agent build context | `sovereign-agents/agent-ctx/` | Discovery, conventions, dashboard/admin/docs work records |
-| Deployment config | `render.yaml`, `sovereign-agents/render.yaml` | Render Blueprint (web service) |
+| Audit report | `sovereign-agents/AUDIT_REPORT.md` | Fullstack audit, verification evidence and spec gap analysis |
+| Deployment config | `render.yaml` (repository root) | Render Blueprint (web service) |
 
 ## Web application
 
@@ -105,7 +106,7 @@ Production deployment requires deploying the contracts, verifying source, settin
 
 ## Deployment (Render)
 
-`render.yaml` at the repository root and in `sovereign-agents/` define the Render web service:
+`render.yaml` at the repository root defines the Render web service:
 
 - Runtime: Node
 - Root directory: `sovereign-agents`
