@@ -31,6 +31,8 @@ import { METAVERSE_REGIONS } from "@/lib/catalog";
 import { chainNameById } from "@/lib/chain/registry";
 import type { TxRecord } from "@/lib/types";
 import { saveAnvilSnapshot } from "./anvil-state";
+import { getAdapter } from "@/lib/metaverse/adapters";
+import { getAgentAssetState } from "@/lib/assets/state";
 import {
   abiOf,
   contractAddress,
@@ -264,13 +266,31 @@ export async function verifyAndApplyTx(input: VerifyTxInput, actor: string): Pro
       }
       const region = (typeof payload.region === "string" && payload.region) || METAVERSE_REGIONS[0];
       const land = typeof payload.land === "string" && payload.land ? payload.land : undefined;
+      // Ask the real platform adapter to validate + deploy before recording anything.
+      const adapter = getAdapter(platform.id, platform.name);
+      const assetState = getAgentAssetState(agent.id);
+      const validation = await adapter.validateAsset({ platform: platform.id, format: "GLB", cid: assetState.optimizedCid });
+      if (!validation.ok) {
+        return { ok: false, status: 422, title: "Asset not ready for this destination", detail: validation.issues.join(" ") };
+      }
+      const result = await adapter.deployAgent({
+        agentName: agent.name,
+        agentId: agent.id,
+        tokenId: agent.tokenId,
+        manifestCid: assetState.manifestCid,
+        region,
+        land,
+      });
+      if (!result.ok) {
+        return { ok: false, status: 502, title: "Destination rejected the deployment", detail: result.error ?? `${platform.name} adapter failed` };
+      }
       const tx = createTx({
         ...base,
         to: contractAddress("identity"),
         summary: [{ label: "Operation", value: base.title }, { label: "Protocol", value: "Metaverse Deployment Network" }, ...(input.summary ?? [])],
       });
-      const deployment = deployAgent({ agentId, platformId, region, land, txHash: tx.hash });
-      if (!deployment) return { ok: false, status: 409, title: "Deployment failed", detail: "The platform adapter rejected the deployment" };
+      const deployment = deployAgent({ agentId, platformId, region, land, txHash: result.deploymentId, destinationUrl: result.destinationUrl });
+      if (!deployment) return { ok: false, status: 409, title: "Deployment failed", detail: "The deployment could not be recorded" };
       addAudit({ actor, action: "Agent deployed", target: `${agent.name} → ${platform.name} · ${region}`, category: "system", severity: "info" });
       return settled(tx);
     }

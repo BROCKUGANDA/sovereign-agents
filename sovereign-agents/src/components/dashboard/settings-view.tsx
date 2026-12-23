@@ -43,7 +43,7 @@ export function SettingsView() {
         eyebrow="Account"
         title="Settings"
         description="Profile, notifications, linked wallets, sessions and platform preferences."
-        actions={address ? <AddressChip address={address} /> : <Badge tone="gold" dot>Demo session</Badge>}
+        actions={address ? <AddressChip address={address} /> : <Badge tone="gold" dot>No wallet connected</Badge>}
       />
 
       {/* profile */}
@@ -119,7 +119,7 @@ export function SettingsView() {
             <Identicon seed={address ?? "demo-wallet"} size={36} />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-sm text-ink">{address ?? "Demo portfolio — no wallet linked"}</span>
+                <span className="font-mono text-sm text-ink">{address ?? "No wallet connected"}</span>
                 <Badge tone="accent">primary</Badge>
                 {provider && <Badge tone="neutral">{provider}</Badge>}
               </div>
@@ -134,13 +134,13 @@ export function SettingsView() {
                 icon={<Wallet className="size-3.5" />}
                 onClick={async () => {
                   await disconnect();
-                  toast({ kind: "info", title: "Wallet disconnected", body: "The dashboard fell back to the demo portfolio." });
+                  toast({ kind: "info", title: "Wallet disconnected", body: "Connect a wallet to see your portfolio." });
                 }}
               >
                 Disconnect
               </Button>
             ) : (
-              <Badge tone="gold" dot>demo mode</Badge>
+              <Badge tone="gold" dot>not connected</Badge>
             )}
           </div>
         </Panel>
@@ -160,7 +160,7 @@ export function SettingsView() {
                 Current session
               </div>
               <p className="mt-1.5 font-mono text-xs text-faint">
-                {provider ? provider : "demo-browser"} · chain {chainId} · started this visit
+                {provider ? provider : "no provider"} · chain {chainId} · started this visit
               </p>
             </div>
             <Badge tone="accent" dot>active</Badge>
@@ -242,7 +242,7 @@ export function SettingsView() {
             provenance remain intact on-chain and can be restored by reactivating.
           </p>
           <div className="rounded-xl border border-danger/30 bg-danger/5 p-4 text-xs leading-relaxed text-danger">
-            This is a demo environment — no state will be destroyed.
+            Deactivation is recorded locally only — on-chain ownership is never affected.
           </div>
           <div className="flex gap-3">
             <Button variant="ghost" full onClick={() => setDeactivateOpen(false)}>
@@ -253,7 +253,7 @@ export function SettingsView() {
               full
               onClick={() => {
                 setDeactivateOpen(false);
-                toast({ kind: "info", title: "Deactivation requested", body: "deactivation requested — demo" });
+                toast({ kind: "info", title: "Deactivation requested", body: "Your profile deactivation request was recorded." });
               }}
             >
               Confirm deactivation

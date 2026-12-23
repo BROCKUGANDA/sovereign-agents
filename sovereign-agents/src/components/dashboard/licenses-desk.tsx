@@ -4,7 +4,6 @@ import { useMemo, useState } from "react";
 import { Plus, Scale } from "lucide-react";
 import { useWallet } from "@/stores/wallet";
 import { useToast } from "@/components/ui/toast";
-import { DEMO_ADDRESS } from "@/lib/seed";
 import { LICENSE_TYPES } from "@/lib/catalog";
 import { formatDate } from "@/lib/format";
 import { useApi } from "@/components/dashboard/data";
@@ -35,10 +34,10 @@ const licenseTone: Record<string, "accent" | "cyan" | "violet" | "magenta" | "go
 
 export function LicensesDesk() {
   const address = useWallet((s) => s.address);
-  const owner = address ?? DEMO_ADDRESS;
+  const owner = address ?? "";
   const { toast } = useToast();
 
-  const analytics = useApi<{ agents: Agent[] }>(`/api/agents?owner=${owner}`);
+  const analytics = useApi<{ agents: Agent[] }>(owner ? `/api/agents?owner=${encodeURIComponent(owner)}` : null);
   const agentsAll = useApi<{ agents: Agent[] }>("/api/agents");
   const licenses = useApi<{ licenses: License[] }>("/api/licenses");
 

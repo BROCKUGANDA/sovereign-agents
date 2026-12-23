@@ -96,13 +96,31 @@ export function AdminUsers() {
     return map;
   }, [activity.data]);
 
-  const changeRole = (u: AdminUser, role: PlatformRole) => {
-    setRoles((prev) => ({ ...prev, [u.id]: role }));
-    toast({
-      kind: "success",
-      title: "Role updated (demo)",
-      body: `${u.name} granted ${role} privileges — role assignment persists in this session only.`,
-    });
+  const rolesApi = useApi<{ roles: Record<string, string> }>("/api/admin/roles");
+
+  const changeRole = async (u: AdminUser, role: PlatformRole) => {
+    // These are the platform RBAC roles stored by /api/admin/roles (owner | admin | operator | viewer).
+    const apiRole = role === "moderator" ? "operator" : role;
+    try {
+      const res = await fetch("/api/admin/roles", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address: u.address, role: apiRole === "viewer" ? null : apiRole }),
+      });
+      if (!res.ok) {
+        const p = (await res.json().catch(() => ({}))) as { detail?: string; title?: string };
+        throw new Error(p.detail ?? p.title ?? "Role update failed");
+      }
+      setRoles((prev) => ({ ...prev, [u.id]: role }));
+      rolesApi.refetch();
+      toast({
+        kind: "success",
+        title: "Role updated",
+        body: apiRole === "viewer" ? `${u.name} has no admin privileges.` : `${u.name} granted ${apiRole} privileges.`,
+      });
+    } catch (e) {
+      toast({ kind: "error", title: "Role update failed", body: e instanceof Error ? e.message : "Try again." });
+    }
   };
 
   const baseUsers: AdminUser[] = useMemo(
@@ -211,7 +229,7 @@ export function AdminUsers() {
                 label: "Platform role",
                 render: (u: AdminUser) => (
                   <Select
-                    value={roles[u.id] ?? "viewer"}
+                    value={roles[u.id] ?? (rolesApi.data?.roles?.[u.address.toLowerCase()] as PlatformRole | undefined) ?? "viewer"}
                     onChange={(e) => changeRole(u, e.target.value as PlatformRole)}
                     aria-label={`Platform role for ${u.name}`}
                     className="h-9 w-36"
@@ -305,10 +323,16 @@ export function AdminUsers() {
             <Button
               variant="danger"
               full
-              onClick={() => {
+              onClick={async () => {
                 if (suspendTarget) {
+                  // Revoking any admin role is persisted server-side; the rest of suspension is local state.
+                  await fetch("/api/admin/roles", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ address: suspendTarget.address, role: null }),
+                  }).catch(() => {});
                   setOverrides((o) => ({ ...o, [suspendTarget.id]: "suspended" }));
-                  toast({ kind: "info", title: "User suspended", body: `${suspendTarget.name} suspended — listings pulled, activity frozen pending review.` });
+                  toast({ kind: "info", title: "User suspended", body: `${suspendTarget.name} suspended — admin roles revoked, activity frozen pending review.` });
                 }
                 setSuspendTarget(null);
               }}

@@ -9,7 +9,6 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { EthPrice, Identicon } from "@/components/ui/address";
 import { Sparkline } from "@/components/ui/agent-card";
 import { useWallet } from "@/stores/wallet";
-import { DEMO_ADDRESS } from "@/lib/seed";
 import { truncateAddress } from "@/lib/format";
 import { hashSeed } from "@/lib/utils";
 import type { Agent } from "@/lib/types";
@@ -42,7 +41,7 @@ function portfolioSeries(total: number, seed: string): number[] {
 
 export function BalanceBreakdownModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const address = useWallet((s) => s.address);
-  const owner = address ?? DEMO_ADDRESS;
+  const owner = address ?? "";
   const [breakdown, setBreakdown] = useState<Breakdown | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -56,9 +55,11 @@ export function BalanceBreakdownModal({ open, onClose }: { open: boolean; onClos
         fetch("/api/wallet/balance")
           .then((r) => (r.ok ? r.json() : null))
           .catch(() => null),
-        fetch(`/api/analytics?address=${encodeURIComponent(owner)}`)
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null),
+        owner
+          ? fetch(`/api/analytics?address=${encodeURIComponent(owner)}`)
+              .then((r) => (r.ok ? r.json() : null))
+              .catch(() => null)
+          : Promise.resolve(null),
       ]);
 
       if (balRes) next.balance = ((balRes as { balanceEth?: number }).balanceEth ?? null) ?? null;
@@ -72,7 +73,7 @@ export function BalanceBreakdownModal({ open, onClose }: { open: boolean; onClos
       }
 
       /* fallback — estimate holdings from owned agents at last sale value */
-      if (next.holdings === null) {
+      if (next.holdings === null && owner) {
         const ag = await fetch(`/api/agents?owner=${encodeURIComponent(owner)}`)
           .then((r) => (r.ok ? r.json() : null))
           .catch(() => null);
@@ -163,7 +164,7 @@ export function BalanceBreakdownModal({ open, onClose }: { open: boolean; onClos
                 </div>
                 <Sparkline data={series} className="mt-3" color="var(--color-accent)" height={44} />
                 <p className="mt-2 font-mono text-[9px] uppercase leading-relaxed tracking-[0.16em] text-faint">
-                  demo trend · anchored to the current portfolio value
+                  derived trend · anchored to the current portfolio value
                 </p>
               </div>
             )}

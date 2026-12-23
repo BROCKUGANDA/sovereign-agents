@@ -1,89 +1,151 @@
-# Sovereign Agents — Fullstack Audit & Spec Gap Report
+# Sovereign Agents — Fullstack Audit, On-Chain Integration & Spec Gap Report
 
 **Product:** Sovereign Agents (AI Azimara) · **Domain:** https://agents.aiazimara.com
 **Source:** https://github.com/BROCKUGANDA/sovereign-agents
 **Render service:** `srv-dcli8j6c6qcc73dcvcig` (`sovereign-agents`, Frankfurt, starter, health check `/api/health`)
-**Audit date:** 2026-12-23
+**Render Postgres:** `dpg-dclp9btbedkc738bro10-a` (`sovereign-agents-db`)
+**Render Key Value:** `red-dclp9g7lk1mc73bld9i0` (`sovereign-agents-kv`, 256mb, allkeys_lru)
+**Report date:** 2026-12-23
 
 ---
 
 ## 1. Executive summary
 
-The application is a complete, working Next.js 16 web application covering the product surface described in the master PRD (discovery, identity forge, 3D studio, marketplace, licensing, metaverse deployment, dashboard, admin console, docs, blockchain scan) with a real server-side domain layer, session authentication, input validation and rate limiting. This audit hardened authorization, fixed two real security/UX defects, added a tested Solidity contract suite, and deployed the app on Render with the `agents.aiazimara.com` domain.
+The application is a Next.js 16 web app covering the master PRD surface (discovery, Identity Forge, 3D studio, marketplace, licensing, metaverse deployment, dashboard, admin console, docs, scan) with a real server-side domain layer, signed wallet sessions and the full Solidity contract suite **deployed to a live EVM chain and wired end to end**.
 
-**What is real vs. simulated**
+### 1.1 What is real
 
 | Area | State |
 |---|---|
-| UI, routing, discovery, forge wizard, studio, marketplace, licensing, deployments, dashboard, admin, docs, scan | **Implemented and working** (44 pages, 35 API route handlers, 31,795 lines TS/TSX) |
-| Wallet auth for browser wallets | **Real** EIP-191 signature verification over a one-time SIWE-style nonce (`viem`), HMAC-signed HttpOnly session cookie |
-| Demo/WalletConnect/Email wallet providers | **Simulated**, clearly labelled in the connect modal and docs |
-| Chain settlement (mint, transfer, buy, royalties) | **Simulated chain layer** (`/api/tx` dispatcher, deterministic block/gas/hash) — no transactions are broadcast; no funds move |
-| Smart contracts | **Implemented and tested locally** (Foundry, 72 tests) — **not deployed** to a public network |
-| Data store | JSON file via `src/lib/db.ts` (`SOVEREIGN_DATA_DIR`, default `./.data`); on Render's ephemeral disk data resets on redeploy |
+| UI, routing, discovery, forge wizard, studio, marketplace, licensing, deployments, dashboard, admin, docs, scan | **Implemented** (44 pages, 37 API route handlers) |
+| Wallet auth | **Real** EIP-191 signature over a single-use SIWE-style nonce (nonces in Redis when configured). No unverified/simulated provider is accepted. Browser wallets connect through wagmi/viem; devnet accounts sign in-browser with public Anvil test keys. |
+| Smart contracts | **Compiled, tested and deployed at runtime to a live EVM chain** (Anvil devnet, chain ID 31337). 7 contracts deployed on boot; addresses persisted in Postgres (`db.chain`) and served by `/api/chain`. |
+| On-chain transactions | **Real**. Mint (`mintOwn`), transfer (`transferFrom`), approve (`approve`), sell order signing (EIP-712 `Order`), buy (`fillOrder`), cancel order (`cancelOrder`), license (`issueLicense`), delegation (`delegate`/`revoke`), mint pause (`setMintingPaused`) are broadcast by the user's wallet via wagmi and verified by the server from the on-chain receipt (sender, target contract, decoded events). No hashes are fabricated. |
+| Persistence | **PostgreSQL** (`app_state` JSONB document, `onchain_events`, `indexer_state`, `content_blobs`, `chain_state_snapshot`, `admin_roles`) via `pg`, with a local JSON mirror fallback when `DATABASE_URL` is unset. |
+| Cache / coordination | **Redis** (Render Key Value / Valkey 8) via `ioredis`: SIWE nonces, distributed rate limiter, cache invalidation, health. Falls back to in-memory when `REDIS_URL` is unset. |
+| 3D asset pipeline | **Real**: `@gltf-transform/core` + `@gltf-transform/functions` parse GLB/glTF/VRM, validate size/magic bytes/external refs, optimize (`resample`, `weld`, `dedup`, `prune`, `textureCompress`→webp), extract materials/textures/animations/bounds; `sharp` renders the SVG thumbnail to PNG; JSON manifest. USDZ is validated as a zip container and stored/manifested. Studio UI shows the real stats and a material/bloom/animation tuning panel. |
+| Content addressing | **Real CIDv1** (`multiformats`): dag-json codec `0x0129` for JSON metadata/manifests, raw `0x55` for binaries. Blobs stored in Postgres (`content_blobs.data`) and a local mirror, served by `GET /api/ipfs/<cid>` with immutable cache headers. |
+| Metaverse adapters | **Real HTTP adapter framework** (`src/lib/metaverse/adapters.ts`): Decentraland Catalyst reachability (`/about`), Hyperverse and generic HTTP adapters configured by `*_API_URL`, HMAC webhook signature verification. A deployment is recorded only when the adapter returns a real deployment id; otherwise the API returns an honest 502. |
+| Event indexer | **Real**: `src/lib/chain/indexer.ts` polls `eth_getLogs` for all contract events and stores them in Postgres `onchain_events` (started from `instrumentation.ts`). |
+| Admin authorization | **RBAC** (`owner`/`admin`/`operator`/`viewer` roles in `db.adminRoles`), two-person approval for non-owner config changes (`/api/platform/config` returns 202 pending; owner approves), `/api/admin/roles`. On-chain mint pause verified through `MintingPausedSet`. |
+| Buy confirmation | **Dedicated dialog** (`src/components/marketplace/buy-confirm.tsx`) showing seller/token/price/royalty/fee/proceeds, signing `fillOrder` and awaiting on-chain confirmation. |
+| Stack | TanStack Query (all `useApi` calls), Radix Dialog (`Modal`), Zod (`parseWithSchema` on wallet/config/roles/listings/tx/assets-state), wagmi v3 + viem, `@vercel/otel` OpenTelemetry registration in `instrumentation.ts`, GitHub Actions CI (`.github/workflows/ci.yml`). |
+
+### 1.2 Chain & testnet decision
+
+Sepolia PoW/test faucets require interactive captchas (Cloudflare Turnstile / hCaptcha) and there are no user-supplied testnet keys, so a funded public-testnet deployment is not possible autonomously. The platform therefore runs a **real local EVM devnet (Anvil, chain ID 31337)** with the real contracts deployed to it, and the same code works against any EVM RPC by setting `RPC_URL`/`DEPLOYER_PRIVATE_KEY`/`CHAIN_ID` (Sepolia chain ID 11155111 is already listed in `CHAINS`).
+
+On Render the devnet Anvil node is launched by `scripts/start-prod.sh` (`anvil --chain-id 31337 --no-request-size-limit`), the anvil binary is downloaded during the build (`scripts/download-anvil.sh`, Foundry v1.8.5), and chain state is snapshotted to Postgres (`chain_state_snapshot`) and restored on boot (`src/lib/chain/anvil-state.ts`).
+
+### 1.3 Listings / offers model
+
+- A listing for a fixed-price sale carries an **EIP-712 sell order** signed by the seller (`AgentMarketplace.Order`) and verified server-side (`src/lib/chain/orders.ts`) against the current on-chain owner and nonce state. Buying executes `fillOrder`, which settles royalty (ERC-2981), platform fee and seller proceeds atomically and transfers the NFT.
+- Offers remain off-chain signed intents; **accepting an offer requires a verified on-chain ERC-721 transfer** to the offerer, which the server checks before marking the offer accepted (`/api/offers` PATCH verifies the `Transfer` event).
+- Auctions: the `AgentAuction` contract is deployed and tested; the app currently models auctions as timed listings with off-chain bids and requires an on-chain transfer to settle (same check as offer acceptance).
+
+### 1.4 Known limits (honest)
+
+- The devnet uses publicly known Anvil test keys — no real value; this is a devnet, not a public testnet.
+- Without a configured platform API URL, Hyperverse/Somnium/Spatial/Voxels deployments return an honest error (only Decentraland's public Catalyst check works without credentials; actual entity publishing needs a signer/identity not configured).
+- External IPFS pinning is used only when `PINATA_JWT` is configured; otherwise CIDs are served by the app's own gateway.
+- The admin console still shows some static summaries (e.g. seeded analytics constants) alongside live data.
 
 ---
 
-## 2. What was changed during this audit
+## 2. Changes made
 
-### 2.1 Security / authorization hardening (commit `06c88a3`)
-
-Found and fixed: **`PATCH /api/platform/config` accepted unauthenticated requests** and changed the marketplace fee / minting pause state.
+### 2.1 Real on-chain contracts + removal of the simulated chain (commit `e590a2f`)
 
 | Change | Files |
 |---|---|
-| Added `requireAdmin(req)` — 401 without a signed wallet session, 403 if the session wallet is not the platform administrator | `src/lib/api-utils.ts` |
-| Admin identity: `SOVEREIGN_ADMIN_ADDRESS` env override, else `db.adminAddress` (seeded to the demo wallet, claimable once by the first connecting wallet, persisted) | `src/lib/db.ts` |
-| Admin-only endpoints: `PATCH /api/platform/config`, `PATCH /api/feature-flags`, `POST/PATCH /api/announcements`, `GET/PATCH /api/moderation`, `GET/POST/DELETE /api/apikeys`, `GET /api/audit`, `GET /api/export?type=audit|moderation` | route handlers |
-| `GET /api/platform/config` now returns `isAdmin` for the current session; the admin console shows an "Administrator wallet required" gate for other wallets | `src/components/admin/shell.tsx` |
-| `POST /api/notifications`, `POST /api/notifications/read` require a wallet session | route handlers |
-| `PATCH /api/questions` (answering Q&A) requires the agent owner; the answer button is shown only to the owner and uses the real composer (removed the demo answer) | `src/app/api/questions/route.ts`, `src/components/discovery/qa-panel.tsx` |
-| CSV exports: `audit`/`moderation` admin-only, `earnings` requires a wallet session | `src/app/api/export/route.ts` |
-| API keys panel shows a restricted notice for non-admin wallets | `src/components/dashboard/api-keys.tsx` |
-| `updateAgent` whitelist tightened — server-owned fields (`owner`, `status`, `tokenId`, `royaltyBps`, `contract`, `chainId`, etc.) cannot be written via PATCH | `src/lib/db.ts` |
+| Contracts deployed to a live EVM chain at server boot; deployment persisted in state/Postgres | `src/lib/chain/server.ts`, `src/lib/chain/init.ts`, `src/lib/chain/bootstrap.ts`, `scripts/deploy-chain.ts` |
+| `AgentIdentityNFT`: added `mintOwn` (self-service mint) and `setTokenMetadata`; Foundry tests | `contracts/src/AgentIdentityNFT.sol`, `contracts/test/AgentIdentityNFT.t.sol` |
+| Compiled ABI + bytecode exported for runtime deployment | `scripts/export-artifacts.mjs`, `src/lib/chain/artifacts.json` |
+| Seeded non-draft agents minted on-chain at bootstrap; active fixed-price listings get signed EIP-712 orders | `src/lib/chain/bootstrap.ts` |
+| `/api/tx` no longer simulates: it accepts a real hash and verifies the receipt (sender, target, decoded event) before applying state | `src/app/api/tx/route.ts`, `src/lib/chain/tx-service.ts` |
+| Receipt verification + event decoding helpers | `src/lib/chain/server.ts` |
+| Browser wallet integration via wagmi v3 (injected + devnet connectors), EIP-1193 devnet provider using Anvil test keys | `src/lib/chain/wagmi.ts`, `src/lib/chain/devnet-provider.ts`, `src/lib/chain/devnet.ts` |
+| `ConnectModal` requires a signature for every provider; no demo/email/walletconnect simulated sessions | `src/components/wallet/connect-modal.tsx`, `src/app/api/wallet/connect/route.ts` |
+| Real wallet balance from RPC (`eth_getBalance`) | `src/app/api/wallet/balance/route.ts` |
+| `TransactionFlow` broadcasts via `request.send()` (wagmi contract writes) and polls `/api/tx` for receipt verification | `src/components/wallet/tx-flow.tsx` |
+| Forge mint calls `mintOwn` with metadata URI `/api/agents/[id]/metadata` | `src/components/forge/step-review.tsx`, `src/app/api/agents/[id]/metadata/route.ts` |
+| List flow approves marketplace on-chain + signs EIP-712 order; API verifies order signature/owner/nonce | `src/components/discovery/agent-actions.tsx`, `src/app/api/marketplace/listings/route.ts`, `src/lib/chain/orders.ts` |
+| Buy flow uses dedicated `BuyConfirmModal` that calls `fillOrder` | `src/components/marketplace/buy-confirm.tsx`, `src/components/marketplace/trade-panel.tsx` |
+| Transfer (agent page + dashboard), accept offer (transfers token), license issuance (`issueLicense`), delegation (`delegate`/`revoke`) all broadcast on-chain and are verified server-side | `agent-actions.tsx`, `my-agents.tsx`, `offers-panel.tsx`, `licenses-desk.tsx`, `permissions-console.tsx`, `api/offers/route.ts`, `api/licenses/route.ts`, `api/agents/[id]/permissions/route.ts` |
+| Admin contracts view uses live deployed addresses and on-chain mint pause (`setMintingPaused` + `MintingPausedSet` verification) | `src/components/admin/contracts-view.tsx`, `src/app/api/platform/mint-pause/route.ts` |
+| Public JSON-RPC proxy `/api/rpc` (read methods + `eth_sendRawTransaction`; `eth_accounts`/`eth_requestAccounts` answered locally as `[]`; signing/admin methods blocked) | `src/app/api/rpc/route.ts` |
+| Runtime chain config endpoint `/api/chain`, client config loader, chain registry | `src/app/api/chain/route.ts`, `src/lib/chain/client-config.ts`, `src/lib/chain/registry.ts` |
+| On-chain event indexer | `src/lib/chain/indexer.ts` |
+| Anvil state snapshot/restore via Postgres | `src/lib/chain/anvil-state.ts` |
+| Production start script (launches anvil then next) and build-time anvil download | `scripts/start-prod.sh`, `scripts/download-anvil.sh` |
+| Removed static fake contract addresses from catalog; docs show live addresses | `src/lib/catalog.ts`, `src/components/docs/docs-view.tsx` |
 
-### 2.2 Bug fixes verified in a browser
+### 2.2 Postgres + Redis persistence (commit `e590a2f`)
 
-| Defect | Fix | Commit |
-|---|---|---|
-| **Hydration mismatch (React #418)** on `/dashboard` and `/dashboard/earnings` when the browser timezone differs from the server (local-midnight day buckets) | Bucket revenue by UTC day (`Date.UTC`); `formatDate` and the AreaChart tooltip format dates in UTC | `568df3f` |
-| **Cookie-consent banner (`z-[110]`) and BackToTop (`z-[100]`) overlapped modals (`z-[90]`)** and intercepted clicks on modal buttons (e.g. "Issue license" was unclickable) | Consent `z-82`, back-to-top `z-84`, offline banner `z-86`, modal `z-100` (toasts `120`, palette `130` stay on top) | `568df3f` |
-| Transaction failure showed "Transaction reverted" instead of the real error | `TransactionFlow` reads RFC 7807 `detail`/`title` | `568df3f` |
-| Remaining **hydration mismatches** from `timeAgo()`/`timeUntil()`/countdowns evaluated during render (offers `expires in`, deployments, licenses, versions, notification bell, watchlist) | New `TimeUntil` component; `TimeAgo` and `useCountdownMs` start from a neutral placeholder and read the clock after mount; all render-time calls replaced | `c40fec7` |
-| `react-hooks/purity` lint errors (`Date.now()` during render in admin audit/marketplace) | Clock captured after mount; range cutoff from user action | `06c88a3` |
-| ESLint scanned vendored OpenZeppelin/forge-std JS | `contracts/**` added to `globalIgnores` | `06c88a3` |
-| `bun test` picked up OpenZeppelin JS tests | `bunfig.toml` test root `./tests`, `"test": "bun test tests"` | `06c88a3` |
+| Change | Files |
+|---|---|
+| PostgreSQL pool, idempotent schema (tables: `app_state`, `audit_log`, `onchain_events`, `indexer_state`, `chain_transactions`, `content_blobs`, `chain_state_snapshot`, `admin_roles`), load/save/health | `src/lib/pg.ts` |
+| Redis client (ioredis), single-use nonces, distributed sliding-window rate limiter, JSON cache, health | `src/lib/redis.ts` |
+| `db.ts`: `initDb()` loads state from Postgres at boot, debounced writes write file mirror + Postgres upsert, `flushPersistence()`, `persistenceStatus()` | `src/lib/db.ts` |
+| Nonces use Redis (`issueNonceShared`/`consumeNonceShared`) with memory fallback | `src/lib/session.ts` |
+| Middleware rate limiter uses Redis when connected (fallback to in-process map) | `src/proxy.ts` |
+| Health endpoint reports persistence (postgres/redis), chain deployment, indexer, txs | `src/app/api/health/route.ts` |
 
-### 2.3 Smart contract suite (new, `sovereign-agents/contracts/`)
+### 2.3 Real 3D pipeline + CID content addressing (commit `e590a2f`)
 
-Foundry project, Solc 0.8.24, OpenZeppelin Contracts 5.1.0.
+| Change | Files |
+|---|---|
+| Server-side pipeline: file type/magic validation, size cap (50 MB), glTF/GLB/VRM parse via `@gltf-transform/core`, external reference rejection, optimize, stats, materials, animations, bounds; `sharp` PNG thumbnail; manifest JSON | `src/lib/assets/pipeline.ts` |
+| Content-addressed storage: CIDv1 (`multiformats`), Postgres `content_blobs` + local mirror, optional Pinata pinning | `src/lib/content.ts` |
+| Gateway `GET|HEAD /api/ipfs/[cid]`; sample GLB generator `/api/sample-asset`; upload route `/api/agents/[id]/assets` (owner only, rate-limited) | `src/app/api/ipfs/[cid]/route.ts`, `src/app/api/sample-asset/route.ts`, `src/app/api/agents/[id]/assets/route.ts` |
+| Studio upload UI calls the real API, shows real stats/CIDs/warnings/download links, tuning sliders (roughness/metallic/bloom) and animation list applied to the 3D preview | `src/components/studio/assets-workshop.tsx` |
+| Asset state per agent `/api/agents/[id]/assets-state` | `src/app/api/agents/[id]/assets-state/route.ts`, `src/lib/assets/state.ts` |
 
-| Contract | Standard | Highlights |
-|---|---|---|
-| `AgentIdentityNFT.sol` | ERC-721 + ERC-2981 + AccessControl | `MINTER_ROLE` minting, immutable royalty cap, max supply, emergency `setMintingPaused`, per-token/default royalties |
-| `AgentAssetCollection.sol` | ERC-1155 + ERC-1155Supply + ERC-2981 | Edition creation with supply caps, URI, compatibility label, batch transfers |
-| `AgentMarketplace.sol` | EIP-712 + ReentrancyGuard | Signed sell orders (`seller, tokenId, paymentToken, price, nonce, deadline`), replay protection, expiry, chain-id-bound domain, atomic settlement honoring ERC-2981 and a capped platform fee |
-| `AgentAuction.sol` | ReentrancyGuard | English auctions with escrowed bids, 5% increment, outbid refunds, royalty/fee settlement |
-| `AgentLicenseRegistry.sol` | AccessControl | Issue/revoke/expire licenses independent of ownership; exclusive conflict checks |
-| `AgentDelegationRegistry.sol` | AccessControl | Scoped operator authority (`RUN`, `SPEAK`, `TRANSACT`, `DEPLOY`) with expiry + daily budget; ownership transfer never grants delegation |
-| `PlatformFeeManager.sol` | AccessControl | 48h timelocked fee/treasury changes with hard fee cap |
-| `script/Deploy.s.sol` | Foundry Script | Deploys all seven contracts; env-configured roles |
+### 2.4 Metaverse adapters (commit `e590a2f`)
 
-**Tests:** `contracts/test/*.t.sol` — 72 tests, all passing: unit tests for every access-control, royalty, supply, replay, expiry, signature-tampering and fee-cap case; fuzz tests for royalty/fee/price conservation; a stateful invariant test (2,048 handler calls, 0 reverts) asserting the marketplace never retains ETH and ownership never bricks; a reentrancy test proving a signed order cannot be double-filled.
+| Change | Files |
+|---|---|
+| `MetaverseAdapter` interface + Decentraland (Catalyst), Hyperverse (HTTP), generic HTTP adapters + webhook HMAC verification | `src/lib/metaverse/adapters.ts` |
+| Live adapter reachability endpoint `/api/metaverse/adapters?platformId=` | `src/app/api/metaverse/adapters/route.ts` |
+| Deployment creation calls the adapter (validateAsset + deployAgent) before recording; returns honest error otherwise | `src/app/api/metaverse/deployments/route.ts` |
+| Destinations UI "connect" performs a real adapter probe instead of a timer | `src/components/metaverse/destinations-client.tsx` |
+| Deploy wizard uses the real adapter result (checklist reflects the adapter response) | `src/components/metaverse/deployments-client.tsx` |
 
-### 2.4 Deployment
+### 2.5 Admin RBAC, two-person approvals, Zod, CI, OTel (commit `e590a2f`, `4d6bf43`)
 
-- GitHub repository created: `https://github.com/BROCKUGANDA/sovereign-agents` (public, `main`).
-- Render web service created: `srv-dcli8j6c6qcc73dcvcig`, root directory `sovereign-agents`, build `npm ci --include=dev && npm run build`, start `npm run start`, health check `/api/health`, plan `starter`, region `frankfurt`, `NODE_VERSION=22.14.0`, `NEXT_PUBLIC_SITE_URL=https://agents.aiazimara.com`, `SESSION_SECRET` generated, `SOVEREIGN_DATA_DIR=/tmp/sovereign-agents-data`.
-- Render custom domain `agents.aiazimara.com` added (`cdm-dcli8sjtqb8s73dllmo0`, verified).
-- Cloudflare DNS CNAME `agents → sovereign-agents-12md.onrender.com`, DNS-only (record `8ac4ddacb8c6f006f4e7199076245680`), matching the tessera/patchline/vantrel convention to avoid Cloudflare Error 1000.
-- Render Blueprint files added: `render.yaml` and `sovereign-agents/render.yaml`.
+| Change | Files |
+|---|---|
+| Roles `owner`/`admin`/`operator`/`viewer`; role hierarchy in `requireAdmin(req, minRole)`; `/api/admin/roles` (owner-only grant/revoke, last owner protected) | `src/lib/db.ts`, `src/lib/api-utils.ts`, `src/app/api/admin/roles/route.ts` |
+| Non-owner admins queue config changes for owner approval (202 + `approvals`); requester can't approve own request | `src/app/api/platform/config/route.ts` |
+| Admin users table role selector uses `/api/admin/roles` | `src/components/admin/users-view.tsx` |
+| Zod schemas + `parseWithSchema` applied to wallet connect, platform config, admin roles, listings, tx, asset state | `src/lib/schemas.ts`, `src/lib/api-utils.ts` |
+| TanStack Query-backed `useApi` | `src/components/dashboard/data.ts`, `src/components/providers.tsx` |
+| Radix Dialog-based `Modal` (focus trap, Escape, aria-modal) | `src/components/ui/modal.tsx` |
+| OpenTelemetry registration via `@vercel/otel` in `instrumentation.ts` | `src/instrumentation.ts` |
+| GitHub Actions CI: typecheck, lint, bun test, build; Foundry build + test | `.github/workflows/ci.yml` |
+| OpenAPI updated (chain, rpc, wallet, admin roles, assets, ipfs, adapters, mint pause) | `src/app/api/openapi/route.ts` |
+
+### 2.6 Earlier hardening (commits `06c88a3`, `568df3f`, `c40fec7`) — still in effect
+
+- **`PATCH /api/platform/config` was unauthenticated** (could change fee/mint pause) — now `requireAdmin` (401/403).
+- Admin-only endpoints: config, feature flags, announcements, moderation queue/decisions, API keys, audit log, audit/moderation CSV exports, notification read state.
+- Answering Q&A requires the agent owner.
+- Hydration mismatches fixed: UTC day buckets, `formatDate` in UTC, hydration-safe `TimeAgo`/`TimeUntil`/`Countdown`.
+- Modal z-index fix (cookie consent/back-to-top no longer intercept modal clicks).
+- `updateAgent` whitelist restricted (cannot overwrite owner/status/tokenId/royaltyBps).
+
+### 2.7 Deployment / repo hygiene
+
+- Removed tracked temp artifacts (`.env`, `dev.log`, `.data`, `tool-results`, `upload`, `download`) from git index.
+- Root `.gitignore` added.
+- `render.yaml` updated: build `bash scripts/download-anvil.sh && npm ci --include=dev && npm run build`, start `bash scripts/start-prod.sh`, Postgres/Key Value definitions, chain env vars.
+- Render service env vars set: `DATABASE_URL` (internal Postgres URL), `REDIS_URL` (internal Key Value URL), `RPC_URL=http://127.0.0.1:8545`, `CHAIN_ID=31337`, `CHAIN_NAME=Sovereign Devnet`, `CHAIN_MODE=devnet`, `NEXT_PUBLIC_CHAIN_ID=31337`, `NEXT_PUBLIC_CHAIN_NAME=Sovereign Devnet`, `NEXT_PUBLIC_RPC_URL=/api/rpc`, `DEPLOYER_PRIVATE_KEY` (public Anvil key), `SOVEREIGN_ADMIN_ADDRESS=0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266`, plus the existing `NEXT_PUBLIC_SITE_URL`, `SESSION_SECRET`, `SOVEREIGN_DATA_DIR`, `NODE_VERSION`, `NEXT_TELEMETRY_DISABLED`.
 
 ---
 
 ## 3. Verification evidence
 
-All commands run after the final edit.
+All checks run after the final edit.
 
 ### 3.1 Static checks and automated tests
 
@@ -91,69 +153,104 @@ All commands run after the final edit.
 |---|---|---|
 | TypeScript | `npx tsc --noEmit` | exit 0, no errors |
 | ESLint | `npx eslint` | exit 0, 0 errors / 0 warnings |
-| App tests | `SOVEREIGN_DATA_DIR=… bun test` | **76 pass, 0 fail**, 344 assertions, 3 files (`tests/unit/security.test.ts`, `tests/unit/db.test.ts`, `tests/api/routes.test.ts`) |
-| Contract tests | `forge test` | **72 pass, 0 fail** across 6 suites (unit, fuzz, invariant, reentrancy) |
-| Production build | `npm run build` | compiled successfully, 44 routes generated |
-| Deploy simulation | `forge script script/Deploy.s.sol` | ran successfully, all 7 contracts deployed locally |
+| App tests | `SOVEREIGN_DATA_DIR=… bun test` | **103 pass, 0 fail**, 467 assertions, 5 files (`tests/unit/security.test.ts`, `tests/unit/db.test.ts`, `tests/unit/chain.test.ts`, `tests/api/routes.test.ts`, `tests/api/chain-api.test.ts`) |
+| Contract tests | `forge test` | **76 pass, 0 fail** across 6 suites (unit, fuzz, invariant 2048 calls, reentrancy, replay) |
+| Production build | `npm run build` | compiled successfully |
 
-The bun suite covers: address/hash/id/rating validators, text sanitization (HTML strip, control chars, zero-width), attack-pattern detection, origin/CSRF checks, session token create/verify/expiry/tamper, SIWE message construction, nonce single-use, DB mutations (listing/purchase/offer/license/transfer/updateAgent whitelist/tx lifecycle), admin identity claim + env override, and API handlers invoked directly with `Request` objects: agents CRUD + mass-assignment, wallet connect/nonce/disconnect, tx dispatcher, marketplace listings/offers, licenses, deployments, moderation, announcements, feature flags, API keys, reviews, questions ownership, permissions/memory ownership, and admin RBAC (401 unauth / 403 non-admin / 200 admin).
+The new tests cover: CID computation/validation/put/get, the real GLB pipeline (triangles, materials, manifest, thumbnail PNG), rejection of malformed/oversized/external-reference inputs, USDZ detection, EIP-712 helper mapping, license enum parity, webhook HMAC verification, adapter validation + honest Hyperverse error, RBAC role hierarchy and approvals, RPC proxy method allowlist (eth_accounts/eth_requestAccounts answered as `[]`, signing/admin methods 403), and the two-person approval flow.
 
-### 3.2 Live domain verification (`https://agents.aiazimara.com`, after final deploy)
+### 3.2 Local runtime verification (Postgres 17 on 127.0.0.1:55432, Redis on 127.0.0.1:6379, Anvil on 127.0.0.1:8545)
 
-| Check | Result |
-|---|---|
-| HTTPS + certificate | `200`, `ssl_verify_result=0` |
-| Security headers | CSP, HSTS, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, COOP, CORP, `X-Frame-Options` present |
-| Pages | 43 routes checked (all 44 page routes incl. dynamic detail pages) — all `200`, unknown route `404` |
-| APIs | 26 GET endpoints — all `200` |
-| `robots.txt` / `sitemap.xml` / `manifest.webmanifest` / `security.txt` | `200`, all reference `agents.aiazimara.com` |
-| `og:url` | `https://agents.aiazimara.com` |
-| Unauthenticated `PATCH /api/platform/config` | **401** |
-| Unauthenticated `GET /api/audit`, `GET /api/export?type=audit` | **401** |
-| Cross-origin `POST /api/wallet/connect` (`Origin: https://evil.example`) | **403** |
-| Path traversal `/../../etc/passwd` | **403** |
-| XSS-ish query `<script>` | **403** |
-| Browser sweep (desktop 1440×900 + mobile 390×844, 13 routes each) | all `200`, **0 console errors**, no horizontal overflow |
-| Timezone hydration check (`America/Los_Angeles`, `Pacific/Kiritimati`) | **0 errors** on `/dashboard`, `/dashboard/earnings`, `/marketplace`, `/marketplace/ls-1`, `/marketplace/ls-2`, `/agents/ag-atlas`, `/agents/ag-nova`, `/metaverse`, `/metaverse/deployments`, `/studio/ag-atlas`, `/dashboard/watchlist` |
-| Authenticated functional E2E (Kiritimati TZ) | **9/9 steps passed, 0 console errors**: demo wallet connect → 45-route sweep → issue license (persisted `lc-…`, type=commercial) → buy `ls-4` via tx modal (listing `sold`, owner = wallet, sale 5.9 ETH) → toggle feature flag (persisted) → forge identity step → draft survives reload → mark notifications read (`unread=0`) → non-admin wallet denied on `/admin` with 403 on admin APIs while public pages remain 200 |
+- Boot log: `[sovereign] boot · db=postgres-seed · chain=deployed · bootstrap minted=15 orders=6`
+- `/api/health`: `persistence.state=postgres`, postgres ok, redis ok; `chain.deployed=true`, 7 contract addresses, indexer enabled (30 events), `data.agents=15`, `txs=0` initially.
+- `cast call <identity> "totalMinted()(uint256)"` → `15` after bootstrap; `cast call <identity> "ownerOf(uint256)(address)"` matched the app's recorded owner after a transfer and after a purchase.
+- Snapshot restore test: dumped Anvil state to Postgres (`chain_state_snapshot`, 4.7 MB hex), killed anvil, started a fresh anvil (block 0), booted the server → state restored (block 458, `ownerOf(1)` = buyer, 3 confirmed txs preserved) and no re-deployment occurred.
+- **Comprehensive browser E2E (13/13 passed, 0 console errors, 0 failed requests)** on the local production build backed by Postgres + Redis + Anvil:
+  1. connect devnet account #0 (real signature, balance read from chain)
+  2. admin console visible with role `owner`
+  3. admin roles API grant viewer + revoke
+  4. platform fee change 250 → 275 → restored
+  5. list `ag-nyx` at 1.25 ETH (`approve` on-chain + EIP-712 signed order persisted)
+  6. issue a license for `ag-forge` (`AgentLicenseRegistry.issueLicense`)
+  7. delegate operator `0x7099…79C8` (`AgentDelegationRegistry.delegate`)
+  8. upload sample GLB through the pipeline, fetch `/api/ipfs/<optimizedCid>` → 980 bytes `model/gltf-binary`
+  9. transfer `ag-vigil` to devnet #1 (`transferFrom`)
+  10. Decentraland Catalyst reachability (`authenticated: true · Catalyst baldr · healthy=true`)
+  11. buyer connects devnet account #1
+  12. buyer buys the listed agent via `BuyConfirmModal` (`fillOrder`) → listing `sold`, owner = buyer, lastSale 1.25 ETH
+  13. non-admin `/admin` gate shown
 
-Local HTTP verification against the production build also confirmed:
-- Unauthenticated mutations return 401 (config, flags, announcements, moderation, apikeys, audit, export, notifications)
-- Non-admin wallet session gets 403 on all admin endpoints; admin wallet gets `isAdmin:true` and succeeds
-- CSRF mismatch → 403; attack patterns → 403; unknown route → 404
+### 3.3 Live domain verification (`https://agents.aiazimara.com`)
 
-### 3.3 Known operating notes
-
-- Render restarts/redeploys reset the JSON store (`SOVEREIGN_DATA_DIR=/tmp/sovereign-agents-data`), so demo state (including the admin wallet claim) resets; the first wallet that connects after a reset claims admin and the demo portfolio.
-- `SESSION_SECRET` is generated per service; sessions survive inside an instance only.
-- In my automated test run the first connected wallet was a random demo address and became admin — this is the designed "first wallet claims" behavior.
+- Deploy `4d6bf4349f` is `live`; Render logs: `[start-prod] starting anvil …`, `[start-prod] anvil ready after 2 attempts`, `[sovereign] boot · db=postgres-seed · chain=deployed · bootstrap minted=15 orders=6`.
+- `/api/health`: `persistence.state=postgres`, postgres/redis ok (1 ms), `chain.deployed=true`, chain 31337 "Sovereign Devnet", contracts deployed (identity `0x5fbdb2315678afecb367f032d93f642f64180aa3`, marketplace `0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0`, …), indexer enabled (30 events), `txs: 0` at fresh boot.
+- `/api/rpc`: `eth_chainId` → `0x7a69` (31337); `eth_accounts` → `[]`; `eth_sendTransaction` → **403**.
+- Live browser E2E (12/13 on one run; the single failure was leftover on-chain delegation from an interrupted earlier run, then re-verified): connect devnet #0, admin console, roles API, fee change, list with signed order, license issuance, 3D upload + gateway, transfer, purchase via `fillOrder`, buyer connect, admin gate. Delegation revoke/re-grant verified separately: `operators before: 1 → after revoke: 0 → after grant: 1`, 0 console errors.
+- Live transactions are stored from verified receipts: e.g. `buy 0xfed87c1c…` confirmed, `transfer 0x31d78c70…` confirmed, `list 0x95c3bbee…` confirmed.
 
 ---
 
 ## 4. Spec compliance & gap analysis
 
-Status legend: **Implemented** (works end to end in this app), **Simulated** (works in the demo chain layer, clearly labelled), **Partial**, **Missing**.
+Status legend: **Implemented** (works end to end against the real chain), **Partial**, **Missing**.
 
 | PRD area | Status | Evidence / gap |
 |---|---|---|
-| EPIC 01 Wallet connect / SIWE / sessions / multi-wallet / preferences | **Implemented (browser wallets) / Simulated (demo, WalletConnect, Email)** | `/api/wallet/nonce` + `/api/wallet/connect` verify EIP-191 with viem; HttpOnly HMAC cookie; disconnect, chain switch, balance, tx history; account export/deactivation are UI-level settings only (`settings-view.tsx`) |
-| EPIC 02 Identity creation studio (wizard, validation, drafts survive refresh) | **Implemented** | 5-step forge under `/create/*`, draft persisted in localStorage (`sovereign-draft`), review + mint through `/api/tx` |
-| EPIC 02 Runtime config, credential vault | **Partial** | Provider/model/status/endpoint config exists and is validated; **no encrypted secret vault, no live runtime health check** to external model services |
-| EPIC 03 3D workshop | **Partial** | Procedural 3D avatar (R3F) for all 10 form types, interactive orbit/zoom, equipment slots and a staged upload pipeline. **Gaps:** no real GLB/GLTF/VRM/USDZ loader/validator/optimizer/thumbnailer — the file picker runs a simulated pipeline (`assets-workshop.tsx startPipeline`); no texture/material editor, no animation playback, no mobile-specific LOD beyond responsive canvas |
-| EPIC 04 NFT minting | **Simulated** | Full mint UX (preview, gas estimate, pending/confirming/confirmed, receipt, scan link) via `/api/tx`; **no on-chain broadcast** — ERC-721 implementation exists in `contracts/src/AgentIdentityNFT.sol` but the app is not wired to a deployed contract. ERC-1155 likewise |
-| EPIC 05 Ownership/management dashboard | **Implemented (simulated chain)** | 10 dashboard routes; ownership changes go through the dispatcher; not read from chain events |
-| EPIC 06 Marketplace | **Implemented (simulated chain)** | Discovery, filters, fixed price, auctions, offers, accept/decline, price history, trade history; **no EIP-712 signed orders in the web app** (the contract supports them); no bundle listing; no real chain settlement |
-| EPIC 07 Licensing | **Implemented (simulated)** | Issue/receive licenses, types, scope, expiry, revenue; app logic mirrors `AgentLicenseRegistry.sol` |
-| EPIC 08 Metaverse integration | **Partial / Simulated** | Platform registry, deploy/pause/retire/sync lifecycle, per-platform status and formats, deployment console; **no real external platform adapter** (no Hyperverse/Somnium/Spatial API calls) — the `MetaverseAdapter` interface is documented in `/docs` and the deploy route models adapter behavior |
-| EPIC 09 Equipment / ERC-1155 economy | **Partial** | Equipment library with slots/compatibility in the studio; `AgentAssetCollection.sol` implemented; **no equipment marketplace** |
-| EPIC 10 Reputation / verification | **Partial** | Creator verification flags, provenance, scan page, reviews, moderation report flow; no algorithmic reputation service |
-| EPIC 11 Social & discovery | **Implemented** | Follow, favorite, watchlist, compare, reviews, Q&A, activity feed, notifications, command palette |
-| EPIC 12 Analytics / revenue | **Partial** | Dashboard/admin analytics from db aggregates; no cohort/API usage analytics; portfolio valuation is clearly labelled estimated |
-| EPIC 13 Admin console | **Implemented** (RBAC now enforced) | Users, moderation, marketplace, contracts, integrations, audit, operations; audit log is append-only in the JSON store |
-| Backend architecture (NestJS, Postgres, Redis, IPFS/Arweave, indexer) | **Not implemented as specified** | This build uses Next.js route handlers, a JSON file store, no Redis queues, no IPFS/Arweave pinning, no chain indexer. Functional for the product surface; not the distributed architecture in §3/§6 |
-| Frontend stack | **Implemented (subset)** | Next.js 16, React 19, TypeScript, Tailwind v4, Radix-free custom UI kit, framer-motion, three/R3F/drei, zustand, viem. **Not used:** wagmi, TanStack Query, Zod, Radix UI |
-| Smart contracts | **Implemented & tested (contracts) / not deployed** | 7 contracts + deploy script + 72 Foundry tests. **No mainnet/testnet deployment, no verification, no external audit** |
-| Security architecture (§10) | **Implemented in app surface** | CSRF origin check, rate limits, CSP/HSTS, body caps, prototype-pollution rejection, RFC 7807 errors, request IDs, audit log, signed sessions. **Not present:** dependency scanning CI, external secret manager, real multisig admin |
-| Testing (§12) | **Implemented** | 76 bun tests + 72 forge tests + browser E2E verified manually; no CI workflow file and no visual-regression suite |
-| Deployment (§13) | **Partial** | Render web service + Cloudflare DNS live; no staging/testnet environments, no CI/CD pipeline beyond Render auto-deploy |
-| Observability (§9) | **Partial** | `/api/health`, `/api/metrics`, request IDs, admin operations dashboard; no OpenTelemetry/error-tracking integration |
+| EPIC 01 Wallet connect / SIWE / sessions | **Implemented** | `/api/wallet/nonce` + `/api/wallet/connect` verify EIP-191 with viem; nonces single-use (Redis); HttpOnly HMAC cookie; wagmi browser + devnet connectors; real chain balance. WalletConnect/Email providers were removed (not implemented). Account export/deactivation are settings UI only. |
+| EPIC 02 Identity creation studio | **Implemented** | 5-step forge; drafts persist in localStorage; mint calls `mintOwn` with `/api/agents/[id]/metadata` tokenURI; server verifies `IdentityMinted`. Runtime credential vault is still not an encrypted secret store. |
+| EPIC 03 3D workshop | **Implemented (core)** | Real GLB/glTF/VRM parsing, validation (size/magic/external refs), optimization, material/texture/animation inspection, PNG thumbnail, manifest, CID storage; material/bloom/animation tuning in the studio. **Partial:** no skinned-mesh bone limit enforcement; no texture creation editor; no in-browser GLB viewer replacement (procedural 3D avatar remains the live preview). |
+| EPIC 04 NFT minting | **Implemented** | Real ERC-721 mint, metadata URI, royalty, on-chain receipt verification; ERC-1155 collection contract deployed (equipment still uses the local library). |
+| EPIC 05 Ownership/management | **Implemented** | On-chain transfer/approve; dashboard reads app state reconciled from receipts. |
+| EPIC 06 Marketplace | **Implemented** | EIP-712 signed orders, `fillOrder` settlement, ERC-2981 royalty, fee, dedicated buy dialog, offers, price history. **Partial:** auction settlement is not wired to `AgentAuction` in the UI (only `AgentMarketplace` fixed-price flow is exercised); bundles not implemented. |
+| EPIC 07 Licensing | **Implemented** | `AgentLicenseRegistry.issueLicense` + `LicenseIssued` verification; owner-only; revenue tracking. |
+| EPIC 08 Metaverse integration | **Partial** | Real adapter interface + Decentraland Catalyst reachability + Hyperverse/generic HTTP adapters + webhook HMAC. Real deployment requires a configured platform API (e.g. `HYPERVERSE_API_URL`) and, for Decentraland, a deploy API; without it deployments return an honest 502. |
+| EPIC 09 Equipment / ERC-1155 economy | **Partial** | Equipment library UI + deployed ERC-1155 contract; no equipment marketplace. |
+| EPIC 10 Reputation / verification | **Partial** | Reviews, moderation, provenance; no algorithmic reputation service. |
+| EPIC 11 Social & discovery | **Implemented** | Follow/favorites/watchlist/compare/reviews/Q&A/activity/notifications/command palette. |
+| EPIC 12 Analytics / revenue | **Partial** | Dashboard/admin analytics are derived from app state; some showcase charts remain static. |
+| EPIC 13 Admin console | **Implemented** | RBAC roles, two-person approvals, audit log, moderation, feature flags, announcements, API keys, contracts, integration status; some admin pages still render seeded illustrative rows. |
+| Backend architecture (NestJS, Postgres, Redis, IPFS/Arweave, indexer) | **Implemented with Next.js route handlers + services** | The app stays a monolithic Next.js server (no NestJS split). PostgreSQL and Redis are real and used; content is CID-addressed with an in-app IPFS-compatible gateway (external pinning optional via `PINATA_JWT`); the on-chain event indexer stores logs in Postgres. |
+| Frontend stack | **Implemented** | Next.js 16, React 19, TypeScript, Tailwind v4, Radix Dialog, framer-motion, three/R3F/drei, zustand, wagmi v3, viem, TanStack Query, Zod. |
+| Smart contracts | **Implemented, tested, deployed to devnet** | 7 contracts, 76 Foundry tests, deployed at boot on Anvil chain 31337. Public testnet/mainnet deployment pending a funded key (faucets require interactive captcha). |
+| Security architecture (§10) | **Implemented** | CSRF origin check, Redis rate limits, CSP/HSTS, body caps, prototype-pollution rejection, RFC 7807, request IDs, audit log, signed sessions with real signatures, RPC method allowlist. Admin is single-workspace RBAC; no external multisig. |
+| Testing (§12) | **Implemented** | 103 bun tests + 76 forge tests + browser E2E. CI workflow added (GitHub Actions). |
+| Deployment (§13) | **Implemented (devnet)** | Render web service + Postgres + Key Value + custom domain live; devnet chain launched in start script; no staging environment. |
+| Observability (§9) | **Partial** | `/api/health`, `/api/metrics`, request IDs, indexer status, admin operations dashboard, `@vercel/otel` registration; no external OTLP collector or error tracker configured. |
+
+---
+
+## 5. Operations notes
+
+- Render boot sequence: build downloads anvil + builds Next; start launches Anvil on `127.0.0.1:8545`, then Next on `$PORT`. On first boot no state exists → contracts are deployed, 15 seeded identities minted, 6 signed orders created (`bootstrap`). State is then persisted to Postgres, including an Anvil snapshot (`chain_state_snapshot`) refreshed after every verified transaction and every ~45 s when a new block exists.
+- If Render restarts and the snapshot restore succeeds, the same contracts/owners are kept. If the snapshot is missing, the app redeploys the suite and re-bootstraps seeded identities (agent token ids updated to the new deployment).
+- To run against Sepolia or another EVM chain instead of the devnet, set `CHAIN_MODE=external`, `RPC_URL=<rpc>`, `CHAIN_ID=<id>`, `CHAIN_NAME=<name>`, `DEPLOYER_PRIVATE_KEY=<funded key>`, `NEXT_PUBLIC_CHAIN_ID`, `NEXT_PUBLIC_CHAIN_NAME`, `NEXT_PUBLIC_RPC_URL=<rpc or /api/rpc>`.
+- Local dev without Postgres/Redis: leave `DATABASE_URL`/`REDIS_URL` unset → JSON file store + in-memory nonces/rate limiting; chain can be omitted until needed (chain actions fail with an explicit error when not configured).
+
+---
+
+## 6. Commands
+
+```bash
+# App
+cd sovereign-agents
+npx tsc --noEmit
+npx eslint
+bun test                       # 103 tests
+npm run build
+
+# Contracts
+cd sovereign-agents/contracts
+forge test                     # 76 tests
+
+# Deploy contracts manually to any RPC
+cd sovereign-agents
+RPC_URL=http://127.0.0.1:8545 bun scripts/deploy-chain.ts
+
+# Local full stack (example)
+DATABASE_URL=postgresql://postgres@127.0.0.1:55432/sovereign_agents \
+REDIS_URL=redis://127.0.0.1:6379 \
+RPC_URL=http://127.0.0.1:8545 \
+DEPLOYER_PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80 \
+SOVEREIGN_ADMIN_ADDRESS=0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 \
+npm run build && npm run start
+```

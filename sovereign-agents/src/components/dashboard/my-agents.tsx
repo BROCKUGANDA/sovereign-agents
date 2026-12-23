@@ -5,7 +5,6 @@ import { ArrowUpRight, Bot, Copy, Eye, Hammer, Loader2, Send, Wrench } from "luc
 import { useWallet } from "@/stores/wallet";
 import { useTx } from "@/components/providers";
 import { useToast } from "@/components/ui/toast";
-import { DEMO_ADDRESS } from "@/lib/seed";
 import { formatNumber } from "@/lib/format";
 import { useApi } from "@/components/dashboard/data";
 import { PageHeader, Panel, Skeleton, EmptyState } from "@/components/ui/panel";
@@ -36,11 +35,11 @@ function viewsSeries(agent: Agent): number[] {
 
 export function MyAgents() {
   const address = useWallet((s) => s.address);
-  const owner = address ?? DEMO_ADDRESS;
+  const owner = address ?? "";
   const { toast } = useToast();
   const { runTx } = useTx();
 
-  const { data, loading, refetch } = useApi<{ agents: Agent[] }>(`/api/agents?owner=${owner}`);
+  const { data, loading, refetch } = useApi<{ agents: Agent[] }>(owner ? `/api/agents?owner=${encodeURIComponent(owner)}` : null);
   const [transferAgent, setTransferAgent] = useState<Agent | null>(null);
   const [toAddress, setToAddress] = useState("");
   const [touched, setTouched] = useState(false);
@@ -69,7 +68,7 @@ export function MyAgents() {
       toast({
         kind: "error",
         title: "Wallet not connected",
-        body: "Connect a wallet to sign the transfer — the dashboard is showing the demo portfolio.",
+        body: "Connect a wallet to sign the transfer.",
       });
       return;
     }

@@ -4,7 +4,6 @@ import { useMemo, useState } from "react";
 import { ArrowDownToLine, Coins } from "lucide-react";
 import { useWallet } from "@/stores/wallet";
 import { useToast } from "@/components/ui/toast";
-import { DEMO_ADDRESS } from "@/lib/seed";
 import { formatDate } from "@/lib/format";
 import { useApi } from "@/components/dashboard/data";
 import { PageHeader, Panel, SectionHeading, Skeleton, Stat, EmptyState } from "@/components/ui/panel";
@@ -44,13 +43,13 @@ interface RoyaltyEvent {
 
 export function Earnings() {
   const address = useWallet((s) => s.address);
-  const owner = address ?? DEMO_ADDRESS;
+  const owner = address ?? "";
   const { toast } = useToast();
   const [threshold, setThreshold] = useState("0.5");
   const [withdrawing, setWithdrawing] = useState(false);
   const [period, setPeriod] = useState<Period>(30);
 
-  const analytics = useApi<Portfolio>(`/api/analytics?address=${owner}`);
+  const analytics = useApi<Portfolio>(owner ? `/api/analytics?address=${encodeURIComponent(owner)}` : null);
   const licenses = useApi<{ licenses: License[] }>("/api/licenses");
   const activity = useApi<{ activity: ActivityEvent[] }>("/api/activity?limit=100");
   const agentsAll = useApi<{ agents: Agent[] }>("/api/agents");
@@ -154,7 +153,7 @@ export function Earnings() {
         description="ERC-2981 royalties from every secondary sale, license revenue, and payout control — settled on-chain, tracked to the wei."
         actions={
           <div className="flex flex-wrap items-center gap-3">
-            {address ? <AddressChip address={address} /> : <Badge tone="gold" dot>Demo portfolio</Badge>}
+            {address ? <AddressChip address={address} /> : <Badge tone="gold" dot>No wallet connected</Badge>}
             <a
               href="/api/export?type=earnings"
               download
@@ -280,7 +279,7 @@ export function Earnings() {
               </Button>
             </div>
             <div className="mt-4 rounded-xl border border-line bg-obsidian/50 px-4 py-3 font-mono text-[10px] leading-relaxed text-faint">
-              DESTINATION {address ?? DEMO_ADDRESS.slice(0, 14)}…
+              DESTINATION {address ? `${address.slice(0, 14)}…` : "— connect wallet"}
             </div>
           </Panel>
 

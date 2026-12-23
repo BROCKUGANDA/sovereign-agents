@@ -11,7 +11,7 @@ Every agent has an identity. Every identity has verifiable provenance.
 |---|---|---|
 | Next.js 16 web application | `sovereign-agents/` | App Router, React 19, TypeScript, Tailwind v4 |
 | Solidity contract suite | `sovereign-agents/contracts/` | Foundry, OpenZeppelin 5.1 (ERC-721, ERC-1155, ERC-2981, EIP-712) |
-| Automated tests | `sovereign-agents/tests/` (bun) · `sovereign-agents/contracts/test/` (forge) | 68 bun + 72 forge tests |
+| Automated tests | `sovereign-agents/tests/` (bun) · `sovereign-agents/contracts/test/` (forge) | 103 bun + 76 forge tests |
 | Agent build context | `sovereign-agents/agent-ctx/` | Discovery, conventions, dashboard/admin/docs work records |
 | Audit report | `sovereign-agents/AUDIT_REPORT.md` | Fullstack audit, verification evidence and spec gap analysis |
 | Deployment config | `render.yaml` (repository root) | Render Blueprint (web service) |
@@ -34,6 +34,8 @@ Every agent has an identity. Every identity has verifiable provenance.
 All routes under `/api` (JSON, `Cache-Control: no-store`):
 
 - **Health/meta**: `GET /api/health`, `GET /api/metrics`, `GET /api/openapi`, `GET /api/platform/config`, `PATCH /api/platform/config`
+- **Chain**: `GET /api/chain`, `POST /api/rpc` (JSON-RPC allowlist), `GET /api/sample-asset`, `GET|HEAD /api/ipfs/[cid]`, `GET /api/metaverse/adapters`, `POST /api/platform/mint-pause`, `GET /api/agents/[id]/metadata`, `GET|POST /api/agents/[id]/assets`, `GET|PUT /api/agents/[id]/assets-state`
+- **Admin roles**: `GET|POST|DELETE /api/admin/roles`
 - **Wallet/auth**: `GET /api/wallet/nonce`, `POST|DELETE /api/wallet/connect`, `POST /api/wallet/disconnect`, `POST /api/wallet/chain`, `GET /api/wallet/balance`
 - **Agents**: `GET|POST /api/agents`, `GET|PATCH /api/agents/[id]`, `GET|PUT /api/agents/[id]/memory`, `GET|POST|PATCH /api/agents/[id]/permissions`
 - **Marketplace**: `GET|POST /api/marketplace/listings`, `GET|POST|DELETE /api/marketplace/listings/[id]`, `GET|POST|PATCH /api/offers`
@@ -44,16 +46,41 @@ All routes under `/api` (JSON, `Cache-Control: no-store`):
 
 ### Security
 
-- Wallet sign-in with a one-time server nonce and EIP-191 signature verification (`viem`); simulated providers are labelled as such in the UI.
+- Wallet sign-in with a one-time server nonce (Redis-backed, single-use) and EIP-191 signature verification (`viem`); browser wallets use wagmi (injected), and the devnet connector signs with public Anvil test keys inside the browser. No unverified/simulated provider is accepted.
 - HttpOnly, SameSite=Lax, HMAC-SHA256 signed session cookies (`sa_session`, 12h TTL). API routes resolve the acting wallet only from the signed cookie.
 - CSRF origin enforcement, per-IP sliding-window rate limits, payload caps, WAF-lite pattern blocking, RFC 7807 problem+json errors, request-id tracing (`src/proxy.ts`).
 - Strict CSP, HSTS, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, COOP/CORP (`next.config.ts`).
 - Role/ownership checks on every mutating API route; admin actions are written to the audit log.
 
+### On-chain layer
+
+The platform runs against a real EVM chain. On boot (`src/lib/chain/init.ts`) it deploys the seven contracts if no deployment is recorded, mints the seeded identities, and creates EIP-712 signed orders for active fixed-price listings. Every state-changing chain action is broadcast by the user's wallet (wagmi, `src/lib/chain/wagmi.ts`) and verified server-side from the on-chain receipt (sender, target, decoded event) — no hashes are fabricated. Events are indexed by `src/lib/chain/indexer.ts` (`eth_getLogs`) into Postgres.
+
+The app's UI and contracts are the same for any EVM network; the default is a local Anvil devnet (chain ID 31337) launched by `scripts/start-prod.sh`. To target a public chain, set `CHAIN_MODE=external` plus the `RPC_URL`, `CHAIN_ID`, `CHAIN_NAME` and `DEPLOYER_PRIVATE_KEY` variables below (Sepolia, chain ID 11155111, is already in the chain registry).
+
+Public read-only RPC is exposed at `/api/rpc` (allowlist: `eth_chainId`, `eth_blockNumber`, `eth_getBalance`, `eth_getCode`, `eth_getLogs`, `eth_call`, `eth_estimateGas`, `eth_gasPrice`, `eth_getTransactionReceipt`, `eth_getTransactionByHash`, `eth_sendRawTransaction`; `eth_accounts`/`eth_requestAccounts` return `[]`; signing/admin methods are rejected with 403).
+
 ### Data layer
 
-The app persists to a JSON file via `src/lib/db.ts` (`SOVEREIGN_DATA_DIR`, default `./.data`).
-On Render's ephemeral filesystem, data resets on restart/redeploy; `.data` is created on first write.
+- **PostgreSQL** (`pg`, `src/lib/pg.ts`): the application state document (`app_state`), `audit_log`, `onchain_events`, `indexer_state`, `chain_transactions`, `content_blobs` (CID-addressed metadata, manifests, thumbnails, models), `chain_state_snapshot` (Anvil state) and `admin_roles`. `initDb()` loads state at boot; writes are debounced and mirrored to a local JSON file (`SOVEREIGN_DATA_DIR`, default `./.data`).
+- **Redis** (`ioredis`, `src/lib/redis.ts`): single-use SIWE nonces, distributed sliding-window rate limiting, cache invalidation and health. Falls back to in-memory when `REDIS_URL` is unset.
+- When `DATABASE_URL` is unset the app falls back to the JSON file store only (local development).
+
+### Content addressing
+
+`src/lib/content.ts` computes real CIDv1 values with `multiformats` (dag-json `0x0129` for JSON, raw `0x55` for binaries) and serves blobs through `GET /api/ipfs/<cid>` with immutable caching. Blobs live in Postgres `content_blobs` (plus a local mirror); optional Pinata pinning when `PINATA_JWT` is set.
+
+### 3D asset pipeline
+
+`src/lib/assets/pipeline.ts` parses uploaded GLB/glTF/VRM with `@gltf-transform/core`, validates magic bytes, size (≤ 50 MB) and external references, optimizes (`resample`, `weld`, `dedup`, `prune`, `textureCompress` → webp), extracts materials/textures/animations/bounds, renders an SVG thumbnail to PNG with `sharp`, and writes a JSON manifest. USDZ is validated as a zip container. API: `POST /api/agents/[id]/assets` (owner only), `GET /api/agents/[id]/assets-state`, `GET /api/sample-asset`.
+
+### Metaverse adapters
+
+`src/lib/metaverse/adapters.ts` implements the `MetaverseAdapter` interface (`authenticate`, `validateAsset`, `prepareAsset`, `deployAgent`, `getDeploymentStatus`, `updateAgent`, `removeDeployment`). Decentraland uses the public Catalyst `/about` endpoint for reachability; Hyperverse and generic HTTP adapters use `HYPERVERSE_API_URL` / `METAVERSE_API_URL` (see `src/lib/metaverse/adapters.ts`). Webhooks are verified with an HMAC signature. A deployment is recorded only when the adapter returns a real deployment id; otherwise the API returns 502 with the adapter's error.
+
+### Admin authorization
+
+Roles: `owner` (default for `SOVEREIGN_ADMIN_ADDRESS`), `admin`, `operator`, `viewer` (`src/lib/db.ts` `adminRoles`). `GET /api/admin/roles` lists roles; `POST /api/admin/roles` (owner only) grants/revokes. Non-owner admins cannot change platform config directly: `PATCH /api/platform/config` returns `202` with a pending approval that the owner approves (`approvals` in state).
 
 ### Environment variables
 
@@ -61,7 +88,18 @@ On Render's ephemeral filesystem, data resets on restart/redeploy; `.data` is cr
 |---|---|---|
 | `NEXT_PUBLIC_SITE_URL` | no | Canonical origin. Defaults to `https://agents.aiazimara.com`. |
 | `SESSION_SECRET` | recommended | HMAC key for session cookies (min 16 chars). Falls back to a per-process random key. |
-| `SOVEREIGN_DATA_DIR` | no | Directory for the JSON data store. Defaults to `./.data`. |
+| `SOVEREIGN_DATA_DIR` | no | Directory for the local JSON mirror of the data store. Defaults to `./.data`. |
+| `DATABASE_URL` | for Postgres | PostgreSQL connection string (Render Postgres). Falls back to JSON file store if unset. |
+| `REDIS_URL` | for Redis | Redis/Valkey connection string (Render Key Value). Falls back to in-memory. |
+| `RPC_URL` | for chain | EVM JSON-RPC URL (default `http://127.0.0.1:8545`). |
+| `CHAIN_ID` | for chain | Chain ID (default `31337`). |
+| `CHAIN_NAME` | no | Chain display name (default `Sovereign Devnet`). |
+| `CHAIN_MODE` | no | `devnet` (launch/use local Anvil) or `external`. Default `devnet`. |
+| `DEPLOYER_PRIVATE_KEY` | for chain deploy | Key that deploys the contract suite and seeds identities. Default is the public Anvil test key #0 (devnet only). |
+| `NEXT_PUBLIC_CHAIN_ID` / `NEXT_PUBLIC_CHAIN_NAME` | no | Browser-visible chain labels (default `31337` / `Sovereign Devnet`). |
+| `NEXT_PUBLIC_RPC_URL` | no | Browser RPC endpoint. Defaults to `/api/rpc`. |
+| `SOVEREIGN_ADMIN_ADDRESS` | recommended | Wallet address that is the platform `owner` admin. |
+| `PINATA_JWT` | no | If set, content is also pinned to Pinata. |
 | `PORT` | no | Port to listen on (Render sets this; defaults to 3000). |
 
 ### Local development
@@ -100,19 +138,18 @@ Deploy script env: `PRIVATE_KEY` (required), `ADMIN_ADDRESS`, `MINTER_ADDRESS`, 
 
 ### Contract deployment status
 
-The contracts in this repository are tested on a local Foundry EVM only.
-The running web application uses a simulated chain layer (clearly labelled in the UI): no transactions are broadcast and no funds move.
-Production deployment requires deploying the contracts, verifying source, setting the addresses in `src/lib/catalog.ts` (`CONTRACTS`), and wiring a wallet/RPC provider.
+The seven contracts are compiled from `contracts/src`, exported (`scripts/export-artifacts.mjs` → `src/lib/chain/artifacts.json`) and deployed at server boot to the configured EVM RPC (`src/lib/chain/server.ts`). Deployment addresses are persisted in the data store (`db.chain`) and exposed via `GET /api/chain`. The local Anvil state is snapshotted to Postgres after verified transactions and restored on restart (`src/lib/chain/anvil-state.ts`).
 
 ## Deployment (Render)
 
-`render.yaml` at the repository root defines the Render web service:
+`render.yaml` at the repository root defines the Render web service plus its Postgres database and Key Value store:
 
 - Runtime: Node
 - Root directory: `sovereign-agents`
-- Build command: `npm ci --include=dev && npm run build`
-- Start command: `npm run start` (Next.js binds `0.0.0.0:$PORT`)
+- Build command: `bash scripts/download-anvil.sh && npm ci --include=dev && npm run build`
+- Start command: `bash scripts/start-prod.sh` (launches Anvil on `127.0.0.1:8545`, then Next.js on `$PORT`)
 - Health check: `/api/health`
 - Region: Frankfurt
+- Data: Render Postgres (`DATABASE_URL`) + Render Key Value (`REDIS_URL`)
 
 Custom domain: `agents.aiazimara.com` (DNS CNAME in Cloudflare → the Render service hostname).

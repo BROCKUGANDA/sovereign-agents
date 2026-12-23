@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Layers, ShieldCheck } from "lucide-react";
 import { useWallet } from "@/stores/wallet";
-import { DEMO_ADDRESS, seedCollections, seedCreators } from "@/lib/seed";
+import { seedCollections, seedCreators } from "@/lib/seed";
 import { formatNumber } from "@/lib/format";
 import { useApi } from "@/components/dashboard/data";
 import { PageHeader, SectionHeading, Skeleton, EmptyState } from "@/components/ui/panel";
@@ -63,8 +63,8 @@ function CollectionCard({ collection, ownedCount }: { collection: Collection; ow
 
 export function CollectionsView() {
   const address = useWallet((s) => s.address);
-  const owner = address ?? DEMO_ADDRESS;
-  const { data, loading } = useApi<{ agents: Agent[] }>(`/api/agents?owner=${owner}`);
+  const owner = address ?? "";
+  const { data, loading } = useApi<{ agents: Agent[] }>(owner ? `/api/agents?owner=${encodeURIComponent(owner)}` : null);
 
   const owned = (data?.agents ?? []).filter((a) => a.status !== "draft");
   const ownedByCollection = new Map<string, number>();

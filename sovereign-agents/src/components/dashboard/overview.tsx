@@ -4,7 +4,6 @@ import { useMemo } from "react";
 import Link from "next/link";
 import { ArrowUpRight, Coins, Hammer, Scale, Rocket, Store } from "lucide-react";
 import { useWallet } from "@/stores/wallet";
-import { DEMO_ADDRESS } from "@/lib/seed";
 import { useApi, series } from "@/components/dashboard/data";
 import { PageHeader, Panel, SectionHeading, Skeleton, Stat, EmptyState } from "@/components/ui/panel";
 import { AreaChart, type ChartPoint } from "@/components/ui/area-chart";
@@ -33,9 +32,9 @@ const EARNINGS_SERIES = [0.4, 0.6, 0.5, 0.9, 0.8, 1.2, 1.1, 1.6, 1.4, 1.9, 2.2, 
 
 export function CommandDeck() {
   const address = useWallet((s) => s.address);
-  const owner = address ?? DEMO_ADDRESS;
+  const owner = address ?? "";
 
-  const analytics = useApi<Portfolio>(`/api/analytics?address=${owner}`);
+  const analytics = useApi<Portfolio>(owner ? `/api/analytics?address=${encodeURIComponent(owner)}` : null);
   const agents = useApi<{ agents: Agent[] }>("/api/agents");
   const activity = useApi<{ activity: ActivityEvent[] }>("/api/activity?limit=100");
   const licenses = useApi<{ licenses: License[] }>("/api/licenses");
@@ -74,7 +73,7 @@ export function CommandDeck() {
           address ? (
             <AddressChip address={address} />
           ) : (
-            <Badge tone="gold" dot>Demo portfolio</Badge>
+            <Badge tone="gold" dot>No wallet connected</Badge>
           )
         }
       />
