@@ -69,3 +69,13 @@ services:
           name: sovereign-agents-kv
           type: keyvalue
           property: connectionString
+      - key: DECENTRALAND_CONTENT_URL
+        value: https://peer-testing.decentraland.org/content
+      - key: DECENTRALAND_CATALYST_URL
+        value: https://peer-testing.decentraland.org
+      - key: OTEL_SERVICE_NAME
+        value: sovereign-agents
+      - key: OTEL_EXPORTER_OTLP_ENDPOINT
+        value: https://agents.aiazimara.com/api/otlp
+      - key: OTEL_EXPORTER_OTLP_PROTOCOL
+        value: http/json

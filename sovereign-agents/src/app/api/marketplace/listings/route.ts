@@ -57,6 +57,9 @@ export async function POST(req: Request) {
   if (getListings().some((l) => l.agentId === agentId && l.status === "active")) {
     return jsonProblem(409, "Already listed", "This agent already has an active listing");
   }
+  if (db.bundles?.some((b) => b.status === "active" && b.items.some((i) => i.agentId === agentId))) {
+    return jsonProblem(409, "In an active bundle", "This agent is already part of an active bundle");
+  }
   if (body.type !== undefined && body.type !== "fixed" && body.type !== "auction") {
     return jsonProblem(400, "Invalid listing type", "type must be fixed or auction");
   }

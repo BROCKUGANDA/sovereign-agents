@@ -119,6 +119,12 @@ async function MarketplaceContent() {
         description="Trade sovereign agent NFTs in fixed-price sales and on-chain auctions. Every settlement is atomic — ownership, creator royalties and platform fees clear in a single transaction."
         actions={
           <>
+            <Button variant="secondary" href="/marketplace/bundles">
+              Agent bundles
+            </Button>
+            <Button variant="secondary" href="/marketplace/equipment">
+              Equipment market
+            </Button>
             <Button variant="secondary" href="/explore">
               Browse all agents
             </Button>

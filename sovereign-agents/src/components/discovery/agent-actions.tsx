@@ -17,7 +17,7 @@ import { Panel } from "@/components/ui/panel";
 import { EthPrice } from "@/components/ui/address";
 import { cn } from "@/lib/utils";
 import { getWagmiConfig } from "@/lib/chain/wagmi";
-import { approveIdentityOnChain, transferIdentityOnChain, cancelOrderOnChain, getChainConfig, signListingOrder, isApprovedForToken, createAuctionOnChain } from "@/lib/chain/client-tx";
+import { approveIdentityOnChain, transferIdentityOnChain, cancelOrderOnChain, cancelAuctionOnChain, getChainConfig, signListingOrder, isApprovedForToken, createAuctionOnChain, waitForReceipt } from "@/lib/chain/client-tx";
 export interface ActionListing {
   id: string;
   type: "fixed" | "auction";
@@ -26,6 +26,8 @@ export interface ActionListing {
   endsAt?: string;
   seller: string;
   offerCount: number;
+  /** On-chain AgentAuction id for auctions. */
+  auctionId?: string;
   order?: {
     seller: string;
     tokenId: string;
@@ -77,18 +79,23 @@ export function AgentActions({
     if (!listing) return;
     const config = getWagmiConfig();
     const order = listing.order;
+    const isOnChainAuction = listing.type === "auction" && !!listing.auctionId;
     runTx({
-      kind: "cancel-listing",
-      title: `Cancel listing — ${agent.name}`,
+      kind: isOnChainAuction ? "auction-cancel" : "cancel-listing",
+      title: `Cancel ${isOnChainAuction ? "auction" : "listing"} — ${agent.name}`,
       summary: [
         { label: "Agent", value: agent.name },
-        { label: "Listing", value: listing.type === "auction" ? "Auction" : "Fixed price" },
+        { label: "Listing", value: isOnChainAuction ? `Auction #${listing.auctionId}` : "Fixed price" },
         { label: "Ask", value: `${formatEth(listing.priceEth)} ETH` },
       ],
-      payload: { listingId: listing.id },
-      send: order ? () => cancelOrderOnChain(config, BigInt(order.nonce), BigInt(order.tokenId)) : undefined,
+      payload: { listingId: listing.id, auctionId: listing.auctionId },
+      send: isOnChainAuction
+        ? () => cancelAuctionOnChain(config, BigInt(listing.auctionId!))
+        : order
+          ? () => cancelOrderOnChain(config, BigInt(order.nonce), BigInt(order.tokenId))
+          : undefined,
       onSuccess: () => {
-        toast({ kind: "chain", title: "Listing cancelled", body: `${agent.name} is off the exchange — ownership is unchanged` });
+        toast({ kind: "chain", title: isOnChainAuction ? "Auction cancelled" : "Listing cancelled", body: `${agent.name} is off the exchange — ownership is unchanged` });
         router.refresh();
       },
     });
@@ -241,9 +248,10 @@ export function AgentActions({
                   const cfg = await getChainConfig();
                   if (!cfg.contracts) throw new Error("Chain contracts are not deployed yet");
                   if (isAuction) {
-                    // Approve the auction contract (operator for settlement), then open the auction on-chain.
+                    // Approve the auction contract (operator for settlement), wait for it to mine, then open the auction on-chain.
                     if (!(await isApprovedForToken(config, tokenId, cfg.contracts.auction))) {
-                      await approveIdentityOnChain(config, cfg.contracts.auction, tokenId);
+                      const approveHash = await approveIdentityOnChain(config, cfg.contracts.auction, tokenId);
+                      await waitForReceipt(config, approveHash);
                     }
                     return createAuctionOnChain(config, tokenId, String(priceEth), 24 * 3600);
                   }

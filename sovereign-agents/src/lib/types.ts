@@ -161,6 +161,30 @@ export interface SignedListingOrder {
   signature: string;
 }
 
+/** An item inside a multi-agent bundle. Each item carries its own signed sell order. */
+export interface BundleItem {
+  agentId: string;
+  priceEth: number;
+  order?: SignedListingOrder;
+}
+
+/** A grouped sale of two or more agents owned by one seller. */
+export interface AgentBundle {
+  id: string;
+  seller: string;
+  name: string;
+  description?: string;
+  items: BundleItem[];
+  /** Sum of the item prices (ETH). Each item settles through its own signed order. */
+  priceEth: number;
+  status: "active" | "sold" | "cancelled";
+  createdAt: string;
+  buyer?: string;
+  soldAt?: string;
+  txHash?: string;
+  txHashes?: string[];
+}
+
 export type LicenseType =
   | "personal"
   | "commercial"
@@ -376,6 +400,19 @@ export interface EquipmentItem {
   editionId?: string;
   owner?: string;
   createdAt?: string;
+}
+
+/** A fixed-price listing for an ERC-1155 equipment edition (platform ledger settlement). */
+export interface EquipmentListing {
+  id: string;
+  itemId: string;
+  seller: string;
+  priceEth: number;
+  quantity: number;
+  status: "active" | "sold" | "cancelled";
+  createdAt: string;
+  buyer?: string;
+  soldAt?: string;
 }
 
 export interface ArenaMatchRecord {

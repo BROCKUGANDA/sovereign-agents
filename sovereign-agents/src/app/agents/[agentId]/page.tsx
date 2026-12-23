@@ -17,6 +17,8 @@ import { SimilarAgents } from "@/components/discovery/similar-agents";
 import { TraitBars } from "@/components/discovery/trait-bars";
 import { CapabilitiesGrid } from "@/components/discovery/capabilities-grid";
 import { Reveal } from "@/components/discovery/reveal";
+import { agentReputation } from "@/lib/reputation";
+import { ReputationCard } from "@/components/reputation/reputation-card";
 
 export const dynamic = "force-dynamic";
 
@@ -60,6 +62,7 @@ export default async function AgentDetailPage({ params }: { params: Params }) {
         endsAt: rawListing.endsAt,
         seller: rawListing.seller,
         offerCount: rawListing.offers.filter((o) => o.status === "active").length,
+        auctionId: rawListing.auctionId,
         order: rawListing.order,
       }
     : null;
@@ -102,6 +105,7 @@ export default async function AgentDetailPage({ params }: { params: Params }) {
   const liveDep = deployments.find((d) => d.status === "live");
   const livePlatform = liveDep ? db.platforms.find((p) => p.id === liveDep.platformId) : undefined;
   const liveOn = liveDep && livePlatform ? { platform: livePlatform.name, region: liveDep.region } : null;
+  const reputation = agentReputation(agent);
 
   return (
     <div className="mx-auto max-w-7xl px-6 pb-24 pt-28 md:pt-32">
@@ -270,6 +274,10 @@ export default async function AgentDetailPage({ params }: { params: Params }) {
           {/* action bar */}
           <Reveal delay={0.1}>
             <AgentActions agent={agent} listing={listing} liveOn={liveOn} />
+          </Reveal>
+
+          <Reveal delay={0.115}>
+            <ReputationCard reputation={reputation} compact />
           </Reveal>
 
           {/* social bar: share / copy / report + recently-viewed tracking */}

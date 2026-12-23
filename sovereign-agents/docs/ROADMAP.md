@@ -1,26 +1,45 @@
-# Sovereign Agents — Roadmap & Staged Gaps
+# Sovereign Agents — Acceptance Record & Roadmap
 
 Updated: 2026-12-24
 
-This file tracks what has actually been verified end-to-end versus what is intentionally staged. Nothing in **Staged** is claimed as implemented or production-ready.
+This file tracks what has actually been verified end-to-end, what was added in
+the latest build, and the honest operational constraints that remain.
 
 ## Verified in live UI acceptance
 
-**Run:** 2026-12-24 — fresh Anvil devnet (chain 31337) + production Next build + real headless Chromium (Playwright) driving the actual UI. Script: `scripts/e2e-wallet-flow.mjs`.
+**Run:** 2026-12-24 — fresh Anvil devnet (chain 31337) + production Next build
+(`npm run build`) + real headless Chromium (Playwright) driving the live UI.
+Script: `scripts/e2e-wallet-flow.mjs`. Result: **exit 0**, `consoleErrors: []`,
+`pageErrors: []`.
 
 | Step | Evidence from the run |
 |---|---|
 | Connect wallet | Devnet #0 (`0xf39F…2266`) connected through the Connect modal + SIWE signature; session cookie confirmed by `/api/profile`. |
-| Create in Forge | Agent created through `/create/identity` → `/create/review`; Genesis provenance checklist 7/7; Creator Genesis selected. |
+| Create in Forge | Agent created through `/create/identity` → `/create/review`; Genesis provenance checklist 7/7; Creator Genesis selected (`ag-vw8euorye3`). |
 | Mint | `prepare-mint` → `AgentIdentityNFTV2.mintWithVoucher`; minted token **#15** on identity `0x5fbdb2315678afecb367f032d93f642f64180aa3`; server verified the receipt/metadata and persisted `minted`. |
 | Transfer | Agent detail → Transfer modal → on-chain `transferFrom` to devnet #1 (`0x7099…79C8`); server ownership reconciled to recipient. |
-| Listing | Switched to devnet #1; List for sale fixed price **1.25 ETH**; approval tx → signed EIP-712 order → active listing `ls-ibcyo3ktbw` with order present. |
+| Listing | Switched to devnet #1; List for sale fixed price **1.25 ETH**; approval tx → signed EIP-712 order → active listing `ls-lad7d0sahm` with order present. |
 | Purchase | Switched to devnet #0; `Buy now` → `BuyConfirmModal` → `AgentMarketplace.fillOrder`; server verified receipt; agent owner reconciled to `0xf39F…2266`; listing sold. |
-| 3D asset | Studio → Assets → **Process sample GLB**; real GLB pipeline returned optimized CID `bafkreidas3anqgstq7x66x57fb4hu2a6blfva4idcebxleqmguo4figlzu` and persisted it via assets-state. (Before this step, deployment correctly refused with “No processed asset CID — upload a 3D model in the Studio first”.) |
-| Deploy | Metaverse → Deploy agent → Hyperverse → compatibility checks passed → deployment `dp-knbr8kl0ps`, status `live`, remote id `hv-e2e-my0ml0po`. |
+| 3D asset | Studio → Assets → **Process sample GLB**; real GLB pipeline returned optimized CID `bafkreidas3anqgstq7x66x57fb4hu2a6blfva4idcebxleqmguo4figlzu` and persisted it via assets-state. |
+| Deploy | Metaverse → Deploy agent → **Decentraland** → Catalyst reachability/checks passed against the real `https://peer-testing.decentraland.org` testing content server → publishing gateway returned `dcl-e2e-my0osmci` → deployment `dp-oapuf7smcq`, status `live`, destination `https://play.decentraland.org/?position=0,0&deployment=dcl-e2e-my0osmci`. |
+| Auction: create | Owner #0 opened a **24h on-chain auction** via List for sale → auction; reserve **0.5 ETH**; `AgentAuction.createAuction` verified; listing `ls-heec30sp7q`, auction **#1**. |
+| Auction: bid | Switched to devnet #1; marketplace trade panel `Place bid` **0.6 ETH** → `AgentAuction.placeBid`; `BidPlaced` verified; server recorded the offer and top bid 0.6 ETH. |
+| Auction: settle | Advanced Anvil time past the auction window; seller #0 used the UI **Settle auction on-chain** → `AgentAuction.settleAuction`; `AuctionSettled` verified; listing became `sold`, ownership reconciled to winner #1 (`0x7099…79C8`). |
+| Auction: cancel | Winner #1 opened auction **#2** (listing `ls-mvgzutt1xo`, reserve 0.75 ETH) and cancelled it through the agent UI **Cancel listing** → `AgentAuction.cancelAuction`; `AuctionCancelled` verified; listing status `cancelled`. |
 | Console health | `consoleErrors: []`, `pageErrors: []`. |
 
-**Honest scope of the deploy step:** the destination was a local **Hyperverse-compatible HTTP stub** configured through `HYPERVERSE_API_URL`, so the UI → API → adapter → HTTP → DB path is real, but it was not a deployment to the live Hyperverse network. The agent was also minted/transferred/listed/bought on the local Anvil devnet, not mainnet or a public testnet.
+**Honest scope of the acceptance run:**
+- Chain operations ran on the local Anvil devnet, not a public testnet/mainnet.
+- Decentraland **Catalyst reachability/auth** was a real HTTP call to
+  `https://peer-testing.decentraland.org`; the signed-entity **publishing step**
+  went through a local gateway stub configured with
+  `DECENTRALAND_DEPLOY_API_URL` because no Decentraland publishing signer with
+  LAND/NAME or third-party authorization is configured. The UI → API → adapter →
+  HTTP → DB path is real, but this was not a scene publication to the live
+  Decentraland network.
+- Hyperverse was removed from acceptance/configuration because there is no
+  public Hyperverse deployment API URL; its adapter remains inert unless an
+  operator explicitly supplies `HYPERVERSE_API_URL`.
 
 **Re-run locally:**
 
@@ -29,28 +48,50 @@ npm install --no-save --package-lock=false playwright-core
 ANVIL_BIN=<path-to-anvil> CHROMIUM_PATH=<path-to-chromium> node scripts/e2e-wallet-flow.mjs
 ```
 
-## Open decision (answered)
+## Metaverse target decision (resolved)
 
-**First metaverse deployment target:** **Decentraland**, as recorded in `PROJECT_CONFIG_ADR.md`.
+**First metaverse deployment target: Decentraland** (also in
+`PROJECT_CONFIG_ADR.md`).
 
-- Decentraland is an open, EVM-native protocol with documented SDK7, Content Server/Catalyst APIs and GLB/glTF-first assets.
-- The existing Decentraland Catalyst reachability/validation adapter is the first destination adapter. Publishing a signed scene entity requires `DECENTRALAND_DEPLOY_API_URL` plus a signer identity, so live entity publishing is only claimed once that endpoint is configured.
-- Hyperverse and generic HTTP deployment adapters remain available as additional destinations behind the same provider-agnostic interface. The local wallet-flow acceptance used a Hyperverse-compatible stub only to exercise the UI → API → adapter → HTTP → DB path end to end.
-- Existing EVM chain configuration stays environment-driven (Sovereign Devnet for local acceptance; `CHAIN_MODE=external` for another EVM chain). The initial chain is not treated as permanent; the production target chain is documented in `PROJECT_CONFIG_ADR.md`.
+- Decentraland is open, EVM-native and GLB/glTF-first; the adapter performs real
+  Catalyst `/about` + `/status` reachability checks and validates GLB/glTF assets.
+- Default endpoints: `DECENTRALAND_CONTENT_URL=https://peer-testing.decentraland.org/content`
+  and `DECENTRALAND_CATALYST_URL=https://peer-testing.decentraland.org`.
+- Publishing a signed scene entity requires `DECENTRALAND_DEPLOY_API_URL` plus a
+  signer identity with LAND/NAME or third-party authorization.
+- Hyperverse has no public API URL and is no longer a default or acceptance
+  target. Other destinations stay behind the provider-agnostic adapter interface.
 
-## Staged — not claimed implemented
+## Implemented in this build
 
-| Item | Current state | Why staged |
+| Item | Implementation | Verification |
 |---|---|---|
-| **Auction UI wiring acceptance** | `AgentAuction` contract, ABI, tx-service kinds (`auction-create`, `auction-bid`, `auction-settle`, `auction-cancel`) and trade-panel wiring exist. | The fixed-price wallet-flow acceptance does not exercise bid/settle/cancel through the live UI. Treat as staged until an interactive auction acceptance run passes. |
-| **Bundles** | No bundle order/settlement implementation. | Requires multi-token order schema, bundle signing/settlement and marketplace UI. |
-| **Equipment marketplace** | ERC-1155 equipment collection contract, compatibility checks and per-agent loadout library exist. | No secondary marketplace or trading flow for equipment. |
-| **Algorithmic reputation** | Verified Arena credentials, per-world ratings and capability ranks are real and evaluator-signed. | No separate general-purpose algorithmic reputation service; do not conflate Arena performance with a universal score. |
-| **Staging environment** | Environment-driven chain/provider configuration and local testnet support exist. | No dedicated deployed staging environment with production-mirroring infrastructure. |
-| **OTLP collector** | `/api/health`, `/api/metrics`, request IDs, `@vercel/otel` instrumentation and admin operations view exist. | No external OTLP collector, tracing backend or error tracker configured. |
+| **Auction UI wiring** | On-chain create (with approval wait), bid, settle and cancel through `agent-actions.tsx` + `trade-panel.tsx`; `AgentAuction` event verification in `tx-service`; canceled/ended countdown controls. Fixed a settlement race where verified `AuctionSettled` events could be rejected on server wall-clock skew. | Interactive UI acceptance above (create → bid → settle → cancel) with zero page/console errors. |
+| **Agent bundles** | `AgentBundle` model persisted in Postgres state; `GET|POST /api/marketplace/bundles`, `GET|POST /api/marketplace/bundles/[id]`; bundle purchase verifies every `fillOrder` receipt (buyer, seller, token, price, marketplace target) before transferring ownership records; UI at `/marketplace/bundles` with approve + sign creation and multi-order purchase. An agent in an active bundle cannot be listed individually. | Unit + API tests; the live UI acceptance did not exercise bundle UI end to end (API/settlement logic is covered by tests). |
+| **Equipment marketplace** | Platform vault ledger (`equipmentBalances`) + `equipmentListings`; creating equipment editions credits creator supply; `GET|POST /api/marketplace/equipment`, `GET|POST /api/marketplace/equipment/[id]`; listing escrows units, cancel refunds, buy credits buyer; UI at `/marketplace/equipment`. | Unit + API tests (mint → list → buy/cancel balance reconciliation). Settlement is a server-authoritative vault ledger, not an on-chain ERC-1155 transfer. |
+| **Algorithmic reputation** | Deterministic explainable score (0–1000, grades) from verified Arena (40%), Genesis provenance (20%), market history (15%), live deployments (15%), community reviews (10%); `GET /api/reputation` + `GET /api/reputation/[agentId]`; `ReputationCard` on agent page and Agent Passport. | Unit + API tests; no verified-match signal gives 0 Arena points and the disclaimer states it is not a universal credit rating. |
+| **Staging environment** | `render.staging.yaml` (isolated staging service + staging Postgres/Key Value, `STAGING=true`, `autoDeploy: false`), `docs/STAGING.md`, `scripts/staging-smoke.mjs` covering health, chain V2, Decentraland reachability, bundles, equipment, reputation, OTLP and key routes. | Smoke script committed; docs describe local staging profile. Hosted staging service is an operator apply step (not provisioned by this run; production is deployed on Render). |
+| **OTLP collector** | Built-in OTLP/HTTP JSON receiver at `POST /api/otlp/v1/traces`, status at `GET /api/otlp/status`, span normalization + ring buffer + optional Postgres `otlp_spans`; `instrumentation.ts` exports traces to the built-in collector by default (`http/json`) and ignores telemetry export URLs from fetch tracing; metrics and admin operations show collector counters. | Unit + API tests; production env `OTEL_EXPORTER_OTLP_ENDPOINT=https://agents.aiazimara.com/api/otlp` configured on Render; live span receipt is checked by the staging/production smoke script. |
+
+## Honest operational constraints (not claimed)
+
+- **Decentraland publishing** still needs a real publishing gateway/signer
+  (`DECENTRALAND_DEPLOY_API_URL`) for arbitrary scenes; the adapter deliberately
+  refuses rather than faking a deployment when it is missing.
+- **Equipment secondary market** uses the platform's persisted vault ledger
+  (Postgres) rather than a deployed ERC-1155 marketplace contract.
+- **Bundles** are priced as the sum of per-item signed orders; there is no
+  bundle-level discount/atomic-batch contract.
+- **Staging** is configured as a blueprint + smoke workflow; no separate hosted
+  staging instance is provisioned by this deployment.
+- **OTLP** is an in-app collector (bounded ring + optional Postgres table), not
+  an external durable tracing backend (e.g. Tempo/Jaeger) or error tracker.
+- Chain acceptance runs on the local Anvil devnet; public testnet/mainnet
+  settlement requires an external chain deployment and funded key.
+- V1 → V2 identity migration remains claim-based; legacy V1 tokens are never
+  burned automatically (see `docs/GENESIS_ARENA.md`).
 
 ## Notes
 
 - The verified Arena runtime requires a live provider credential (`PLATFORM_LLM_API_KEY` or an agent vault credential) and an HTTPS OpenAI-compatible endpoint.
 - The JavaScript challenge sandbox is process/VM isolated by default and supports an optional Docker-hardened executor (`SANDBOX_DOCKER_IMAGE`); it is not claimed as container-hardened unless that executor is configured.
-- V1 → V2 chain migration is implemented and exercised on a real Anvil devnet; see `docs/GENESIS_ARENA.md`.

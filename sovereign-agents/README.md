@@ -5,7 +5,7 @@ Live at **https://agents.aiazimara.com**.
 
 Every agent has an identity. Every identity has verifiable provenance.
 
-> Genesis origins, tier-driven VFX introductions, the verified runtime Arena and the Agent Passport are documented in [`docs/GENESIS_ARENA.md`](docs/GENESIS_ARENA.md). Resolved configuration defaults are in [`PROJECT_CONFIG_ADR.md`](PROJECT_CONFIG_ADR.md); verified acceptance status and honestly staged gaps live in [`docs/ROADMAP.md`](docs/ROADMAP.md).
+> Genesis origins, tier-driven VFX introductions, the verified runtime Arena and the Agent Passport are documented in [`docs/GENESIS_ARENA.md`](docs/GENESIS_ARENA.md). Resolved configuration defaults are in [`PROJECT_CONFIG_ADR.md`](PROJECT_CONFIG_ADR.md); verified acceptance status, implemented marketplace extensions and honest operational constraints live in [`docs/ROADMAP.md`](docs/ROADMAP.md); staging setup is in [`docs/STAGING.md`](docs/STAGING.md).
 
 ## What is in this repository
 
@@ -13,7 +13,7 @@ Every agent has an identity. Every identity has verifiable provenance.
 |---|---|---|
 | Next.js 16 web application | `sovereign-agents/` | App Router, React 19, TypeScript, Tailwind v4 |
 | Solidity contract suite | `sovereign-agents/contracts/` | Foundry, OpenZeppelin 5.1 (ERC-721, ERC-1155, ERC-2981, EIP-712) |
-| Automated tests | `sovereign-agents/tests/` (bun) · `sovereign-agents/contracts/test/` (forge) | 194 bun + 84 forge tests |
+| Automated tests | `sovereign-agents/tests/` (bun) · `sovereign-agents/contracts/test/` (forge) | 208 bun + 84 forge tests |
 | Agent build context | `sovereign-agents/agent-ctx/` | Discovery, conventions, dashboard/admin/docs work records |
 | Audit report | `sovereign-agents/AUDIT_REPORT.md` | Fullstack audit, verification evidence and spec gap analysis |
 | Deployment config | `render.yaml` (repository root) | Render Blueprint (web service) |
@@ -25,7 +25,7 @@ Every agent has an identity. Every identity has verifiable provenance.
 - **Discovery**: `/`, `/explore`, `/agents`, `/agents/[agentId]`, `/collections`, `/collections/[collectionId]`, `/creators/[creatorId]`, `/compare`
 - **Forge**: `/create`, `/create/identity`, `/create/appearance`, `/create/capabilities`, `/create/metadata`, `/create/review`
 - **Studio**: `/studio`, `/studio/[agentId]`, `/studio/[agentId]/assets`, `/studio/[agentId]/permissions`, `/studio/[agentId]/runtime`
-- **Marketplace**: `/marketplace`, `/marketplace/[listingId]`
+- **Marketplace**: `/marketplace`, `/marketplace/[listingId]`, `/marketplace/bundles`, `/marketplace/equipment`
 - **Metaverse**: `/metaverse`, `/metaverse/destinations`, `/metaverse/deployments`
 - **Dashboard**: `/dashboard`, `/dashboard/agents`, `/dashboard/collections`, `/dashboard/activity`, `/dashboard/earnings`, `/dashboard/licenses`, `/dashboard/favorites`, `/dashboard/watchlist`, `/dashboard/notifications`, `/dashboard/settings`
 - **Admin**: `/admin`, `/admin/users`, `/admin/marketplace`, `/admin/contracts`, `/admin/genesis`, `/admin/integrations`, `/admin/audit`, `/admin/moderation`, `/admin/operations`
@@ -43,7 +43,8 @@ All routes under `/api` (JSON, `Cache-Control: no-store`):
 - **Admin roles**: `GET|POST|DELETE /api/admin/roles`
 - **Wallet/auth**: `GET /api/wallet/nonce`, `POST|DELETE /api/wallet/connect`, `POST /api/wallet/disconnect`, `POST /api/wallet/chain`, `GET /api/wallet/balance`
 - **Agents**: `GET|POST /api/agents`, `GET|PATCH /api/agents/[id]`, `GET|PUT /api/agents/[id]/memory`, `GET|POST|PATCH /api/agents/[id]/permissions`
-- **Marketplace**: `GET|POST /api/marketplace/listings`, `GET|POST|DELETE /api/marketplace/listings/[id]`, `GET|POST|PATCH /api/offers`
+- **Marketplace**: `GET|POST /api/marketplace/listings`, `GET|POST|DELETE /api/marketplace/listings/[id]`, `GET|POST /api/marketplace/bundles`, `GET|POST /api/marketplace/bundles/[id]`, `GET|POST /api/marketplace/equipment`, `GET|POST /api/marketplace/equipment/[id]`, `GET|POST|PATCH /api/offers`
+- **Reputation & telemetry**: `GET /api/reputation`, `GET /api/reputation/[agentId]`, `POST /api/otlp/v1/traces`, `GET /api/otlp/status`
 - **Economy**: `GET|POST /api/licenses`, `GET|POST /api/metaverse/deployments`, `GET|POST|PATCH /api/notifications`, `POST /api/notifications/read`, `GET /api/activity`, `GET /api/analytics`, `GET /api/platforms`, `GET /api/search`, `GET /api/watchlist`
 - **Governance**: `GET|POST|PATCH /api/announcements`, `GET|POST|DELETE /api/apikeys`, `GET|PATCH /api/feature-flags`, `GET|POST|PATCH /api/moderation`, `GET /api/audit`, `GET /api/export`
 - **Social**: `GET|POST|PATCH /api/reviews`, `GET|POST|PATCH /api/questions`
@@ -85,7 +86,7 @@ Public read-only RPC is exposed at `/api/rpc` (allowlist: `eth_chainId`, `eth_bl
 
 ### Metaverse adapters
 
-`src/lib/metaverse/adapters.ts` implements the `MetaverseAdapter` interface (`authenticate`, `validateAsset`, `prepareAsset`, `deployAgent`, `getDeploymentStatus`, `updateAgent`, `removeDeployment`). Decentraland uses the public Catalyst `/about` endpoint for reachability; Hyperverse and generic HTTP adapters use `HYPERVERSE_API_URL` / `METAVERSE_API_URL` (see `src/lib/metaverse/adapters.ts`). Webhooks are verified with an HMAC signature. A deployment is recorded only when the adapter returns a real deployment id; otherwise the API returns 502 with the adapter's error.
+`src/lib/metaverse/adapters.ts` implements the `MetaverseAdapter` interface (`authenticate`, `validateAsset`, `deployAgent`, `getDeploymentStatus`, `removeDeployment`). **Decentraland is the first destination**: Catalyst reachability defaults to `https://peer-testing.decentraland.org` (`DECENTRALAND_CONTENT_URL` / `DECENTRALAND_CATALYST_URL` override it) and `DECENTRALAND_DEPLOY_API_URL` points at a publishing gateway for signed entities. Hyperverse has no public deployment API URL; its adapter is only usable when an operator supplies `HYPERVERSE_API_URL`, and it is not a default. Generic adapters use `<PLATFORM>_API_URL`. Webhooks are verified with an HMAC signature. A deployment is recorded only when the adapter returns a real deployment id; otherwise the API returns 502 with the adapter's error.
 
 ### Admin authorization
 
@@ -115,6 +116,11 @@ Roles: `owner` (default for `SOVEREIGN_ADMIN_ADDRESS`), `admin`, `operator`, `vi
 | `PLATFORM_LLM_BASE_URL` / `PLATFORM_LLM_MODEL` | optional | Default HTTPS OpenAI-compatible provider endpoint/model for runtime connections. |
 | `EVALUATOR_PRIVATE_KEY_PEM` | recommended | Ed25519 key for signing credentials/evidence; otherwise a persisted key is generated under `<SOVEREIGN_DATA_DIR>/keys/`. |
 | `SANDBOX_DOCKER_IMAGE` | optional | Enables the container-hardened JS sandbox executor; default is child-process permission model + VM isolation. |
+| `DECENTRALAND_CONTENT_URL` | optional | Decentraland Catalyst content server. Default `https://peer-testing.decentraland.org/content`. |
+| `DECENTRALAND_CATALYST_URL` | optional | Catalyst origin for `/about` health. Default derived from the content URL. |
+| `DECENTRALAND_DEPLOY_API_URL` | optional | Publishing gateway for signed Decentraland entities (`POST /deploy`, `GET /deploy/:id`). Without it, deployment returns an honest configuration error after verifying Catalyst reachability. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | optional | OTLP collector endpoint. When unset the app exports traces to its own `/api/otlp/v1/traces` collector. |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | optional | OTLP protocol; defaults to `http/json` for the built-in collector. The collector also accepts external OTLP/HTTP JSON exporters. |
 
 ### Local development
 
@@ -144,7 +150,7 @@ npm test          # bun test (unit + API tests)
 ```bash
 cd sovereign-agents/contracts
 forge build
-forge test                   # 72 tests: unit, fuzz, invariant, reentrancy, replay
+forge test                   # 84 tests: unit, fuzz, invariant, reentrancy, replay
 PRIVATE_KEY=0x... forge script script/Deploy.s.sol --rpc-url $RPC_URL --broadcast
 ```
 

@@ -1,7 +1,10 @@
 import fs from "fs";
 import path from "path";
 import type {
+  AgentBundle,
+  BundleItem,
   EquipmentItem,
+  EquipmentListing,
   EquipmentSlot,
   ArenaMatchRecord,
   ArenaRatingRecord,
@@ -129,6 +132,12 @@ interface DbShape {
   /** ERC-1155 equipment catalogue and per-agent equipped loadout. */
   equipment: EquipmentItem[];
   equipped: Record<string, Partial<Record<EquipmentSlot, string>>>;
+  /** Equipment marketplace listings (platform ledger settlement). */
+  equipmentListings: EquipmentListing[];
+  /** ERC-1155 equipment balances: itemId -> owner address (lowercase) -> quantity. */
+  equipmentBalances: Record<string, Record<string, number>>;
+  /** Multi-agent bundles. */
+  bundles: AgentBundle[];
   /** Server-authoritative genesis records, collections, templates and lifecycle audit events. */
   genesisRecords: GenesisRecord[];
   genesisCompletions: GenesisCompletion[];
@@ -236,6 +245,9 @@ function freshDb(): DbShape {
     runtimeVault: {},
     equipment: [],
     equipped: {},
+    equipmentListings: [],
+    equipmentBalances: {},
+    bundles: [],
     genesisRecords: [],
     genesisCompletions: [],
     genesisEvents: [],
@@ -315,6 +327,9 @@ function loadDb(): DbShape {
           runtimeVault: raw.runtimeVault && typeof raw.runtimeVault === "object" ? raw.runtimeVault : {},
           equipment: Array.isArray(raw.equipment) ? raw.equipment : [],
           equipped: raw.equipped && typeof raw.equipped === "object" ? raw.equipped : {},
+          equipmentListings: Array.isArray(raw.equipmentListings) ? raw.equipmentListings : [],
+          equipmentBalances: raw.equipmentBalances && typeof raw.equipmentBalances === "object" ? raw.equipmentBalances : {},
+          bundles: Array.isArray(raw.bundles) ? raw.bundles : [],
           genesisRecords: Array.isArray(raw.genesisRecords) ? raw.genesisRecords : [],
           genesisCompletions: Array.isArray(raw.genesisCompletions) ? raw.genesisCompletions : [],
           genesisEvents: Array.isArray(raw.genesisEvents) ? raw.genesisEvents : [],
@@ -436,6 +451,9 @@ export async function initDb(): Promise<{ source: string }> {
           runtimeVault: raw.runtimeVault && typeof raw.runtimeVault === "object" ? raw.runtimeVault : {},
           equipment: Array.isArray(raw.equipment) ? raw.equipment : [],
           equipped: raw.equipped && typeof raw.equipped === "object" ? raw.equipped : {},
+          equipmentListings: Array.isArray(raw.equipmentListings) ? raw.equipmentListings : [],
+          equipmentBalances: raw.equipmentBalances && typeof raw.equipmentBalances === "object" ? raw.equipmentBalances : {},
+          bundles: Array.isArray(raw.bundles) ? raw.bundles : [],
           genesisRecords: Array.isArray(raw.genesisRecords) ? raw.genesisRecords : [],
           genesisCompletions: Array.isArray(raw.genesisCompletions) ? raw.genesisCompletions : [],
           genesisEvents: Array.isArray(raw.genesisEvents) ? raw.genesisEvents : [],
@@ -905,6 +923,7 @@ export function createListing(input: {
   if (!agent || agent.status === "draft") return undefined;
   if (!Number.isFinite(input.priceEth) || input.priceEth <= 0 || input.priceEth > MAX_ETH) return undefined;
   if (db.listings.some((l) => l.agentId === input.agentId && l.status === "active")) return undefined;
+  if (bundleContainsActiveAgent(input.agentId)) return undefined;
   const listing: Listing = {
     id: uid("ls-"),
     agentId: input.agentId,
@@ -941,12 +960,18 @@ export function cancelListing(id: string, txHash?: string): Listing | undefined 
   return l;
 }
 
-export function purchaseListing(id: string, buyer: string, txHash: string, settledPriceEth?: number): { listing: Listing; agent: Agent } | undefined {
+export function purchaseListing(
+  id: string,
+  buyer: string,
+  txHash: string,
+  settledPriceEth?: number,
+  opts: { allowUnendedAuction?: boolean } = {}
+): { listing: Listing; agent: Agent } | undefined {
   const l = getListing(id);
   const a = l ? getAgentById(l.agentId) : undefined;
   if (!l || !a) return undefined;
   if (l.status !== "active") return undefined;
-  if (l.type === "auction" && l.endsAt && new Date(l.endsAt).getTime() > Date.now()) return undefined;
+  if (!opts.allowUnendedAuction && l.type === "auction" && l.endsAt && new Date(l.endsAt).getTime() > Date.now()) return undefined;
   const price = settledPriceEth ?? (l.type === "auction" ? l.topOfferEth ?? l.priceEth : l.priceEth);
   if (!Number.isFinite(price) || price <= 0) return undefined;
   l.status = "sold";
@@ -1038,6 +1063,214 @@ export function declineOffer(offerId: string): Offer | undefined {
     return standalone;
   }
   return undefined;
+}
+
+/* ── agent bundles ─────────────────────────────────────────────────────── */
+
+export function getBundles(): AgentBundle[] {
+  db.bundles ??= [];
+  return db.bundles;
+}
+
+export function getBundle(id: string): AgentBundle | undefined {
+  return getBundles().find((b) => b.id === id);
+}
+
+export function bundleContainsActiveAgent(agentId: string): boolean {
+  return getBundles().some((b) => b.status === "active" && b.items.some((i) => i.agentId === agentId));
+}
+
+export function createBundle(input: {
+  seller: string;
+  name: string;
+  description?: string;
+  items: BundleItem[];
+}): AgentBundle | undefined {
+  const name = input.name.trim();
+  if (name.length < 2 || name.length > 60) return undefined;
+  if (!Array.isArray(input.items) || input.items.length < 2 || input.items.length > 10) return undefined;
+  const seen = new Set<string>();
+  let total = 0;
+  const items: BundleItem[] = [];
+  for (const raw of input.items) {
+    const agent = getAgentById(raw.agentId);
+    if (!agent || agent.status === "draft") return undefined;
+    if (agent.owner.toLowerCase() !== input.seller.toLowerCase()) return undefined;
+    if (seen.has(agent.id)) return undefined;
+    seen.add(agent.id);
+    if (!Number.isFinite(raw.priceEth) || raw.priceEth <= 0 || raw.priceEth > MAX_ETH) return undefined;
+    if (db.listings.some((l) => l.agentId === agent.id && l.status === "active")) return undefined;
+    if (bundleContainsActiveAgent(agent.id)) return undefined;
+    const priceEth = Math.round(raw.priceEth * 1e6) / 1e6;
+    total += priceEth;
+    items.push({ agentId: agent.id, priceEth, order: raw.order });
+  }
+  total = Math.round(total * 1e6) / 1e6;
+  if (total <= 0 || total > MAX_ETH) return undefined;
+  const bundle: AgentBundle = {
+    id: uid("bn-"),
+    seller: input.seller,
+    name,
+    description: input.description?.trim().slice(0, 240) || undefined,
+    items,
+    priceEth: total,
+    status: "active",
+    createdAt: new Date().toISOString(),
+  };
+  getBundles().unshift(bundle);
+  addActivity({ type: "list", actor: input.seller, detail: `Bundle listed · ${name} (${items.length} agents)`, amountEth: total });
+  persist();
+  return bundle;
+}
+
+export function cancelBundle(id: string, actor?: string): AgentBundle | undefined {
+  const bundle = getBundle(id);
+  if (!bundle || bundle.status !== "active") return undefined;
+  if (actor && bundle.seller.toLowerCase() !== actor.toLowerCase()) return undefined;
+  bundle.status = "cancelled";
+  addActivity({ type: "list", actor: actor ?? bundle.seller, detail: `Bundle cancelled · ${bundle.name}` });
+  persist();
+  return bundle;
+}
+
+export function purchaseBundle(
+  id: string,
+  buyer: string,
+  opts: { agentIds?: string[]; txHashes?: string[] } = {}
+): { bundle: AgentBundle; agents: Agent[] } | undefined {
+  const bundle = getBundle(id);
+  if (!bundle || bundle.status !== "active") return undefined;
+  if (bundle.seller.toLowerCase() === buyer.toLowerCase()) return undefined;
+  const wanted = opts.agentIds ? new Set(opts.agentIds) : null;
+  const selected = bundle.items.filter((i) => !wanted || wanted.has(i.agentId));
+  if (selected.length === 0) return undefined;
+  if (selected.some((item) => {
+    const a = getAgentById(item.agentId);
+    return !a || a.owner.toLowerCase() !== bundle.seller.toLowerCase();
+  })) return undefined;
+
+  const agents: Agent[] = [];
+  const hashes = opts.txHashes ?? [];
+  const touched: BundleItem[] = [];
+  for (const item of selected) {
+    const agent = getAgentById(item.agentId)!;
+    const txHash = hashes[touched.length];
+    agent.owner = buyer;
+    agent.lastSaleEth = item.priceEth;
+    agent.provenance.push({
+      id: uid("pv-"),
+      type: "sold",
+      title: `Sold for ${item.priceEth} ETH (bundle)`,
+      detail: `Bundle sale · ${bundle.name}`,
+      actor: buyer,
+      txHash,
+      at: new Date().toISOString(),
+    });
+    addActivity({ type: "sale", actor: buyer, agentId: agent.id, amountEth: item.priceEth, txHash, detail: `Bundle purchase · ${bundle.name}` });
+    addNotification({ title: "Bundle item sold", body: `${agent.name} sold in bundle ${bundle.name} for ${item.priceEth} ETH`, kind: "sale" });
+    agents.push(agent);
+    touched.push(item);
+  }
+  const remaining = bundle.items.filter((i) => !touched.includes(i));
+  if (remaining.length === 0) {
+    bundle.status = "sold";
+    bundle.buyer = buyer;
+    bundle.soldAt = new Date().toISOString();
+    bundle.txHash = hashes[hashes.length - 1];
+    bundle.txHashes = hashes.filter(Boolean);
+  } else {
+    bundle.items = remaining;
+    bundle.priceEth = Math.round(remaining.reduce((s, i) => s + i.priceEth, 0) * 1e6) / 1e6;
+  }
+  persist();
+  return { bundle, agents };
+}
+
+/* ── equipment marketplace ledger ──────────────────────────────────────── */
+
+export function getEquipmentListings(): EquipmentListing[] {
+  db.equipmentListings ??= [];
+  return db.equipmentListings;
+}
+
+export function getEquipmentListing(id: string): EquipmentListing | undefined {
+  return getEquipmentListings().find((l) => l.id === id);
+}
+
+export function creditEquipment(itemId: string, owner: string, quantity: number): number {
+  if (!Number.isFinite(quantity) || quantity <= 0) return 0;
+  db.equipmentBalances ??= {};
+  const book = (db.equipmentBalances[itemId] ??= {});
+  const key = owner.toLowerCase();
+  book[key] = (book[key] ?? 0) + Math.floor(quantity);
+  return book[key];
+}
+
+export function getEquipmentBalance(itemId: string, owner: string): number {
+  return db.equipmentBalances?.[itemId]?.[owner.toLowerCase()] ?? 0;
+}
+
+export function getOwnedEquipment(owner: string): { itemId: string; quantity: number }[] {
+  const key = owner.toLowerCase();
+  const out: { itemId: string; quantity: number }[] = [];
+  for (const [itemId, book] of Object.entries(db.equipmentBalances ?? {})) {
+    const quantity = (book as Record<string, number>)[key] ?? 0;
+    if (quantity > 0) out.push({ itemId, quantity });
+  }
+  return out;
+}
+
+export function createEquipmentListing(input: {
+  itemId: string;
+  seller: string;
+  priceEth: number;
+  quantity: number;
+}): EquipmentListing | undefined {
+  const quantity = Math.floor(input.quantity);
+  if (!Number.isFinite(input.priceEth) || input.priceEth <= 0 || input.priceEth > MAX_ETH) return undefined;
+  if (!Number.isFinite(quantity) || quantity < 1) return undefined;
+  const balance = getEquipmentBalance(input.itemId, input.seller);
+  if (balance < quantity) return undefined;
+  const key = input.seller.toLowerCase();
+  db.equipmentBalances[input.itemId][key] = balance - quantity;
+  const listing: EquipmentListing = {
+    id: uid("el-"),
+    itemId: input.itemId,
+    seller: input.seller,
+    priceEth: Math.round(input.priceEth * 1e6) / 1e6,
+    quantity,
+    status: "active",
+    createdAt: new Date().toISOString(),
+  };
+  getEquipmentListings().unshift(listing);
+  addActivity({ type: "list", actor: input.seller, amountEth: listing.priceEth, detail: `Equipment listed · ${input.itemId} ×${quantity}` });
+  persist();
+  return listing;
+}
+
+export function cancelEquipmentListing(id: string, actor?: string): EquipmentListing | undefined {
+  const listing = getEquipmentListing(id);
+  if (!listing || listing.status !== "active") return undefined;
+  if (actor && listing.seller.toLowerCase() !== actor.toLowerCase()) return undefined;
+  listing.status = "cancelled";
+  creditEquipment(listing.itemId, listing.seller, listing.quantity);
+  addActivity({ type: "list", actor: actor ?? listing.seller, detail: `Equipment listing cancelled · ${listing.itemId}` });
+  persist();
+  return listing;
+}
+
+export function purchaseEquipmentListing(id: string, buyer: string): EquipmentListing | undefined {
+  const listing = getEquipmentListing(id);
+  if (!listing || listing.status !== "active") return undefined;
+  if (listing.seller.toLowerCase() === buyer.toLowerCase()) return undefined;
+  listing.status = "sold";
+  listing.buyer = buyer;
+  listing.soldAt = new Date().toISOString();
+  creditEquipment(listing.itemId, buyer, listing.quantity);
+  addActivity({ type: "sale", actor: buyer, amountEth: listing.priceEth * listing.quantity, detail: `Equipment bought · ${listing.itemId} ×${listing.quantity}` });
+  addNotification({ title: "Equipment purchase confirmed", body: `${listing.itemId} ×${listing.quantity} transferred to your vault`, kind: "sale" });
+  persist();
+  return listing;
 }
 
 export function transferAgent(agentId: string, to: string, txHash: string): Agent | undefined {

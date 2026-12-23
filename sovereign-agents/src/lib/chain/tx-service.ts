@@ -680,6 +680,12 @@ export async function verifyAndApplyTx(input: VerifyTxInput, actor: string): Pro
       }
       const winner = getAddress(ev.args.winner as string);
       const price = Number(ev.args.amount as bigint) / 1e18;
+      // The verified on-chain AuctionSettled event proves the contract's auction
+      // window closed; do not reject it on server wall-clock skew.
+      const purchase = purchaseListing(listing.id, winner, receipt.hash, price, { allowUnendedAuction: true });
+      if (!purchase) {
+        return { ok: false, status: 409, title: "Settlement could not be recorded", detail: "The auction listing could not be settled" };
+      }
       const tx = createTx({
         ...base,
         to: auction,
@@ -692,10 +698,6 @@ export async function verifyAndApplyTx(input: VerifyTxInput, actor: string): Pro
           { label: "Platform fee", value: `${Number(ev.args.feeAmount as bigint) / 1e18} ETH` },
         ],
       });
-      const purchase = purchaseListing(listing.id, winner, tx.hash, price);
-      if (!purchase) {
-        return { ok: false, status: 409, title: "Settlement could not be recorded", detail: "The auction listing could not be settled" };
-      }
       addAudit({ actor, action: "Auction settled", target: `${purchase.agent.name} → ${winner} for ${price} ETH`, category: "marketplace", severity: "info" });
       return settled(tx);
     }

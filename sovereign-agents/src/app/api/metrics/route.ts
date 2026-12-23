@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { db, platformStats } from "@/lib/db";
+import { collectorSnapshot } from "@/lib/telemetry/collector";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +44,7 @@ export async function GET() {
         activeFlags: db.featureFlags.filter((f) => f.enabled).length,
         apiKeys: db.apiKeys.filter((k) => !k.revoked).length,
       },
+      telemetry: collectorSnapshot(),
       generatedAt: new Date().toISOString(),
     },
     { headers: { "Cache-Control": "no-store" } }

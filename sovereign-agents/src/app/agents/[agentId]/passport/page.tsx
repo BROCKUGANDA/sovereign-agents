@@ -21,6 +21,8 @@ import { PassportRecovery } from "@/components/genesis/passport-recovery";
 import { ProvenanceCompleter } from "@/components/genesis/provenance-completer";
 import { MigrationClaimPanel } from "@/components/genesis/migration-claim-panel";
 import { getMigrationClaim } from "@/lib/chain/migrate-v2";
+import { agentReputation } from "@/lib/reputation";
+import { ReputationCard } from "@/components/reputation/reputation-card";
 import type { ArenaCredential } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -165,6 +167,10 @@ export default async function AgentPassportPage({ params }: { params: Promise<{ 
           </div>
         </Panel>
       )}
+
+      <div className="mt-8">
+        <ReputationCard reputation={agentReputation(agent)} />
+      </div>
 
       <div className="mt-8 grid gap-6 lg:grid-cols-2">
         <Section icon={<ShieldCheck className="size-5" />} title="Identity" count="immutable core">

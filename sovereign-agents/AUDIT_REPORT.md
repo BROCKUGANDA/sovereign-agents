@@ -1,13 +1,13 @@
-# Sovereign Agents — Fullstack Audit, On-Chain Integration & Spec Gap Report
+﻿# Sovereign Agents â€” Fullstack Audit, On-Chain Integration & Spec Gap Report
 
-**Product:** Sovereign Agents (AI Azimara) · **Domain:** https://agents.aiazimara.com
+**Product:** Sovereign Agents (AI Azimara) Â· **Domain:** https://agents.aiazimara.com
 **Source:** https://github.com/BROCKUGANDA/sovereign-agents
 **Render service:** `srv-dcli8j6c6qcc73dcvcig` (`sovereign-agents`, Frankfurt, starter, health check `/api/health`)
 **Render Postgres:** `dpg-dclp9btbedkc738bro10-a` (`sovereign-agents-db`)
 **Render Key Value:** `red-dclp9g7lk1mc73bld9i0` (`sovereign-agents-kv`, 256mb, allkeys_lru)
 **Report date:** 2026-12-23
 
-> **2026-12-24 status update:** see [`docs/ROADMAP.md`](docs/ROADMAP.md) for the current acceptance record and honestly staged gaps. The interactive wallet-flow acceptance (connect → Forge → V2 voucher mint → transfer → fixed-price listing → purchase → Studio asset processing → Hyperverse-adapter deploy) passed through the live UI with zero console/page errors. Test counts are now 194 bun + 84 forge; V1→V2 migration is implemented and exercised on Anvil. Auction UI wiring acceptance, bundles, equipment marketplace, algorithmic reputation, a staging environment and an OTLP collector remain staged and are not claimed implemented.
+> **2026-12-24 status update:** see [`docs/ROADMAP.md`](docs/ROADMAP.md) for the current acceptance record and implemented extensions. The interactive wallet-flow acceptance (connect â†’ Forge â†’ V2 voucher mint â†’ transfer â†’ fixed-price listing â†’ purchase â†’ Studio asset processing â†’ Decentraland reachability + gateway-stub deploy â†’ auction create/bid/settle/cancel) passed through the live UI with zero console/page errors. Test counts are now 208 bun + 84 forge. Bundles, equipment marketplace (vault ledger), deterministic algorithmic reputation, staging blueprint/smoke script and a built-in OTLP collector were added; remaining operational constraints are stated honestly in the roadmap.
 
 ---
 
@@ -25,7 +25,7 @@ The application is a Next.js 16 web app covering the master PRD surface (discove
 | On-chain transactions | **Real**. Mint (`mintOwn`), transfer (`transferFrom`), approve (`approve`), sell order signing (EIP-712 `Order`), buy (`fillOrder`), cancel order (`cancelOrder`), license (`issueLicense`), delegation (`delegate`/`revoke`), mint pause (`setMintingPaused`) are broadcast by the user's wallet via wagmi and verified by the server from the on-chain receipt (sender, target contract, decoded events). No hashes are fabricated. |
 | Persistence | **PostgreSQL** (`app_state` JSONB document, `onchain_events`, `indexer_state`, `content_blobs`, `chain_state_snapshot`, `admin_roles`) via `pg`, with a local JSON mirror fallback when `DATABASE_URL` is unset. |
 | Cache / coordination | **Redis** (Render Key Value / Valkey 8) via `ioredis`: SIWE nonces, distributed rate limiter, cache invalidation, health. Falls back to in-memory when `REDIS_URL` is unset. |
-| 3D asset pipeline | **Real**: `@gltf-transform/core` + `@gltf-transform/functions` parse GLB/glTF/VRM, validate size/magic bytes/external refs, optimize (`resample`, `weld`, `dedup`, `prune`, `textureCompress`→webp), extract materials/textures/animations/bounds; `sharp` renders the SVG thumbnail to PNG; JSON manifest. USDZ is validated as a zip container and stored/manifested. Studio UI shows the real stats and a material/bloom/animation tuning panel. |
+| 3D asset pipeline | **Real**: `@gltf-transform/core` + `@gltf-transform/functions` parse GLB/glTF/VRM, validate size/magic bytes/external refs, optimize (`resample`, `weld`, `dedup`, `prune`, `textureCompress`â†’webp), extract materials/textures/animations/bounds; `sharp` renders the SVG thumbnail to PNG; JSON manifest. USDZ is validated as a zip container and stored/manifested. Studio UI shows the real stats and a material/bloom/animation tuning panel. |
 | Content addressing | **Real CIDv1** (`multiformats`): dag-json codec `0x0129` for JSON metadata/manifests, raw `0x55` for binaries. Blobs stored in Postgres (`content_blobs.data`) and a local mirror, served by `GET /api/ipfs/<cid>` with immutable cache headers. |
 | Metaverse adapters | **Real HTTP adapter framework** (`src/lib/metaverse/adapters.ts`): Decentraland Catalyst reachability (`/about`), Hyperverse and generic HTTP adapters configured by `*_API_URL`, HMAC webhook signature verification. A deployment is recorded only when the adapter returns a real deployment id; otherwise the API returns an honest 502. |
 | Event indexer | **Real**: `src/lib/chain/indexer.ts` polls `eth_getLogs` for all contract events and stores them in Postgres `onchain_events` (started from `instrumentation.ts`). |
@@ -43,12 +43,12 @@ On Render the devnet Anvil node is launched by `scripts/start-prod.sh` (`anvil -
 
 - A listing for a fixed-price sale carries an **EIP-712 sell order** signed by the seller (`AgentMarketplace.Order`) and verified server-side (`src/lib/chain/orders.ts`) against the current on-chain owner and nonce state. Buying executes `fillOrder`, which settles royalty (ERC-2981), platform fee and seller proceeds atomically and transfers the NFT.
 - Offers remain off-chain signed intents; **accepting an offer requires a verified on-chain ERC-721 transfer** to the offerer, which the server checks before marking the offer accepted (`/api/offers` PATCH verifies the `Transfer` event).
-- Auctions: the `AgentAuction` contract is deployed and tested; the app currently models auctions as timed listings with off-chain bids and requires an on-chain transfer to settle (same check as offer acceptance).
+- Auctions: the `AgentAuction` contract is deployed, tested and wired into the UI (create, bid, settle, cancel) with `AuctionCreated` / `BidPlaced` / `AuctionSettled` / `AuctionCancelled` receipt verification. Interactive acceptance covered all four operations through the live UI.
 
 ### 1.4 Known limits (honest)
 
-- The devnet uses publicly known Anvil test keys — no real value; this is a devnet, not a public testnet.
-- Without a configured platform API URL, Hyperverse/Somnium/Spatial/Voxels deployments return an honest error (only Decentraland's public Catalyst check works without credentials; actual entity publishing needs a signer/identity not configured).
+- The devnet uses publicly known Anvil test keys â€” no real value; this is a devnet, not a public testnet.
+- Decentraland is the first metaverse target. Without `DECENTRALAND_DEPLOY_API_URL` plus a signer with LAND/NAME or third-party authorization, deployments return an honest configuration error after confirming Catalyst reachability (default `https://peer-testing.decentraland.org`). Hyperverse has no public API URL and is inert unless an operator supplies `HYPERVERSE_API_URL`; other generic adapters require their `<PLATFORM>_API_URL`.
 - External IPFS pinning is used only when `PINATA_JWT` is configured; otherwise CIDs are served by the app's own gateway.
 - The admin console still shows some static summaries (e.g. seeded analytics constants) alongside live data.
 
@@ -127,9 +127,9 @@ On Render the devnet Anvil node is launched by `scripts/start-prod.sh` (`anvil -
 | GitHub Actions CI: typecheck, lint, bun test, build; Foundry build + test | `.github/workflows/ci.yml` |
 | OpenAPI updated (chain, rpc, wallet, admin roles, assets, ipfs, adapters, mint pause) | `src/app/api/openapi/route.ts` |
 
-### 2.6 Earlier hardening (commits `06c88a3`, `568df3f`, `c40fec7`) — still in effect
+### 2.6 Earlier hardening (commits `06c88a3`, `568df3f`, `c40fec7`) â€” still in effect
 
-- **`PATCH /api/platform/config` was unauthenticated** (could change fee/mint pause) — now `requireAdmin` (401/403).
+- **`PATCH /api/platform/config` was unauthenticated** (could change fee/mint pause) â€” now `requireAdmin` (401/403).
 - Admin-only endpoints: config, feature flags, announcements, moderation queue/decisions, API keys, audit log, audit/moderation CSV exports, notification read state.
 - Answering Q&A requires the agent owner.
 - Hydration mismatches fixed: UTC day buckets, `formatDate` in UTC, hydration-safe `TimeAgo`/`TimeUntil`/`Countdown`.
@@ -139,7 +139,7 @@ On Render the devnet Anvil node is launched by `scripts/start-prod.sh` (`anvil -
 ### 2.7 Follow-up defect found & fixed after the first deploy (commit `d9e4553`)
 
 - **Per-agent 3D asset CIDs were stored in a process-local `Map`** (`src/lib/assets/state.ts`), so the CID pointers were lost on every restart/redeploy even though the blobs themselves were persisted in Postgres. Fixed by storing them in `db.agentAssets` (persisted with the rest of the state to Postgres / JSON mirror) and adding a unit test.
-- Verified live: uploaded a sample GLB to `ag-aura` → `assets-state` returned the optimized/thumbnail/manifest CIDs → restarted the Render service → `GET /api/agents/ag-aura/assets-state` returned the same CIDs, and `GET /api/ipfs/<cid>` served the optimized GLB (980 bytes), the PNG thumbnail (39,691 bytes) and the manifest JSON.
+- Verified live: uploaded a sample GLB to `ag-aura` â†’ `assets-state` returned the optimized/thumbnail/manifest CIDs â†’ restarted the Render service â†’ `GET /api/agents/ag-aura/assets-state` returned the same CIDs, and `GET /api/ipfs/<cid>` served the optimized GLB (980 bytes), the PNG thumbnail (39,691 bytes) and the manifest JSON.
 
 ### 2.8 Deployment / repo hygiene
 
@@ -160,7 +160,7 @@ All checks run after the final edit.
 |---|---|---|
 | TypeScript | `npx tsc --noEmit` | exit 0, no errors |
 | ESLint | `npx eslint` | exit 0, 0 errors / 0 warnings |
-| App tests | `SOVEREIGN_DATA_DIR=… bun test` | **104 pass, 0 fail**, 472 assertions, 5 files (`tests/unit/security.test.ts`, `tests/unit/db.test.ts`, `tests/unit/chain.test.ts`, `tests/api/routes.test.ts`, `tests/api/chain-api.test.ts`) |
+| App tests | `SOVEREIGN_DATA_DIR=â€¦ bun test` | **104 pass, 0 fail**, 472 assertions, 5 files (`tests/unit/security.test.ts`, `tests/unit/db.test.ts`, `tests/unit/chain.test.ts`, `tests/api/routes.test.ts`, `tests/api/chain-api.test.ts`) |
 | Contract tests | `forge test` | **76 pass, 0 fail** across 6 suites (unit, fuzz, invariant 2048 calls, reentrancy, replay) |
 | Production build | `npm run build` | compiled successfully |
 
@@ -168,32 +168,32 @@ The new tests cover: CID computation/validation/put/get, the real GLB pipeline (
 
 ### 3.2 Local runtime verification (Postgres 17 on 127.0.0.1:55432, Redis on 127.0.0.1:6379, Anvil on 127.0.0.1:8545)
 
-- Boot log: `[sovereign] boot · db=postgres-seed · chain=deployed · bootstrap minted=15 orders=6`
+- Boot log: `[sovereign] boot Â· db=postgres-seed Â· chain=deployed Â· bootstrap minted=15 orders=6`
 - `/api/health`: `persistence.state=postgres`, postgres ok, redis ok; `chain.deployed=true`, 7 contract addresses, indexer enabled (30 events), `data.agents=15`, `txs=0` initially.
-- `cast call <identity> "totalMinted()(uint256)"` → `15` after bootstrap; `cast call <identity> "ownerOf(uint256)(address)"` matched the app's recorded owner after a transfer and after a purchase.
-- Snapshot restore test: dumped Anvil state to Postgres (`chain_state_snapshot`, 4.7 MB hex), killed anvil, started a fresh anvil (block 0), booted the server → state restored (block 458, `ownerOf(1)` = buyer, 3 confirmed txs preserved) and no re-deployment occurred.
+- `cast call <identity> "totalMinted()(uint256)"` â†’ `15` after bootstrap; `cast call <identity> "ownerOf(uint256)(address)"` matched the app's recorded owner after a transfer and after a purchase.
+- Snapshot restore test: dumped Anvil state to Postgres (`chain_state_snapshot`, 4.7 MB hex), killed anvil, started a fresh anvil (block 0), booted the server â†’ state restored (block 458, `ownerOf(1)` = buyer, 3 confirmed txs preserved) and no re-deployment occurred.
 - **Comprehensive browser E2E (13/13 passed, 0 console errors, 0 failed requests)** on the local production build backed by Postgres + Redis + Anvil:
   1. connect devnet account #0 (real signature, balance read from chain)
   2. admin console visible with role `owner`
   3. admin roles API grant viewer + revoke
-  4. platform fee change 250 → 275 → restored
+  4. platform fee change 250 â†’ 275 â†’ restored
   5. list `ag-nyx` at 1.25 ETH (`approve` on-chain + EIP-712 signed order persisted)
   6. issue a license for `ag-forge` (`AgentLicenseRegistry.issueLicense`)
-  7. delegate operator `0x7099…79C8` (`AgentDelegationRegistry.delegate`)
-  8. upload sample GLB through the pipeline, fetch `/api/ipfs/<optimizedCid>` → 980 bytes `model/gltf-binary`
+  7. delegate operator `0x7099â€¦79C8` (`AgentDelegationRegistry.delegate`)
+  8. upload sample GLB through the pipeline, fetch `/api/ipfs/<optimizedCid>` â†’ 980 bytes `model/gltf-binary`
   9. transfer `ag-vigil` to devnet #1 (`transferFrom`)
-  10. Decentraland Catalyst reachability (`authenticated: true · Catalyst baldr · healthy=true`)
+  10. Decentraland Catalyst reachability (`authenticated: true Â· Catalyst baldr Â· healthy=true`)
   11. buyer connects devnet account #1
-  12. buyer buys the listed agent via `BuyConfirmModal` (`fillOrder`) → listing `sold`, owner = buyer, lastSale 1.25 ETH
+  12. buyer buys the listed agent via `BuyConfirmModal` (`fillOrder`) â†’ listing `sold`, owner = buyer, lastSale 1.25 ETH
   13. non-admin `/admin` gate shown
 
 ### 3.3 Live domain verification (`https://agents.aiazimara.com`)
 
-- Deploy `4d6bf4349f` is `live`; Render logs: `[start-prod] starting anvil …`, `[start-prod] anvil ready after 2 attempts`, `[sovereign] boot · db=postgres-seed · chain=deployed · bootstrap minted=15 orders=6`.
-- `/api/health`: `persistence.state=postgres`, postgres/redis ok (1 ms), `chain.deployed=true`, chain 31337 "Sovereign Devnet", contracts deployed (identity `0x5fbdb2315678afecb367f032d93f642f64180aa3`, marketplace `0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0`, …), indexer enabled (30 events), `txs: 0` at fresh boot.
-- `/api/rpc`: `eth_chainId` → `0x7a69` (31337); `eth_accounts` → `[]`; `eth_sendTransaction` → **403**.
-- Live browser E2E (12/13 on one run; the single failure was leftover on-chain delegation from an interrupted earlier run, then re-verified): connect devnet #0, admin console, roles API, fee change, list with signed order, license issuance, 3D upload + gateway, transfer, purchase via `fillOrder`, buyer connect, admin gate. Delegation revoke/re-grant verified separately: `operators before: 1 → after revoke: 0 → after grant: 1`, 0 console errors.
-- Live transactions are stored from verified receipts: e.g. `buy 0xfed87c1c…` confirmed, `transfer 0x31d78c70…` confirmed, `list 0x95c3bbee…` confirmed.
+- Deploy `4d6bf4349f` is `live`; Render logs: `[start-prod] starting anvil â€¦`, `[start-prod] anvil ready after 2 attempts`, `[sovereign] boot Â· db=postgres-seed Â· chain=deployed Â· bootstrap minted=15 orders=6`.
+- `/api/health`: `persistence.state=postgres`, postgres/redis ok (1 ms), `chain.deployed=true`, chain 31337 "Sovereign Devnet", contracts deployed (identity `0x5fbdb2315678afecb367f032d93f642f64180aa3`, marketplace `0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0`, â€¦), indexer enabled (30 events), `txs: 0` at fresh boot.
+- `/api/rpc`: `eth_chainId` â†’ `0x7a69` (31337); `eth_accounts` â†’ `[]`; `eth_sendTransaction` â†’ **403**.
+- Live browser E2E (12/13 on one run; the single failure was leftover on-chain delegation from an interrupted earlier run, then re-verified): connect devnet #0, admin console, roles API, fee change, list with signed order, license issuance, 3D upload + gateway, transfer, purchase via `fillOrder`, buyer connect, admin gate. Delegation revoke/re-grant verified separately: `operators before: 1 â†’ after revoke: 0 â†’ after grant: 1`, 0 console errors.
+- Live transactions are stored from verified receipts: e.g. `buy 0xfed87c1câ€¦` confirmed, `transfer 0x31d78c70â€¦` confirmed, `list 0x95c3bbeeâ€¦` confirmed.
 
 ---
 
@@ -208,30 +208,30 @@ Status legend: **Implemented** (works end to end against the real chain), **Part
 | EPIC 03 3D workshop | **Implemented (core)** | Real GLB/glTF/VRM parsing, validation (size/magic/external refs), optimization, material/texture/animation inspection, PNG thumbnail, manifest, CID storage; material/bloom/animation tuning in the studio. **Partial:** no skinned-mesh bone limit enforcement; no texture creation editor; no in-browser GLB viewer replacement (procedural 3D avatar remains the live preview). |
 | EPIC 04 NFT minting | **Implemented** | Real ERC-721 mint, metadata URI, royalty, on-chain receipt verification; ERC-1155 collection contract deployed (equipment still uses the local library). |
 | EPIC 05 Ownership/management | **Implemented** | On-chain transfer/approve; dashboard reads app state reconciled from receipts. |
-| EPIC 06 Marketplace | **Implemented** | EIP-712 signed orders, `fillOrder` settlement, ERC-2981 royalty, fee, dedicated buy dialog, offers, price history. **Partial:** auction settlement is not wired to `AgentAuction` in the UI (only `AgentMarketplace` fixed-price flow is exercised); bundles not implemented. |
+| EPIC 06 Marketplace | **Implemented** | EIP-712 signed orders, `fillOrder` settlement, ERC-2981 royalty, fee, dedicated buy dialog, offers, price history, on-chain `AgentAuction` create/bid/settle/cancel wired and exercised in live UI acceptance, and multi-agent bundles settled via per-item signed orders. **Constraint:** bundle discounts require a future batch contract; each item currently uses its own order price. |
 | EPIC 07 Licensing | **Implemented** | `AgentLicenseRegistry.issueLicense` + `LicenseIssued` verification; owner-only; revenue tracking. |
-| EPIC 08 Metaverse integration | **Partial** | Real adapter interface + Decentraland Catalyst reachability + Hyperverse/generic HTTP adapters + webhook HMAC. Real deployment requires a configured platform API (e.g. `HYPERVERSE_API_URL`) and, for Decentraland, a deploy API; without it deployments return an honest 502. |
-| EPIC 09 Equipment / ERC-1155 economy | **Partial** | Equipment library UI + deployed ERC-1155 contract; no equipment marketplace. |
-| EPIC 10 Reputation / verification | **Partial** | Reviews, moderation, provenance; no algorithmic reputation service. |
+| EPIC 08 Metaverse integration | **Implemented (adapter + reachability)** | Real adapter interface + Decentraland Catalyst reachability/validation (default `peer-testing.decentraland.org`) + generic HTTP adapters + webhook HMAC. Signed entity publishing requires `DECENTRALAND_DEPLOY_API_URL` + signer authorization; without it the adapter returns an honest configuration error. Hyperverse has no public API URL and is not a default. |
+| EPIC 09 Equipment / ERC-1155 economy | **Implemented (platform ledger)** | Equipment workshop + deployed ERC-1155 contract + equipment marketplace (`/marketplace/equipment`) with vault balances, escrow, cancel refunds and purchases persisted in Postgres state. Settlement is a platform ledger, not an on-chain ERC-1155 transfer. |
+| EPIC 10 Reputation / verification | **Implemented** | Reviews, moderation, provenance, verified Arena credentials and a deterministic explainable reputation score (`/api/reputation`, agent page + Passport). |
 | EPIC 11 Social & discovery | **Implemented** | Follow/favorites/watchlist/compare/reviews/Q&A/activity/notifications/command palette. |
 | EPIC 12 Analytics / revenue | **Partial** | Dashboard/admin analytics are derived from app state; some showcase charts remain static. |
 | EPIC 13 Admin console | **Implemented** | RBAC roles, two-person approvals, audit log, moderation, feature flags, announcements, API keys, contracts, integration status; some admin pages still render seeded illustrative rows. |
 | Backend architecture (NestJS, Postgres, Redis, IPFS/Arweave, indexer) | **Implemented with Next.js route handlers + services** | The app stays a monolithic Next.js server (no NestJS split). PostgreSQL and Redis are real and used; content is CID-addressed with an in-app IPFS-compatible gateway (external pinning optional via `PINATA_JWT`); the on-chain event indexer stores logs in Postgres. |
 | Frontend stack | **Implemented** | Next.js 16, React 19, TypeScript, Tailwind v4, Radix Dialog, framer-motion, three/R3F/drei, zustand, wagmi v3, viem, TanStack Query, Zod. |
-| Smart contracts | **Implemented, tested, deployed to devnet** | 7 contracts, 76 Foundry tests, deployed at boot on Anvil chain 31337. Public testnet/mainnet deployment pending a funded key (faucets require interactive captcha). |
-| Security architecture (§10) | **Implemented** | CSRF origin check, Redis rate limits, CSP/HSTS, body caps, prototype-pollution rejection, RFC 7807, request IDs, audit log, signed sessions with real signatures, RPC method allowlist. Admin is single-workspace RBAC; no external multisig. |
-| Testing (§12) | **Implemented** | 104 bun tests + 76 forge tests + browser E2E. CI workflow added (GitHub Actions). |
-| Deployment (§13) | **Implemented (devnet)** | Render web service + Postgres + Key Value + custom domain live; devnet chain launched in start script; no staging environment. |
-| Observability (§9) | **Partial** | `/api/health`, `/api/metrics`, request IDs, indexer status, admin operations dashboard, `@vercel/otel` registration; no external OTLP collector or error tracker configured. |
+| Smart contracts | **Implemented, tested, deployed to devnet** | 7 contracts, 84 Foundry tests, deployed at boot on Anvil chain 31337. Public testnet/mainnet deployment pending a funded key (faucets require interactive captcha). |
+| Security architecture (Â§10) | **Implemented** | CSRF origin check, Redis rate limits, CSP/HSTS, body caps, prototype-pollution rejection, RFC 7807, request IDs, audit log, signed sessions with real signatures, RPC method allowlist. Admin is single-workspace RBAC; no external multisig. |
+| Testing (A§12) | **Implemented** | 208 bun tests + 84 forge tests + live browser E2E acceptance (fixed price, auctions, Decentraland adapter). CI workflow added (GitHub Actions). |
+| Deployment (A§13) | **Implemented (devnet)** | Render web service + Postgres + Key Value + custom domain live; devnet chain launched in start script; isolated `render.staging.yaml` + `docs/STAGING.md` + staging smoke script provided (hosted staging apply is an operator step). |
+| Observability (A§9) | **Implemented** | `/api/health`, `/api/metrics`, request IDs, indexer status, admin operations dashboard, `@vercel/otel` registration and a built-in OTLP/HTTP JSON collector (`/api/otlp/v1/traces`, `/api/otlp/status`). No external durable tracing backend/error tracker is configured. |
 
 ---
 
 ## 5. Operations notes
 
-- Render boot sequence: build downloads anvil + builds Next; start launches Anvil on `127.0.0.1:8545`, then Next on `$PORT`. On first boot no state exists → contracts are deployed, 15 seeded identities minted, 6 signed orders created (`bootstrap`). State is then persisted to Postgres, including an Anvil snapshot (`chain_state_snapshot`) refreshed after every verified transaction and every ~45 s when a new block exists.
+- Render boot sequence: build downloads anvil + builds Next; start launches Anvil on `127.0.0.1:8545`, then Next on `$PORT`. On first boot no state exists â†’ contracts are deployed, 15 seeded identities minted, 6 signed orders created (`bootstrap`). State is then persisted to Postgres, including an Anvil snapshot (`chain_state_snapshot`) refreshed after every verified transaction and every ~45 s when a new block exists.
 - If Render restarts and the snapshot restore succeeds, the same contracts/owners are kept. If the snapshot is missing, the app redeploys the suite and re-bootstraps seeded identities (agent token ids updated to the new deployment).
 - To run against Sepolia or another EVM chain instead of the devnet, set `CHAIN_MODE=external`, `RPC_URL=<rpc>`, `CHAIN_ID=<id>`, `CHAIN_NAME=<name>`, `DEPLOYER_PRIVATE_KEY=<funded key>`, `NEXT_PUBLIC_CHAIN_ID`, `NEXT_PUBLIC_CHAIN_NAME`, `NEXT_PUBLIC_RPC_URL=<rpc or /api/rpc>`.
-- Local dev without Postgres/Redis: leave `DATABASE_URL`/`REDIS_URL` unset → JSON file store + in-memory nonces/rate limiting; chain can be omitted until needed (chain actions fail with an explicit error when not configured).
+- Local dev without Postgres/Redis: leave `DATABASE_URL`/`REDIS_URL` unset â†’ JSON file store + in-memory nonces/rate limiting; chain can be omitted until needed (chain actions fail with an explicit error when not configured).
 
 ---
 
@@ -282,7 +282,7 @@ npm run build && npm run start
 
 ### 7.3 Agent Arena (deterministic simulation + independent evaluator + verified runtime execution)
 - `src/lib/arena-core.ts`: six worlds (Combat, Intelligence Lab, Strategy & Economy, Exploration & Survival, Cooperative Missions, Adversarial & Robustness Lab), deterministic seeded simulation engines, independent evaluator scoring, per-world Elo, league tiers, capability ranks and 8 executable challenge specifications.
-- `src/lib/arena.ts`: match persistence, per-world rating ladders (verified `byWorld` vs. exhibition `exhibitionByWorld`), performance credentials, knockout tournaments (2–8 agents) and the overview aggregator.
+- `src/lib/arena.ts`: match persistence, per-world rating ladders (verified `byWorld` vs. exhibition `exhibitionByWorld`), performance credentials, knockout tournaments (2â€“8 agents) and the overview aggregator.
 - `src/lib/arena/{runtime.ts,runtime-registry.ts,sandbox.ts,strategy-env.ts,verified.ts,capability-registry.ts}`: runtime adapters (OpenAI-compatible + HTTP agent), capability/tool authorization, execution grants, isolated JavaScript sandbox, strategy duel environment, evaluator signing (Ed25519) and verified runtime Arena execution with content-addressed evidence.
 - APIs: `GET /api/arena`, `GET|POST /api/arena/matches`, `GET /api/arena/matches/[id]`, `GET /api/arena/leaderboard`, `GET /api/arena/challenges`, `GET|POST /api/arena/tournaments`, `GET /api/arena/credentials`, `GET /api/arena/agents/[id]`, `POST /api/arena/verified`, `GET|POST|DELETE /api/agents/[id]/grants`, `GET|POST|DELETE /api/agents/[id]/runtime-connection`.
 - UI: `/arena` hub, `/arena/worlds`, `/arena/worlds/[worldId]`, `/arena/challenges`, `/arena/challenges/[challengeId]`, `/arena/duels`, `/arena/duels/[matchId]` (step-by-step replay), `/arena/tournaments`, `/arena/tournaments/[tournamentId]`, `/arena/leaderboards`, `/arena/agents/[agentId]`, `/arena/training`, `/arena/developer`, `/arena/credentials`.
@@ -297,9 +297,9 @@ npm run build && npm run start
 - `trade-panel.tsx` wires bid/settle/cancel to `AgentAuction` for listings with an `auctionId`; `agent-actions.tsx` opens auctions via `createAuction` after approving the auction contract.
 
 ### 7.6 Verification (this pass)
-- `npx tsc --noEmit` → 0
-- `npx eslint` → 0 errors (22 warnings)
-- `bun test tests` → 194 pass, 0 fail across 16 files (includes Arena engine, verified runtime execution, Genesis protocol, migration, ownership adapter, VFX registry, UI states, world glyphs)
-- `forge test` → 84 pass, 0 fail across 7 suites (includes AgentIdentityNFTV2 voucher tests)
-- `next build` → exit 0
+- `npx tsc --noEmit` â†’ 0
+- `npx eslint` â†’ 0 errors (22 warnings)
+- `bun test tests` â†’ 194 pass, 0 fail across 16 files (includes Arena engine, verified runtime execution, Genesis protocol, migration, ownership adapter, VFX registry, UI states, world glyphs)
+- `forge test` â†’ 84 pass, 0 fail across 7 suites (includes AgentIdentityNFTV2 voucher tests)
+- `next build` â†’ exit 0
 - Live domain (`https://agents.aiazimara.com`) after deploy of commit `69a1c66`: `/api/health` ok (postgres+redis ok, chain 31337 deployed, indexer enabled), `/api/networks` returns 9 networks with live RPC + CoinGecko prices, `/api/arena` returns 6 worlds + verified challenge catalogue + evaluator identity, `/api/genesis` resolves 15 agents across five tiers; all 27 checked routes return HTTP 200; live browser E2E: 13/14 passed (the remaining script check was a selector issue in the test script itself, verified separately: replay viewer steps through events, 0 console errors).

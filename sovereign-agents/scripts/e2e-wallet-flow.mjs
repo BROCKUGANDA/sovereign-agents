@@ -1,11 +1,12 @@
-/**
+﻿/**
  * Interactive wallet-flow acceptance through the live UI:
- *   connect → create agent → mint V2 → transfer → switch wallet → list fixed price
- *   → switch wallet → purchase (fillOrder) → deploy to Hyperverse adapter
+ *   connect -> create agent -> mint V2 -> transfer -> switch wallet -> list fixed price
+ *   -> switch wallet -> purchase (fillOrder) -> Studio GLB -> deploy to Decentraland adapter
+ *   -> auction create -> bid -> settle -> auction cancel
  *
  * Runs against a fresh Anvil devnet + production Next build + a local
- * Hyperverse-compatible HTTP stub (the destination API is configured via
- * HYPERVERSE_API_URL, so the adapter makes a real HTTP call).
+ * Decentraland publishing-gateway stub configured via DECENTRALAND_DEPLOY_API_URL
+ * (reachability/auth uses the real https://peer-testing.decentraland.org server).
  *
  * Usage: node scripts/e2e-wallet-flow.mjs
  * Requires: playwright-core (dev-only, --no-save), Anvil path in ANVIL_BIN.
@@ -47,7 +48,7 @@ async function waitFor(fn, label, timeoutMs = 120000, interval = 500) {
   throw new Error(`Timed out waiting for ${label}${lastErr ? `: ${lastErr.message}` : ""}`);
 }
 
-function startHyperverseStub() {
+function startDecentralandGatewayStub() {
   const deployed = new Map();
   const server = http.createServer((req, res) => {
     let body = "";
@@ -60,27 +61,28 @@ function startHyperverseStub() {
         res.end(JSON.stringify({ ok: true }));
         return;
       }
-      if (req.method === "POST" && url.pathname === "/deployments") {
+      // Decentraland publishing gateway contract: POST /deploy, GET /deploy/:id.
+      if (req.method === "POST" && url.pathname === "/deploy") {
         let parsed = {};
         try { parsed = JSON.parse(body || "{}"); } catch { /* ignore */ }
-        const id = `hv-e2e-${Date.now().toString(36)}`;
-        const record = { id, url: `https://hyperverse.test/worlds/${id}`, status: "live", agentId: parsed.agentId };
+        const id = `dcl-e2e-${Date.now().toString(36)}`;
+        const record = {
+          id,
+          status: "live",
+          url: `https://play.decentraland.org/?position=0,0&deployment=${id}`,
+          agentId: parsed.agentId,
+          catalystContentUrl: parsed.catalystContentUrl,
+        };
         deployed.set(id, record);
         res.writeHead(201);
-        res.end(JSON.stringify(record));
+        res.end(JSON.stringify({ deploymentId: id, url: record.url, status: "live" }));
         return;
       }
-      const m = url.pathname.match(/^\/deployments\/(.+)$/);
+      const m = url.pathname.match(/^\/deploy\/(.+)$/);
       if (m && req.method === "GET") {
         const rec = deployed.get(decodeURIComponent(m[1]));
         res.writeHead(rec ? 200 : 404);
         res.end(JSON.stringify(rec ?? { error: "not found" }));
-        return;
-      }
-      if (m && req.method === "DELETE") {
-        deployed.delete(decodeURIComponent(m[1]));
-        res.writeHead(200);
-        res.end(JSON.stringify({ ok: true }));
         return;
       }
       res.writeHead(404);
@@ -92,7 +94,7 @@ function startHyperverseStub() {
 
 async function main() {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "sovereign-e2e-"));
-  const stub = await startHyperverseStub();
+  const stub = await startDecentralandGatewayStub();
   const anvil = spawn(ANVIL, ["--port", String(ANVIL_PORT), "--chain-id", "31337", "--silent"], { stdio: "ignore", windowsHide: true });
   const env = {
     ...process.env,
@@ -106,7 +108,9 @@ async function main() {
     SOVEREIGN_ADMIN_ADDRESS: ACCOUNT_0,
     DEPLOYER_PRIVATE_KEY: "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
     GENESIS_VOUCHER_PRIVATE_KEY: "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
-    HYPERVERSE_API_URL: `http://127.0.0.1:${PLATFORM_PORT}`,
+    DECENTRALAND_CONTENT_URL: "https://peer-testing.decentraland.org/content",
+    DECENTRALAND_CATALYST_URL: "https://peer-testing.decentraland.org",
+    DECENTRALAND_DEPLOY_API_URL: `http://127.0.0.1:${PLATFORM_PORT}`,
     NEXT_TELEMETRY_DISABLED: "1",
   };
   const serverLog = [];
@@ -294,13 +298,16 @@ async function main() {
     results.asset = { ok: true, optimizedCid: assetState.asset.optimizedCid, manifestCid: assetState.asset.manifestCid ?? null };
     log("asset processed", results.asset.optimizedCid);
 
-    // 7. Deploy to Hyperverse through the deployment console UI
+    // 7. Deploy to Decentraland through the deployment console UI.
+    //    Reachability/auth checks hit the real Catalyst testing server
+    //    (https://peer-testing.decentraland.org); publishing goes through a local
+    //    gateway stub configured via DECENTRALAND_DEPLOY_API_URL.
     await page.goto(`${BASE}/metaverse/deployments`, { waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: /Deploy agent/ }).click();
     const wd = dialog();
     await wd.getByRole("button", { name: new RegExp(AGENT_NAME) }).click();
     await wd.getByRole("button", { name: "Continue", exact: true }).click();
-    await wd.getByRole("button", { name: /Hyperverse/ }).click();
+    await wd.getByRole("button", { name: /Decentraland/ }).click();
     await wd.getByRole("button", { name: "Continue", exact: true }).click();
     const deployBtn = wd.getByRole("button", { name: /^Deploy$/ });
     await waitFor(async () => !(await deployBtn.isDisabled()), "deploy button enabled after checks", 60000);
@@ -312,6 +319,95 @@ async function main() {
     await wd.waitFor({ state: "hidden", timeout: 30000 });
     results.deploy = { ok: true, deploymentId: deployJson.deployment?.id, platformId: deployJson.deployment?.platformId, status: deployJson.deployment?.status, remoteDeploymentId: deployJson.adapter?.deploymentId, destinationUrl: deployJson.adapter?.destinationUrl };
     log("deployed", results.deploy.remoteDeploymentId);
+
+    // 8. Auction acceptance through the live UI: create -> bid -> settle.
+    //    Then create -> cancel (before any bid) as well.
+    const getAuctionListing = async () =>
+      waitFor(async () => {
+        const r = await context.request.get(`${BASE}/api/marketplace/listings?seller=${ACCOUNT_0}&status=active`);
+        const j = await r.json();
+        return (j.listings ?? []).find((l) => l.agentId === agentId && l.type === "auction" && l.auctionId) || null;
+      }, "active on-chain auction listing", 30000, 500);
+
+    await page.goto(`${BASE}/agents/${agentId}`, { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: /List for sale/ }).click();
+    let ad = dialog();
+    await ad.locator("select").first().selectOption("auction");
+    await ad.locator('input[placeholder="0.00"]').fill("0.5");
+    await ad.getByRole("button", { name: /Continue to signing/ }).click();
+    await confirmTxModal();
+    const auctionListing = await getAuctionListing();
+    results.auctionCreate = { ok: true, listingId: auctionListing.id, auctionId: auctionListing.auctionId, reserveEth: auctionListing.priceEth };
+    log("auction created", auctionListing.id, "auctionId", auctionListing.auctionId);
+
+    // Switch to devnet #1 (bidder) and bid through the marketplace trade panel.
+    await switchWallet(1, "Bidder");
+    await page.goto(`${BASE}/marketplace/${auctionListing.id}`, { waitUntil: "domcontentloaded" });
+    const bidInput = page.locator('input[type="number"]').first();
+    await bidInput.waitFor({ state: "visible" });
+    await bidInput.fill("0.6");
+    await page.getByRole("button", { name: /Place bid/ }).click();
+    await confirmTxModal();
+    const bidListing = await waitFor(async () => {
+      const r = await context.request.get(`${BASE}/api/marketplace/listings?seller=${ACCOUNT_0}&status=active`);
+      const j = await r.json();
+      const l = (j.listings ?? []).find((x) => x.id === auctionListing.id);
+      return l && (l.topOfferEth ?? 0) >= 0.6 ? l : null;
+    }, "auction bid recorded on server", 30000, 500);
+    results.auctionBid = { ok: true, auctionId: auctionListing.auctionId, bidder: ACCOUNT_1, amountEth: bidListing.topOfferEth };
+    log("auction bid recorded", bidListing.topOfferEth);
+
+    // Advance Anvil time past the 24h auction window, switch to seller #0 and settle via UI.
+    const advance = await fetch(RPC, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "evm_increaseTime", params: [24 * 3600 + 60] }),
+    });
+    if (!advance.ok) throw new Error("evm_increaseTime failed");
+    await fetch(RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "evm_mine", params: [] }) });
+    await switchWallet(0, "Seller");
+    await page.goto(`${BASE}/marketplace/${auctionListing.id}`, { waitUntil: "domcontentloaded" });
+    // The UI countdown reads the browser clock; accelerate it past the auction window
+    // for this document so the seller-facing settle control is exercised through the UI.
+    await page.evaluate(() => {
+      const realNow = Date.now.bind(Date);
+      Date.now = () => realNow() + 25 * 3600 * 1000;
+    });
+    const settleBtn = page.getByRole("button", { name: /Settle auction on-chain/ });
+    await settleBtn.waitFor({ state: "visible", timeout: 30000 });
+    await settleBtn.click();
+    await confirmTxModal();
+    await waitFor(async () => (await getAgent(agentId)).owner.toLowerCase() === ACCOUNT_1.toLowerCase(), "auction settlement ownership", 30000, 500);
+    const soldRes = await context.request.get(`${BASE}/api/marketplace/listings/${auctionListing.id}`);
+    const sold = (await soldRes.json()).listing;
+    if (sold.status !== "sold") throw new Error(`Auction listing expected sold, got ${sold.status}`);
+    results.auctionSettle = { ok: true, auctionId: auctionListing.auctionId, winner: ACCOUNT_1, status: sold.status, owner: (await getAgent(agentId)).owner };
+    log("auction settled; owner now", ACCOUNT_1);
+
+    // Winner #1 opens a second auction and cancels it through the UI before any bid.
+    await switchWallet(1, "Winner");
+    await page.goto(`${BASE}/agents/${agentId}`, { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: /List for sale/ }).click();
+    ad = dialog();
+    await ad.locator("select").first().selectOption("auction");
+    await ad.locator('input[placeholder="0.00"]').fill("0.75");
+    await ad.getByRole("button", { name: /Continue to signing/ }).click();
+    await confirmTxModal();
+    const cancelAuction = await waitFor(async () => {
+      const r = await context.request.get(`${BASE}/api/marketplace/listings?seller=${ACCOUNT_1}&status=active`);
+      const j = await r.json();
+      return (j.listings ?? []).find((l) => l.agentId === agentId && l.type === "auction" && l.auctionId) || null;
+    }, "second auction listing for cancellation", 30000, 500);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: /Cancel listing/ }).click();
+    await confirmTxModal();
+    const cancelled = await waitFor(async () => {
+      const r = await context.request.get(`${BASE}/api/marketplace/listings/${cancelAuction.id}`);
+      const j = await r.json();
+      return j.listing?.status === "cancelled" ? j.listing : null;
+    }, "auction cancellation persisted", 30000, 500);
+    results.auctionCancel = { ok: true, listingId: cancelAuction.id, auctionId: cancelAuction.auctionId, status: cancelled.status };
+    log("auction cancelled", cancelAuction.id);
 
     results.consoleErrors = consoleErrors;
     results.pageErrors = pageErrors;

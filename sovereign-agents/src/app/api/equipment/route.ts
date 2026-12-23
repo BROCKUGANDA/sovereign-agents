@@ -1,29 +1,14 @@
 import { NextResponse } from "next/server";
 import crypto from "crypto";
-import { db, persist } from "@/lib/db";
+import { creditEquipment, db, getOwnedEquipment, persist } from "@/lib/db";
 import { getSession, jsonProblem, ok } from "@/lib/api-utils";
 import type { EquipmentItem, EquipmentSlot } from "@/lib/types";
+import { BASE_EQUIPMENT_CATALOGUE, EQUIPMENT_SLOTS } from "@/lib/equipment";
 import { z } from "zod";
 
 export const dynamic = "force-dynamic";
 
-const SLOTS: EquipmentSlot[] = ["core", "halo", "trail", "sigil"];
-
-/** Base ERC-1155 equipment catalogue (mirrors the contract edition model). */
-const BASE_CATALOGUE: EquipmentItem[] = [
-  { id: "eq-core-obsidian", name: "Obsidian Plating", slot: "core", supply: 999, compatible: ["sentinel", "warden"], color: "#8f7bff", note: "Layered ablative shells that drink incoming light." },
-  { id: "eq-core-iris", name: "Iris Bloom Core", slot: "core", supply: 640, compatible: "all", color: "#e879f9", note: "A phased plasma heart that shifts hue with intent." },
-  { id: "eq-core-driftwood", name: "Driftwood Charm Core", slot: "core", supply: 888, compatible: ["nomad"], color: "#7dffd4", note: "Salvaged wayfarer lattice, warm to the touch." },
-  { id: "eq-halo-aurora", name: "Aurora Halo Array", slot: "halo", supply: 512, compatible: "all", color: "#2ee6a8", note: "Twin orbital rings tuned to the vessel's palette." },
-  { id: "eq-halo-meridian", name: "Meridian Ring", slot: "halo", supply: 320, compatible: "all", color: "#f2c76e", note: "A single gold band that tracks the local star." },
-  { id: "eq-halo-helix", name: "Helix Crown", slot: "halo", supply: 210, compatible: ["oracle", "warden"], color: "#3fd9ff", note: "Spiraling ice-blue filaments with deep-scan focus." },
-  { id: "eq-trail-comet", name: "Comet Trail", slot: "trail", supply: 256, compatible: ["nomad", "oracle"], color: "#3fd9ff", note: "Ionized wake that lingers a half-second longer." },
-  { id: "eq-trail-solar", name: "Solar Wake", slot: "trail", supply: 200, compatible: ["nomad"], color: "#f2c76e", note: "Golden particle surf for high-velocity cruising." },
-  { id: "eq-trail-void", name: "Void Anchor Trail", slot: "trail", supply: 144, compatible: ["sentinel", "warden"], color: "#ff6b81", note: "Gravity droplets that bend the grid behind you." },
-  { id: "eq-sigil-deepscan", name: "Sigil of Deep Scan", slot: "sigil", supply: 128, compatible: ["oracle"], color: "#3fd9ff", note: "Optic rune that widens perception radius." },
-  { id: "eq-sigil-wardens", name: "Warden's Cage Sigil", slot: "sigil", supply: 96, compatible: ["warden"], color: "#8f7bff", note: "Miniature containment lattice over the core." },
-  { id: "eq-sigil-passage", name: "Sigil of Quiet Passage", slot: "sigil", supply: 176, compatible: ["sentinel", "nomad"], color: "#2ee6a8", note: "Softens attention signatures in dense crowds." },
-];
+const SLOTS: EquipmentSlot[] = EQUIPMENT_SLOTS;
 
 const createSchema = z.object({
   name: z.string().min(2).max(40),
@@ -44,17 +29,20 @@ const equipSchema = z.object({
 
 function catalogue(): EquipmentItem[] {
   db.equipment ??= [];
-  return [...db.equipment, ...BASE_CATALOGUE];
+  return [...db.equipment, ...BASE_EQUIPMENT_CATALOGUE];
 }
 
-/** GET /api/equipment?agentId= — ERC-1155 equipment catalogue + the agent's equipped loadout. */
+/** GET /api/equipment?agentId=&owner= — ERC-1155 equipment catalogue, loadout and balances. */
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const agentId = searchParams.get("agentId");
+  const session = getSession(req);
+  const owner = searchParams.get("owner") || session?.address || null;
   const items = catalogue();
   const loadout = agentId ? db.equipped?.[agentId] ?? {} : {};
+  const owned = owner ? getOwnedEquipment(owner) : [];
   return NextResponse.json(
-    { items, equipped: loadout, slots: SLOTS },
+    { items, equipped: loadout, slots: SLOTS, owner, owned },
     { headers: { "Cache-Control": "no-store" } }
   );
 }
@@ -117,6 +105,9 @@ export async function POST(req: Request) {
   };
   db.equipment ??= [];
   db.equipment.unshift(item);
+  // Mint the edition supply into the creator's vault so it can be equipped or
+  // listed in the equipment marketplace (ERC-1155-style balance ledger).
+  creditEquipment(item.id, session.address, item.supply);
   persist();
-  return NextResponse.json({ item }, { status: 201, headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ item, owned: getOwnedEquipment(session.address) }, { status: 201, headers: { "Cache-Control": "no-store" } });
 }

@@ -28,6 +28,16 @@ export const adminRoleSchema = z.object({
   role: z.enum(["owner", "admin", "operator", "viewer"]).nullable(),
 });
 
+const signedOrderSchema = z.object({
+  seller: address,
+  tokenId: z.string().regex(/^\d+$/),
+  paymentToken: address,
+  price: z.string().regex(/^\d+$/),
+  nonce: z.string().regex(/^\d+$/),
+  deadline: z.string().regex(/^\d+$/),
+  signature: z.string().regex(/^0x[0-9a-fA-F]+$/),
+});
+
 export const listingCreateSchema = z.object({
   agentId: z.string().min(1).max(64),
   priceEth: z.number().finite().positive().max(100_000),
@@ -35,17 +45,38 @@ export const listingCreateSchema = z.object({
   seller: address.optional(),
   txHash: z.string().max(80).optional(),
   auctionId: z.string().regex(/^\d+$/).optional(),
-  order: z
-    .object({
-      seller: address,
-      tokenId: z.string().regex(/^\d+$/),
-      paymentToken: address,
-      price: z.string().regex(/^\d+$/),
-      nonce: z.string().regex(/^\d+$/),
-      deadline: z.string().regex(/^\d+$/),
-      signature: z.string().regex(/^0x[0-9a-fA-F]+$/),
-    })
-    .optional(),
+  order: signedOrderSchema.optional(),
+});
+
+export const bundleCreateSchema = z.object({
+  name: z.string().min(2).max(60),
+  description: z.string().max(240).optional(),
+  items: z
+    .array(
+      z.object({
+        agentId: z.string().min(1).max(64),
+        priceEth: z.number().finite().positive().max(100_000),
+        order: signedOrderSchema.optional(),
+      })
+    )
+    .min(2)
+    .max(10),
+});
+
+export const bundleActionSchema = z.object({
+  action: z.enum(["buy", "cancel"]),
+  /** One transaction hash per item, in item order (required for action=buy). */
+  txHashes: z.array(txHash).min(2).max(10).optional(),
+});
+
+export const equipmentListingCreateSchema = z.object({
+  itemId: z.string().min(1).max(64),
+  priceEth: z.number().finite().positive().max(100_000),
+  quantity: z.number().int().min(1).max(100000).optional(),
+});
+
+export const equipmentListingActionSchema = z.object({
+  action: z.enum(["buy", "cancel"]),
 });
 
 export const offerActionSchema = z.object({

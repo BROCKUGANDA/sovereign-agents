@@ -39,6 +39,18 @@ interface MetricsPayload {
   network: { platforms: number; connectedPlatforms: number; liveDeployments: number; avgLatencyMs: number };
   community: { reviews: number; avgRating: number; openQuestions: number };
   ops: { pendingModeration: number; activeFlags: number; apiKeys: number };
+  telemetry: {
+    enabled: boolean;
+    endpoint: string;
+    protocol: string;
+    totalBatches: number;
+    totalSpans: number;
+    rejectedBatches: number;
+    errorSpans: number;
+    lastReceivedAt: string | null;
+    services: string[];
+    avgDurationMs: number;
+  };
 }
 
 interface Job {
@@ -107,6 +119,14 @@ export function AdminOperations() {
         duration: networks.length ? `${Math.max(...networks.map((n) => n.status.latencyMs ?? 0))}ms max` : "—",
         retries: 0,
       },
+      {
+        id: "jb-otlp",
+        name: "OTLP collector",
+        status: m?.telemetry.enabled ? (m.telemetry.rejectedBatches > 0 ? "failed" : "active") : "queued",
+        lastRun: m?.telemetry.lastReceivedAt ? `${m.telemetry.totalSpans} spans received` : "awaiting spans",
+        duration: m?.telemetry.endpoint || "not configured",
+        retries: 0,
+      },
     ];
   }, [health.data, metrics.data, networks, audits, indexerLag]);
 
@@ -159,6 +179,18 @@ export function AdminOperations() {
             </div>
             <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-raised">
               <div className="h-full w-full rounded-full bg-accent" />
+            </div>
+          </Panel>
+          <Panel className="p-5">
+            <div className="micro">OTLP collector</div>
+            <div className="mt-2 font-display text-2xl font-semibold text-ink">
+              {metrics.loading ? "..." : metrics.data?.telemetry.totalSpans ?? 0}
+            </div>
+            <div className="mt-1.5 text-xs text-faint">
+              {metrics.data?.telemetry.enabled ? `${metrics.data.telemetry.protocol} · ${metrics.data.telemetry.services.length} service(s)` : "collector endpoint not configured"}
+            </div>
+            <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-raised">
+              <div className="h-full rounded-full bg-cyanx" style={{ width: metrics.data?.telemetry.enabled ? "100%" : "8%" }} />
             </div>
           </Panel>
         </div>

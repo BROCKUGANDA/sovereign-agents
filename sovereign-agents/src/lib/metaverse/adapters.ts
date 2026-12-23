@@ -74,52 +74,81 @@ const fetchJson = async (url: string, init?: RequestInit, timeoutMs = 8000) => {
 
 /* ── Decentraland (Catalyst) ─────────────────────────── */
 
-const DCL_CATALYST_URL = process.env.DECENTRALAND_CATALYST_URL || "https://peer.decentraland.org";
+function dclContentUrl(): string {
+  return (process.env.DECENTRALAND_CONTENT_URL || "https://peer-testing.decentraland.org/content").replace(/\/+$/, "");
+}
+
+/** Catalyst origin for /about; derived from the content URL unless explicitly set. */
+function dclCatalystOrigin(): string {
+  const explicit = process.env.DECENTRALAND_CATALYST_URL?.trim();
+  if (explicit) return explicit.replace(/\/+$/, "");
+  try {
+    return new URL(dclContentUrl()).origin;
+  } catch {
+    return "https://peer-testing.decentraland.org";
+  }
+}
 
 export const decentralandAdapter: MetaverseAdapter = {
   id: "pf-decentraland",
   name: "Decentraland",
   async authenticate() {
+    const content = dclContentUrl();
+    const origin = dclCatalystOrigin();
     try {
-      const r = await fetchJson(`${DCL_CATALYST_URL}/about`);
-      const healthy = !!(r.json as { healthy?: boolean } | null)?.healthy;
-      return {
-        platform: "pf-decentraland",
-        authenticated: r.ok && healthy,
-        detail: r.ok ? `Catalyst ${(r.json as { configurations?: { realmName?: string } })?.configurations?.realmName ?? "unknown"} · healthy=${healthy}` : `HTTP ${r.status}`,
-      };
+      const r = await fetchJson(origin + "/about");
+      const cfg = r.json as { healthy?: boolean; content?: { healthy?: boolean }; configurations?: { realmName?: string } } | null;
+      const healthy = r.ok && (cfg?.healthy === true || cfg?.content?.healthy === true);
+      if (healthy) {
+        return {
+          platform: "pf-decentraland",
+          authenticated: true,
+          detail: "Catalyst " + (cfg?.configurations?.realmName ?? "unknown") + " · healthy=true · content " + content,
+        };
+      }
+      // Fallback: some content-server deployments expose health at <content>/status.
+      const st = await fetchJson(content + "/status");
+      if (st.ok) {
+        const sj = st.json as { version?: string; synchronizationStatus?: string } | null;
+        return {
+          platform: "pf-decentraland",
+          authenticated: true,
+          detail: "Content server " + content + " · version " + (sj?.version ?? "?") + " · sync " + (sj?.synchronizationStatus ?? "unknown"),
+        };
+      }
+      return { platform: "pf-decentraland", authenticated: false, detail: r.ok ? "Catalyst not healthy" : "HTTP " + r.status + " from " + origin + "/about" };
     } catch (e) {
       return { platform: "pf-decentraland", authenticated: false, detail: e instanceof Error ? e.message : String(e) };
     }
   },
   async validateAsset(asset) {
     const issues: string[] = [];
-    if (!["GLB", "glTF"].includes(asset.format)) issues.push(`Decentraland requires GLB or glTF (got ${asset.format})`);
+    if (!["GLB", "glTF"].includes(asset.format)) issues.push("Decentraland requires GLB or glTF (got " + asset.format + ")");
     if (!asset.cid) issues.push("No processed asset CID — upload a 3D model in the Studio first");
     if (asset.sizeBytes !== undefined && asset.sizeBytes > 100 * 1024 * 1024) issues.push("Decentraland limits scene assets to 100 MB");
     return { ok: issues.length === 0, issues };
   },
   async deployAgent(input) {
-    // Receiving an entity on a public Catalyst requires the signed deployer identity.
-    // Without a configured content server + identity the adapter refuses rather than faking.
+    // Publishing a Decentraland scene entity requires a signed entity + auth chain
+    // and a LAND/NAME/third-party authorization. Without a publishing gateway or
+    // signer identity the adapter refuses rather than faking a deployment.
     const apiUrl = process.env.DECENTRALAND_DEPLOY_API_URL;
     if (!apiUrl) {
-      // Verify the platform is reachable and report honest status.
       const auth = await this.authenticate();
       return {
         ok: false,
         error: auth.authenticated
-          ? "Decentraland Catalyst is reachable, but entity deployment needs DECENTRALAND_DEPLOY_API_URL + signer identity to publish a signed scene entity."
-          : `Decentraland Catalyst unreachable: ${auth.detail}`,
+          ? "Decentraland content server is reachable (" + dclContentUrl() + "), but publishing a signed scene entity needs DECENTRALAND_DEPLOY_API_URL + a signer identity with LAND/NAME or third-party authorization."
+          : "Decentraland Catalyst unreachable: " + auth.detail,
       };
     }
     try {
-      const res = await fetchJson(`${apiUrl}/deploy`, {
+      const res = await fetchJson(apiUrl.replace(/\/+$/, "") + "/deploy", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(input),
+        body: JSON.stringify({ ...input, catalystContentUrl: dclContentUrl(), catalystOrigin: dclCatalystOrigin() }),
       }, 15_000);
-      if (!res.ok) return { ok: false, error: `Deploy API returned ${res.status}` };
+      if (!res.ok) return { ok: false, error: "Deploy API returned " + res.status };
       const j = res.json as { deploymentId?: string; url?: string };
       return { ok: true, deploymentId: j?.deploymentId, destinationUrl: j?.url };
     } catch (e) {
@@ -130,7 +159,8 @@ export const decentralandAdapter: MetaverseAdapter = {
     const base = process.env.DECENTRALAND_DEPLOY_API_URL;
     if (!base) return { status: "pending", detail: "Deployment API not configured" };
     try {
-      const res = await fetchJson(`${base}/deploy/${encodeURIComponent(deploymentId)}`);
+      // Allow gateways that return the Decentraland entity id directly.
+      const res = await fetchJson(base.replace(/\/+$/, "") + "/deploy/" + encodeURIComponent(deploymentId));
       if (res.status === 404) return { status: "not_found" };
       const j = res.json as { status?: string; url?: string };
       return { status: j?.status === "live" ? "live" : j?.status === "error" ? "error" : "pending", destinationUrl: j?.url };
@@ -141,13 +171,12 @@ export const decentralandAdapter: MetaverseAdapter = {
   async removeDeployment(deploymentId) {
     return {
       ok: false,
-      error: `Decentraland entities are immutable content-addressed records; ${deploymentId} cannot be removed by API.`,
+      error: "Decentraland entities are immutable content-addressed records; " + deploymentId + " cannot be removed by API.",
     };
   },
 };
 
-/* ── Hyperverse (HTTP deploy API) ────────────────────── */
-
+/* ── Hyperverse (HTTP deploy API; requires HYPERVERSE_API_URL) ── */
 const HYPERVERSE_API_URL = process.env.HYPERVERSE_API_URL || "";
 
 export const hyperverseAdapter: MetaverseAdapter = {
