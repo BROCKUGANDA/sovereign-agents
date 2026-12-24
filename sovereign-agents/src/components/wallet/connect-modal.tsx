@@ -21,9 +21,23 @@ import {
   type WalletOption,
 } from "@/lib/chain/wallets";
 import type { Config } from "wagmi";
+import { WALLET_LOGO_COMPONENTS, WalletBrandLogo, type WalletLogoName } from "@/components/ui/brand-logos";
 
 function WalletLogo({ opt, size = 28 }: { opt: WalletOption; size?: number }) {
   const [broken, setBroken] = useState(false);
+  // Brand marks bundled with the app render as inline SVG (no network request,
+  // never a broken-image state). EIP-6963 wallets supply their own data-URI or
+  // remote icon, which still renders through the <img> fallback.
+  const localKey = opt.logo?.match(/^\/wallets\/([a-z0-9-]+)\.svg$/)?.[1];
+  if (localKey && localKey in WALLET_LOGO_COMPONENTS) {
+    return (
+      <WalletBrandLogo
+        name={localKey as WalletLogoName}
+        size={size}
+        className="rounded-lg object-contain"
+      />
+    );
+  }
   if (opt.logo && !broken) {
     return (
       // eslint-disable-next-line @next/next/no-img-element

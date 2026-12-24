@@ -131,6 +131,9 @@ function withHeaders(res: Response, requestId: string, extra?: Record<string, st
   return res;
 }
 
+// Static brand assets are excluded: they are immutable SVGs that must never be
+// rate-limited or WAF-scanned. The UI renders them inline from
+// src/components/ui/brand-logos.tsx; these files remain for external references.
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.svg|logos/|wallets/).*)"],
 };

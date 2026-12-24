@@ -147,6 +147,17 @@ const nextConfig: NextConfig = {
           { key: "X-Robots-Tag", value: "noindex" },
         ],
       },
+      // Static brand marks (the UI renders them inline from
+      // src/components/ui/brand-logos.tsx; these files stay for external
+      // consumers of /api/networks and /api/chain).
+      {
+        source: "/logos/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=86400" }],
+      },
+      {
+        source: "/wallets/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=86400" }],
+      },
     ];
   },
   turbopack: {
