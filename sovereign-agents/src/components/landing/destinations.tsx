@@ -4,6 +4,16 @@ import { SectionHeading, Stat } from "@/components/ui/panel";
 import { StatusPill } from "@/components/ui/badge";
 import type { Platform } from "@/lib/types";
 
+const platformLogos: Record<string, string> = {
+  "pf-hyperfy": "/logos/platforms/hyperfy.webp",
+  "pf-decentraland": "/logos/platforms/decentraland.png",
+  "pf-somnium": "/logos/platforms/somnium.png",
+  "pf-voxels": "/logos/platforms/voxels.png",
+  "pf-spatial": "/logos/platforms/spatial.png",
+};
+
+const platformLogosWithPlate = new Set(["pf-hyperfy", "pf-somnium"]);
+
 export function Destinations({ platforms }: { platforms: Platform[] }) {
   return (
     <section className="relative mx-auto max-w-7xl px-6 py-24">
@@ -19,7 +29,10 @@ export function Destinations({ platforms }: { platforms: Platform[] }) {
         </a>
       </div>
       <div className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-        {platforms.map((p) => (
+        {platforms.map((p) => {
+          const logo = platformLogos[p.id];
+          const logoPlate = !!logo && platformLogosWithPlate.has(p.id);
+          return (
           <div
             key={p.id}
             className="panel panel-hover relative overflow-hidden p-6"
@@ -32,12 +45,26 @@ export function Destinations({ platforms }: { platforms: Platform[] }) {
               <div
                 className="flex size-11 items-center justify-center rounded-xl border font-display text-lg font-bold"
                 style={{
-                  borderColor: `hsl(${p.hue} 80% 65% / 0.4)`,
-                  background: `hsl(${p.hue} 80% 60% / 0.1)`,
+                  borderColor: logoPlate ? "rgba(11, 18, 32, 0.10)" : `hsl(${p.hue} 80% 65% / 0.4)`,
+                  background: logoPlate ? "#ffffff" : `hsl(${p.hue} 80% 60% / 0.1)`,
                   color: `hsl(${p.hue} 85% 70%)`,
                 }}
               >
-                {p.name[0]}
+                {logo ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={logo}
+                    alt=""
+                    width={28}
+                    height={28}
+                    loading="lazy"
+                    decoding="async"
+                    aria-hidden="true"
+                    className="size-7 object-contain"
+                  />
+                ) : (
+                  p.name[0]
+                )}
               </div>
               <StatusPill status={p.status} />
             </div>
@@ -58,7 +85,8 @@ export function Destinations({ platforms }: { platforms: Platform[] }) {
               {p.latencyMs > 0 && <span className="font-mono">{p.latencyMs}ms live probe</span>}
             </div>
           </div>
-        ))}
+          );
+        })}
         <a
           href="/metaverse/deployments"
           className="group relative flex min-h-[220px] flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-line p-6 text-center transition-colors hover:border-accent/40"
