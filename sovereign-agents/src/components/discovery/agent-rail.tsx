@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import type { Agent } from "@/lib/types";
+import type { AgentCardData } from "@/components/ui/agent-card";
 import { AgentCard } from "@/components/ui/agent-card";
 import { cn } from "@/lib/utils";
 
 export interface RailItem {
-  agent: Agent;
+  agent: AgentCardData;
   creatorName?: string;
   priceEth?: number;
   listType?: "fixed" | "auction";

@@ -41,7 +41,18 @@ export default function ExplorePage() {
   const listingOf = (agent: Agent) => db.listings.find((l) => l.agentId === agent.id && l.status === "active");
 
   const toRail = (a: Agent): RailItem => ({
-    agent: a,
+    agent: {
+      id: a.id,
+      name: a.name,
+      tagline: a.tagline,
+      rarity: a.rarity,
+      status: a.status,
+      tokenId: a.tokenId,
+      capabilities: a.capabilities.slice(0, 2),
+      genesisTier: a.genesisTier,
+      form: { type: a.form.type, primary: a.form.primary, secondary: a.form.secondary },
+      runtime: { status: a.runtime.status },
+    },
     creatorName: creatorName(a.creatorId),
     ...railPrice(listingOf(a)),
   });

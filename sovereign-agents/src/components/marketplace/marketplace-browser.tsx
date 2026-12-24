@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { motion } from "framer-motion";
 import { Search, SlidersHorizontal } from "lucide-react";
 import type { ActivityEvent, Agent } from "@/lib/types";
 import { CATEGORIES } from "@/lib/catalog";
@@ -301,15 +300,10 @@ export function MarketplaceBrowser({
             />
           ) : (
             <div className="mt-6 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-              {filtered.map((l, i) => (
-                <motion.div
-                  key={l.id}
-                  initial={{ opacity: 0, y: 16 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.35, delay: Math.min(i * 0.04, 0.3) }}
-                >
+              {filtered.map((l) => (
+                <div key={l.id}>
                   <ListingCard listing={l} />
-                </motion.div>
+                </div>
               ))}
             </div>
           )}

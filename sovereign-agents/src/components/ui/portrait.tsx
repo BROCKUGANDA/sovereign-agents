@@ -27,7 +27,7 @@ export function AgentPortrait({
   showRarity,
   intensity = 1,
 }: {
-  form: AgentForm;
+  form: Pick<AgentForm, "type" | "primary" | "secondary">;
   seed: string;
   className?: string;
   showRarity?: Rarity;

@@ -1,6 +1,5 @@
 "use client";
 
-import { motion } from "framer-motion";
 import { useId, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
@@ -60,10 +59,9 @@ export function Tabs({
               )}
             >
               {selected && (
-                <motion.span
-                  layoutId={`${baseId}-tab-pill`}
+                <span
+                  aria-hidden="true"
                   className="absolute inset-0 rounded-lg border border-accent/30 bg-accent/10"
-                  transition={{ type: "spring", stiffness: 400, damping: 32 }}
                 />
               )}
               <span className="relative flex items-center gap-2">

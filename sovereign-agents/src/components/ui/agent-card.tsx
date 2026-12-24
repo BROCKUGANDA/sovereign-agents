@@ -1,4 +1,4 @@
-import type { Agent, ActivityEvent, ProvenanceEvent } from "@/lib/types";
+import type { Agent, AgentForm, ActivityEvent, ProvenanceEvent } from "@/lib/types";
 import { capById } from "@/lib/catalog";
 import { tierForAgent } from "@/lib/genesis";
 import { TimeAgo } from "@/components/ui/time";
@@ -8,6 +8,15 @@ import { Badge, MicroLabel, StatusPill } from "./badge";
 import { EthPrice } from "./address";
 
 /* ── Agent card: used across marketplace, explore, dashboard ── */
+
+/** Minimal agent fields required to render an AgentCard (keeps client/RSC payloads small). */
+export type AgentCardData = Pick<
+  Agent,
+  "id" | "name" | "tagline" | "rarity" | "status" | "tokenId" | "capabilities" | "genesisTier"
+> & {
+  form: Pick<AgentForm, "type" | "primary" | "secondary">;
+  runtime: Pick<Agent["runtime"], "status">;
+};
 
 export function AgentCard({
   agent,
@@ -23,7 +32,7 @@ export function AgentCard({
   editionLabel,
   hasVerifiedRuntime = false,
 }: {
-  agent: Agent;
+  agent: AgentCardData;
   creatorName?: string;
   priceEth?: number;
   listType?: "fixed" | "auction";
