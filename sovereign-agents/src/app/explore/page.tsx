@@ -32,7 +32,13 @@ function railPrice(listing: Listing | undefined): { priceEth?: number; listType?
   return { priceEth: listing.priceEth, listType: "fixed" };
 }
 
-export default function ExplorePage() {
+export default async function ExplorePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ rail?: string }>;
+}) {
+  const { rail } = await searchParams;
+  const activeRail = rail === "trending" || rail === "recent" ? rail : "featured";
   const stats = platformStats();
   const publicAgents = db.agents.filter((a) => a.status !== "draft");
   const creators = db.creators;
@@ -116,7 +122,7 @@ export default function ExplorePage() {
           />
         </Reveal>
         <Reveal delay={0.08} className="mt-10">
-          <DiscoveryRails featured={featured} trending={trending} recent={recent} />
+          <DiscoveryRails featured={featured} trending={trending} recent={recent} active={activeRail} />
         </Reveal>
       </section>
 
