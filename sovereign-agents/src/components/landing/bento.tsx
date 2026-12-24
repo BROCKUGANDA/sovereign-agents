@@ -24,7 +24,7 @@ const FEATURES = [
   {
     icon: Globe2,
     title: "Metaverse Deployment Network",
-    desc: "One identity, many worlds. Platform adapters deploy your agent to Hyperverse, Decentraland and beyond — with live sync status.",
+    desc: "One identity, many worlds. Platform adapters deploy your agent to Hyperfy, Decentraland and other configured destinations — with live status.",
     span: "",
     tone: "text-cyanx",
     glow: "group-hover:shadow-[0_0_60px_-18px_rgba(63,217,255,0.45)]",

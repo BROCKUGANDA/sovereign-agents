@@ -165,7 +165,7 @@ export function DocsView() {
               The platform is organized around a simple thesis: agents are assets, and assets need provenance,
               interoperability and enforceable economics. Identity, assets, exchange, auctions, licensing, delegation
               and fees each live in their own audited contract. Metaverse presence is delivered through certified
-              adapters, so the same agent can stand in Hyperverse today and Somnium Space tomorrow without losing
+              adapters, so the same agent can stand in Hyperfy today and Decentraland tomorrow without losing
               history or revenue rights.
             </P>
             <P>

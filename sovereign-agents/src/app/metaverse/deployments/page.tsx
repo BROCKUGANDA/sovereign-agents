@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
-import { getAgents, getDeployments, getPlatforms } from "@/lib/db";
+import { getAgents, getDeployments } from "@/lib/db";
+import { getPlatformsWithStatus } from "@/lib/metaverse/status";
 import { Skeleton } from "@/components/ui/panel";
 import { DeploymentsConsole } from "@/components/metaverse/deployments-client";
 
@@ -47,7 +48,7 @@ async function ConsoleContent() {
     <DeploymentsConsole
       deployments={deployments}
       agents={getAgents()}
-      platforms={getPlatforms()}
+      platforms={await getPlatformsWithStatus()}
     />
   );
 }

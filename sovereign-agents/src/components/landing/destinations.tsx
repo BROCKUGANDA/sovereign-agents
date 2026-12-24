@@ -62,7 +62,7 @@ export function Destinations({ platforms }: { platforms: Platform[] }) {
                 {p.status === "coming" ? <Clock3 className="size-3.5" /> : <CheckCircle2 className="size-3.5 text-accent" />}
                 {p.deployments} deployments
               </span>
-              {p.latencyMs > 0 && <span className="font-mono">{p.latencyMs}ms avg sync</span>}
+              {p.latencyMs > 0 && <span className="font-mono">{p.latencyMs}ms live probe</span>}
             </div>
           </motion.div>
         ))}

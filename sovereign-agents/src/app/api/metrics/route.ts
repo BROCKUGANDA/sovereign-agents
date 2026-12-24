@@ -1,11 +1,16 @@
 import { NextResponse } from "next/server";
-import { db, platformStats } from "@/lib/db";
+import { db, getPlatforms, platformStats } from "@/lib/db";
+import { getAdapterStatuses } from "@/lib/metaverse/status";
 import { collectorSnapshot } from "@/lib/telemetry/collector";
 
 export const dynamic = "force-dynamic";
 
 /** Platform metrics — feeds admin health panels and external monitors. */
 export async function GET() {
+  const platforms = getPlatforms();
+  const statuses = await getAdapterStatuses().catch(() => ({}));
+  const reachable = Object.values(statuses).filter((s) => s.authenticated);
+  const latencies = reachable.map((s) => s.latencyMs);
   const activeListings = db.listings.filter((l) => l.status === "active");
   const sales = db.activity.filter((a) => a.type === "sale");
   const last24h = db.activity.filter((a) => Date.now() - +new Date(a.at) < 86_400_000);
@@ -25,12 +30,10 @@ export async function GET() {
         eventsPerHour: Math.round((last24h.length / 24) * 10) / 10,
       },
       network: {
-        platforms: db.platforms.length,
-        connectedPlatforms: db.platforms.filter((p) => p.status === "connected").length,
+        platforms: platforms.length,
+        connectedPlatforms: reachable.length,
         liveDeployments: onlineDeployments.length,
-        avgLatencyMs: db.platforms.length
-          ? Math.round(db.platforms.reduce((s, p) => s + p.latencyMs, 0) / db.platforms.length)
-          : 0,
+        avgLatencyMs: latencies.length ? Math.round(latencies.reduce((s, x) => s + x, 0) / latencies.length) : 0,
       },
       community: {
         reviews: db.reviews.length,

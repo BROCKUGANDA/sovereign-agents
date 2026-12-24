@@ -2,7 +2,8 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { connection } from "next/server";
 import { ArrowRight, RefreshCw, Rocket, ShieldCheck, Workflow } from "lucide-react";
-import { db, getAgent, getDeployments, getPlatforms } from "@/lib/db";
+import { db, getAgent, getDeployments } from "@/lib/db";
+import { getPlatformsWithStatus } from "@/lib/metaverse/status";
 import { Badge, MicroLabel, StatusPill } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ChainBadge } from "@/components/ui/chain";
@@ -16,7 +17,7 @@ export const dynamic = "force-dynamic";
 export const metadata = {
   title: "Metaverse Deployment Network",
   description:
-    "Deploy sovereign agent NFTs across interoperable open metaverse worlds — Hyperverse, Decentraland, Somnium Space, Voxels and more. Validate, convert, deploy and sync from one console.",
+    "Deploy sovereign agent NFTs across interoperable open metaverse worlds — Hyperfy, Decentraland, Somnium Space, Voxels and more. Validate, convert, deploy and sync from one console.",
 };
 
 export default function MetaversePage() {
@@ -76,7 +77,7 @@ const STEPS = [
 async function HubContent() {
   await connection();
 
-  const platforms = getPlatforms();
+  const platforms = await getPlatformsWithStatus();
   const deployments = [...getDeployments()].sort(
     (a, b) => new Date(b.deployedAt ?? b.lastSyncAt).getTime() - new Date(a.deployedAt ?? a.lastSyncAt).getTime()
   );
@@ -98,7 +99,7 @@ async function HubContent() {
               Metaverse <span className="text-spectrum">Deployment Network</span>
             </>
           }
-          description="One console, many worlds. Carry sovereign agents into Hyperverse, Decentraland, Somnium Space and Voxels — identity, memory and capabilities intact, with continuous sync after launch."
+          description="One console, many worlds. Carry sovereign agents into Hyperfy, Decentraland, Somnium Space and Voxels — identity, memory and capabilities intact, with continuous sync after launch."
           actions={
             <>
               <Button variant="secondary" href="/metaverse/destinations">
@@ -185,7 +186,7 @@ async function HubContent() {
               ))}
             </div>
             <div className="mt-5 flex items-center justify-between border-t border-line pt-4 font-mono text-[10px] text-faint">
-              <span>{p.latencyMs > 0 ? `${p.latencyMs}ms avg sync` : "certification pending"}</span>
+              <span>{p.latencyMs > 0 ? `${p.latencyMs}ms live probe` : p.status === "coming" ? "certification pending" : "not measured"}</span>
               <span className="text-muted">{p.deployments} deployments</span>
             </div>
           </Link>

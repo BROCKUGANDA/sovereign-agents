@@ -118,7 +118,7 @@ function SystemHealthPanel() {
           <Stat label="Listings" value={h.data.listings} sub={`${h.data.collections} collections`} />
           <Stat label="Deployments" value={h.data.deployments} sub={m ? `${m.network.liveDeployments} live` : "—"} />
           <Stat label="Live deployments" value={m?.network.liveDeployments ?? "—"} sub={`${m?.network.connectedPlatforms ?? "—"}/${m?.network.platforms ?? "—"} platforms`} />
-          <Stat label="Avg platform latency" value={m ? `${m.network.avgLatencyMs} ms` : "—"} sub="adapter sync round-trip" />
+          <Stat label="Avg adapter latency" value={m ? (m.network.avgLatencyMs > 0 ? `${m.network.avgLatencyMs} ms` : "—") : "—"} sub="live probe round-trip" />
           <Stat label="Pending moderation" value={m?.ops.pendingModeration ?? h.data.pendingModeration} sub={`${m?.ops.activeFlags ?? "—"} flags active`} />
           <Stat label="Avg rating" value={m ? `${m.community.avgRating} / 5` : "—"} sub={`${m?.community.reviews ?? h.data.reviews} reviews`} />
           <Stat label="Activity · 24h" value={m?.activity.last24h ?? "—"} sub={`≈ ${m?.activity.eventsPerHour ?? "—"} events/hour`} />

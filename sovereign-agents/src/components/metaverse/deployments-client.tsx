@@ -544,7 +544,8 @@ export function DeploymentsConsole({
           <div className="mt-6">
             <div className="grid gap-3 sm:grid-cols-2">
               {platforms.map((p) => {
-                const selectable = p.status === "connected" || p.status === "available";
+                const publishable = p.deploySupported !== false;
+                const selectable = (p.status === "connected" || p.status === "available") && publishable;
                 return (
                   <button
                     key={p.id}
@@ -569,12 +570,14 @@ export function DeploymentsConsole({
                         <StatusPill status={p.status} />
                       </span>
                       <span className="mt-1 block font-mono text-[10px] text-faint">
-                        {p.formats.join(" · ")} · {p.latencyMs > 0 ? `${p.latencyMs}ms sync` : "pending"}
+                        {p.formats.join(" · ")} · {p.latencyMs > 0 ? `${p.latencyMs}ms live probe` : "not measured"}
                       </span>
                       <span className="mt-1.5 block text-[11px] leading-relaxed text-muted">
                         {selectable
                           ? `Adapter will convert to ${p.formats.join("/")} at deploy — ${p.chains.length} chain${p.chains.length > 1 ? "s" : ""} verified.`
-                          : "Certification in progress — not yet open for deployment."}
+                          : !publishable
+                            ? p.adapterNote ?? "Read-only API — no public deployment endpoint."
+                            : "Certification in progress — not yet open for deployment."}
                       </span>
                     </span>
                     {platformId === p.id && <Check className="size-4 shrink-0 text-accent" />}
@@ -600,7 +603,7 @@ export function DeploymentsConsole({
                 <Input
                   value={land}
                   onChange={(e) => setLand(e.target.value)}
-                  placeholder="e.g. HV-0042 or -34,21"
+                  placeholder="e.g. HF-0042 or -34,21"
                 />
               </Field>
             </div>

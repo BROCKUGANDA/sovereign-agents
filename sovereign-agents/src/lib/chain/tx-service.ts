@@ -401,6 +401,7 @@ export async function verifyAndApplyTx(input: VerifyTxInput, actor: string): Pro
         agentId: agent.id,
         tokenId: agent.tokenId,
         manifestCid: assetState.manifestCid,
+        optimizedCid: assetState.optimizedCid,
         region,
         land,
       });

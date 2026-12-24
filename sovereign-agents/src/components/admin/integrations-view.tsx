@@ -241,7 +241,7 @@ export function AdminIntegrations() {
                     <Button
                       size="sm"
                       variant="ghost"
-                      disabled={testing === p.id || !isConnected(p)}
+                      disabled={testing === p.id}
                       onClick={() => testWebhook(p)}
                     >
                       {testing === p.id ? (

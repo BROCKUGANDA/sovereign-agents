@@ -50,6 +50,7 @@ import type {
   LegacyChainDeployment,
 } from "./types";
 import { DEMO_ADDRESS, SEED_VERSION, seedActivity, seedAgents, seedCollections, seedCreators, seedDeployments, seedLicenses, seedListings, seedNotifications, seedPlatforms } from "./seed";
+import { adapterInfo } from "./metaverse/adapters";
 import {
   seedAnnouncements,
   seedApiKeys,
@@ -200,6 +201,60 @@ export interface ChainDeployment {
   };
 }
 
+/**
+ * Seeded fixture deployments that referenced the retired Hyperverse fixture are
+ * re-pointed to the Hyperfy destination (the real open-source world server).
+ */
+const LEGACY_DEPLOYMENT_REMAP: Record<string, { platformId: string; land?: string }> = {
+  "dp-1": { platformId: "pf-hyperfy", land: "HF-0042" },
+  "dp-2": { platformId: "pf-hyperfy", land: "HF-1187" },
+  "dp-4": { platformId: "pf-hyperfy", land: "HF-0001" },
+};
+
+/**
+ * Keep the destination catalog in sync with the real adapter catalog: the
+ * platform metadata (status, description, formats, hue, latency) always comes
+ * from `seedPlatforms()`, so persisted state never keeps stale/fabricated
+ * adapter claims. The retired `pf-hyperverse` row (no public API) is dropped;
+ * unknown platform ids in storage are preserved.
+ */
+export function reconcilePlatforms(loaded: unknown): Platform[] {
+  const catalog = seedPlatforms();
+  const known = new Set(catalog.map((p) => p.id));
+  const extras = Array.isArray(loaded)
+    ? (loaded as Platform[]).filter((p) => p && typeof p.id === "string" && !known.has(p.id) && p.id !== "pf-hyperverse")
+    : [];
+  return [...catalog, ...extras];
+}
+
+function reconcileDeployments(loaded: unknown): Deployment[] | undefined {
+  if (!Array.isArray(loaded)) return undefined;
+  return (loaded as Deployment[]).map((d) => {
+    const remap = LEGACY_DEPLOYMENT_REMAP[d.id];
+    if (remap && d.platformId === "pf-hyperverse") {
+      return { ...d, platformId: remap.platformId, land: remap.land ?? d.land };
+    }
+    return d;
+  });
+}
+
+/** Migrate legacy Hyperverse fixture text to the Hyperfy destination on load. */
+function reconcileString(value: unknown): unknown {
+  if (typeof value === "string" && /Hyperverse/.test(value)) {
+    return value.replace(/Hyperverse/g, "Hyperfy").replace(/land HV-/g, "land HF-");
+  }
+  return value;
+}
+
+function reconcileLegacyText(): void {
+  for (const a of db.agents) {
+    a.description = reconcileString(a.description) as string;
+    a.provenance = a.provenance.map((p) => ({ ...p, title: reconcileString(p.title) as string, detail: reconcileString(p.detail) as string }));
+  }
+  for (const ev of db.activity) ev.detail = reconcileString(ev.detail) as string;
+  for (const n of db.notifications) n.body = reconcileString(n.body) as string;
+}
+
 function freshDb(): DbShape {
   return {
     version: SEED_VERSION,
@@ -290,8 +345,8 @@ function loadDb(): DbShape {
           collections: Array.isArray(raw.collections) ? raw.collections : fresh.collections,
           listings: Array.isArray(raw.listings) ? raw.listings : fresh.listings,
           licenses: Array.isArray(raw.licenses) ? raw.licenses : fresh.licenses,
-          platforms: Array.isArray(raw.platforms) ? raw.platforms : fresh.platforms,
-          deployments: Array.isArray(raw.deployments) ? raw.deployments : fresh.deployments,
+          platforms: reconcilePlatforms(raw.platforms),
+          deployments: reconcileDeployments(raw.deployments) ?? fresh.deployments,
           activity: Array.isArray(raw.activity) ? raw.activity : fresh.activity,
           notifications: Array.isArray(raw.notifications) ? raw.notifications : fresh.notifications,
           txs: Array.isArray(raw.txs) ? raw.txs : [],
@@ -352,6 +407,7 @@ function loadDb(): DbShape {
 const g = globalThis as unknown as { __SOVEREIGN_DB__?: DbShape; __SOVEREIGN_PERSIST__?: NodeJS.Timeout };
 
 export const db: DbShape = g.__SOVEREIGN_DB__ ?? (g.__SOVEREIGN_DB__ = loadDb());
+reconcileLegacyText();
 
 /** Atomic write: temp file + rename so a crash can never leave a half-written db. */
 function writeDbFile() {
@@ -434,6 +490,8 @@ export async function initDb(): Promise<{ source: string }> {
           ...fresh,
           ...raw,
           version: SEED_VERSION,
+          platforms: reconcilePlatforms(raw.platforms),
+          deployments: reconcileDeployments(raw.deployments) ?? fresh.deployments,
           chain: (raw.chain as ChainDeployment | null | undefined) ?? null,
           adminRoles:
             raw.adminRoles && typeof raw.adminRoles === "object" && Object.keys(raw.adminRoles).length
@@ -464,6 +522,7 @@ export async function initDb(): Promise<{ source: string }> {
           runtimeGrants: Array.isArray(raw.runtimeGrants) ? raw.runtimeGrants : [],
           evidenceRecords: Array.isArray(raw.evidenceRecords) ? raw.evidenceRecords : [],
         });
+        reconcileLegacyText();
         return { source: "postgres" };
       }
       await pgSaveState(SEED_VERSION, db);
@@ -601,12 +660,32 @@ export function getLicenses(): License[] {
   return db.licenses;
 }
 
+/**
+ * Destination catalog with live adapter metadata: status, description, formats
+ * and upstream API endpoint come from the adapter registry, and deployment
+ * counts are derived from actual deployment records (never static fixture
+ * numbers).
+ */
 export function getPlatforms(): Platform[] {
-  return db.platforms;
+  const counts = new Map<string, number>();
+  for (const d of db.deployments) counts.set(d.platformId, (counts.get(d.platformId) ?? 0) + 1);
+  return db.platforms.map((p) => {
+    const info = adapterInfo(p.id);
+    const count = counts.get(p.id) ?? 0;
+    return {
+      ...p,
+      deployments: count,
+      endpoint: info.endpoint,
+      configEnv: info.configEnv,
+      configured: info.configured,
+      deploySupported: info.deployImplemented,
+      adapterNote: info.note,
+    };
+  });
 }
 
 export function getPlatform(id: string): Platform | undefined {
-  return db.platforms.find((p) => p.id === id);
+  return getPlatforms().find((p) => p.id === id);
 }
 
 export function getDeployments(): Deployment[] {

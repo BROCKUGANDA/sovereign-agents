@@ -1,27 +1,32 @@
-import { Box, Glasses, Globe2, Map, Orbit, type LucideIcon } from "lucide-react";
+import { Box, Boxes, Glasses, Globe2, Map, Orbit, type LucideIcon } from "lucide-react";
 import type { Platform } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /* deterministic per-platform icon + hue-tinted tile */
 
 const ICONS: Record<string, LucideIcon> = {
-  "pf-hyperverse": Globe2,
+  "pf-hyperfy": Globe2,
   "pf-decentraland": Map,
   "pf-somnium": Glasses,
   "pf-voxels": Box,
   "pf-spatial": Orbit,
+  "pf-hyperverse": Boxes,
 };
 
-export const ADAPTER_VERSIONS: Record<string, string> = {
-  "pf-hyperverse": "v2.4.1",
-  "pf-decentraland": "v1.9.0",
-  "pf-somnium": "v1.3.2",
-  "pf-voxels": "v1.1.7",
-  "pf-spatial": "v0.9.0-rc3",
-};
-
-export function adapterVersion(id: string): string {
-  return ADAPTER_VERSIONS[id] ?? "v1.0.0";
+/** Human label for the adapter implementation behind a destination. */
+export function adapterLabel(id: string): string {
+  switch (id) {
+    case "pf-hyperfy":
+      return "Hyperfy HTTP";
+    case "pf-decentraland":
+      return "Catalyst";
+    case "pf-somnium":
+      return "Somnium OpenAPI";
+    case "pf-voxels":
+      return "Voxels API";
+    default:
+      return "Generic HTTP";
+  }
 }
 
 export function PlatformIcon({

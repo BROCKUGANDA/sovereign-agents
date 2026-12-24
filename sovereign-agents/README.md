@@ -86,7 +86,16 @@ Public read-only RPC is exposed at `/api/rpc` (allowlist: `eth_chainId`, `eth_bl
 
 ### Metaverse adapters
 
-`src/lib/metaverse/adapters.ts` implements the `MetaverseAdapter` interface (`authenticate`, `validateAsset`, `deployAgent`, `getDeploymentStatus`, `removeDeployment`). **Decentraland is the first destination**: Catalyst reachability defaults to `https://peer-testing.decentraland.org` (`DECENTRALAND_CONTENT_URL` / `DECENTRALAND_CATALYST_URL` override it) and `DECENTRALAND_DEPLOY_API_URL` points at a publishing gateway for signed entities. Hyperverse has no public deployment API URL; its adapter is only usable when an operator supplies `HYPERVERSE_API_URL`, and it is not a default. Generic adapters use `<PLATFORM>_API_URL`. Webhooks are verified with an HMAC signature. A deployment is recorded only when the adapter returns a real deployment id; otherwise the API returns 502 with the adapter's error.
+`src/lib/metaverse/adapters.ts` implements the `MetaverseAdapter` interface (`authenticate`, `validateAsset`, `deployAgent`, `getDeploymentStatus`, `removeDeployment`) against real platform HTTP APIs:
+
+- **Hyperfy** (open-source metaverse server, `github.com/hyperfy-xyz/hyperfy`): live reachability via `GET /health` + `GET /api/world` (default world `https://play.hyperfy.xyz` for read-only probes; `HYPERFY_API_URL` / `HYPERFY_WORLD_URL` for your own world). Publishing uploads the agent's optimized asset with `POST /api/upload` (multipart `file`, hash-named `<sha256>.<ext>`) and returns the asset URL `https://<world>/assets/<sha256>.<ext>`. Requires `HYPERFY_API_URL` to be set before any upload.
+- **Decentraland**: Catalyst `GET /about` / `<content>/status` reachability (default `https://peer-testing.decentraland.org`, overridden by `DECENTRALAND_CONTENT_URL` / `DECENTRALAND_CATALYST_URL`). Publishing a signed scene entity requires `DECENTRALAND_DEPLOY_API_URL` (`POST /deploy`, `GET /deploy/:id`); without it the adapter refuses honestly after verifying Catalyst.
+- **Somnium Space**: official OpenAPI at `https://somniumspace.org/v3/openAPI/api` (`OPEN-API-KEY` header = `SOMNIUM_API_KEY`, `GET /Identity/online`). The public API is read-only for avatars/parcels/worlds — there is no publish endpoint, so deployments are refused honestly.
+- **Voxels**: public read API `https://www.voxels.com/api/parcels.json?limit=1` (no key). Collection creation (`POST /api/collections`) requires a signed-in session token (`VOXELS_API_TOKEN`).
+- **Hyperverse**: no public deployment API exists. It falls back to the generic adapter and is only usable when an operator sets `HYPERVERSE_API_URL` (`GET /health`, `POST /deployments`, `GET /deployments/:id`, `DELETE /deployments/:id`).
+- **Spatial / any other destination**: generic adapter via `<PLATFORM>_API_URL` (e.g. `SPATIAL_API_URL`).
+
+`src/lib/metaverse/status.ts` runs the real HTTP probes (`authenticate()`) and caches them for 20 s; the destinations catalog, `/api/platforms`, `/api/metrics` and admin console show measured reachability and latency. Deployment counts are derived from actual deployment records. Webhooks are verified with an HMAC signature. A deployment is recorded only when the adapter returns a real deployment id; otherwise the API returns 502 with the adapter's error.
 
 ### Admin authorization
 
@@ -116,9 +125,15 @@ Roles: `owner` (default for `SOVEREIGN_ADMIN_ADDRESS`), `admin`, `operator`, `vi
 | `PLATFORM_LLM_BASE_URL` / `PLATFORM_LLM_MODEL` | optional | Default HTTPS OpenAI-compatible provider endpoint/model for runtime connections. |
 | `EVALUATOR_PRIVATE_KEY_PEM` | recommended | Ed25519 key for signing credentials/evidence; otherwise a persisted key is generated under `<SOVEREIGN_DATA_DIR>/keys/`. |
 | `SANDBOX_DOCKER_IMAGE` | optional | Enables the container-hardened JS sandbox executor; default is child-process permission model + VM isolation. |
+| `HYPERFY_API_URL` / `HYPERFY_WORLD_URL` | optional | Your Hyperfy world URL (e.g. `https://world.example.com`). Required for asset uploads (`POST /api/upload`); without it Hyperfy reachability is probed on `https://play.hyperfy.xyz` read-only. |
+| `HYPERFY_API_KEY` | optional | Bearer token passed to Hyperfy when a world requires authorization. |
 | `DECENTRALAND_CONTENT_URL` | optional | Decentraland Catalyst content server. Default `https://peer-testing.decentraland.org/content`. |
 | `DECENTRALAND_CATALYST_URL` | optional | Catalyst origin for `/about` health. Default derived from the content URL. |
 | `DECENTRALAND_DEPLOY_API_URL` | optional | Publishing gateway for signed Decentraland entities (`POST /deploy`, `GET /deploy/:id`). Without it, deployment returns an honest configuration error after verifying Catalyst reachability. |
+| `SOMNIUM_API_KEY` | optional | Somnium Space OpenAPI key (sent as the `OPEN-API-KEY` header). Without it the adapter reports the requirement. |
+| `VOXELS_API_TOKEN` | optional | Voxels JWT session token (sent as `Authorization: Bearer`). Needed only for write routes such as `POST /api/collections`. |
+| `HYPERVERSE_API_URL` | optional | No public Hyperverse API exists; setting this enables the generic HTTP deployment adapter (`GET /health`, `POST /deployments`, `GET /deployments/:id`, `DELETE /deployments/:id`). |
+| `SPATIAL_API_URL` (or `<PLATFORM>_API_URL`) | optional | Generic HTTP deployment adapter base URL for Spatial or any other destination. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | optional | OTLP collector endpoint. When unset the app exports traces to its own `/api/otlp/v1/traces` collector. |
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | optional | OTLP protocol; defaults to `http/json` for the built-in collector. The collector also accepts external OTLP/HTTP JSON exporters. |
 

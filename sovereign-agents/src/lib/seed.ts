@@ -93,7 +93,7 @@ export function seedAgents(): Agent[] {
         { id: "pv1", type: "created", title: "Agent identity forged", detail: "Draft created in Identity Forge", at: iso(60 * 24 * 30), actor: "0x2Fa1…8C1" },
         { id: "pv2", type: "minted", title: "Minted as ERC-721 #17", detail: "Genesis Sentinels · Ethereum", at: iso(60 * 24 * 28), actor: "0x2Fa1…8C1", txHash: "0x8f2a1c4d9e3b6a7f0c5d8e2b1a4f7c3d9e6b0a5f8c2d4e7b1a3f6c9d0e4b8a2f" },
         { id: "pv3", type: "sold", title: "Sold for 4.2 ETH", detail: "Secondary sale · Sovereign Exchange", at: iso(60 * 24 * 9), actor: D, txHash: "0x3d7e2b1a5f8c4d9e0b6a3f7c1d8e4b2a9f5c0d3e7b1a4f8c2d6e9b0a3f7c1d" },
-        { id: "pv4", type: "deployed", title: "Deployed to Hyperverse", detail: "Genesis Plaza · land HV-0042", at: iso(60 * 24 * 6), actor: D, txHash: "0xa5f8c2d6e9b0a3f7c1d4e8b2a6f0c5d9e3b7a1f4c8d2e6b0a9f3c7d1e4b8a2f" },
+        { id: "pv4", type: "deployed", title: "Deployed to Hyperfy", detail: "Genesis Plaza · land HF-0042", at: iso(60 * 24 * 6), actor: D, txHash: "0xa5f8c2d6e9b0a3f7c1d4e8b2a6f0c5d9e3b7a1f4c8d2e6b0a9f3c7d1e4b8a2f" },
         { id: "pv5", type: "updated", title: "Upgraded to v2.3.1", detail: "Deep-scan optics calibration", at: iso(60 * 24 * 2), actor: D },
       ],
       createdAt: iso(60 * 24 * 30),
@@ -228,7 +228,7 @@ export function seedAgents(): Agent[] {
       views: 21900, favorites: 2890, version: "1.0.3", owner: "0x3A7e1C5b8F2d4A90e6C3b9F1a5D8e2B7c4A0f6D9",
       provenance: [
         { id: "pn1", type: "minted", title: "Minted as ERC-721 #72", at: iso(60 * 24 * 4), actor: "0x3A7e…6D9", txHash: "0x2d4e7b1a3f6c9d0e4b8a2f1a4f7c3d9e6b0a5f8c2d4e7b1a3f6c9d0e4b8a2f1a" },
-        { id: "pn2", type: "deployed", title: "Deployed to Hyperverse", detail: "Aurora Basin · main stage", at: iso(60 * 24 * 3), actor: "0x3A7e…6D9" },
+        { id: "pn2", type: "deployed", title: "Deployed to Hyperfy", detail: "Aurora Basin · main stage", at: iso(60 * 24 * 3), actor: "0x3A7e…6D9" },
       ],
       createdAt: iso(60 * 24 * 5),
     }),
@@ -250,7 +250,7 @@ export function seedAgents(): Agent[] {
       id: "ag-lumen", name: "LUMEN", tagline: "Beacon of the North Ridge",
       creatorId: "cr-helios", category: "assistant", rarity: "standard",
       form: { type: "oracle", primary: "#f2c76e", secondary: "#2ee6a8", glow: 0.6, speed: 0.3, armor: 0.4 },
-      description: "LUMEN greets, guides and hosts. The warmest light in the Lumen Series — deployed at nine welcome gates across the Hyperverse.",
+      description: "LUMEN greets, guides and hosts. The warmest light in the Lumen Series — built for welcome gates and host lobbies across open worlds.",
       capabilities: ["assistance", "conversation", "spatial", "translation"],
       traits: [{ label: "Kindness", value: 97 }, { label: "Simplicity", value: 88 }, { label: "Sociability", value: 93 }],
       stats: { autonomy: 52, reasoning: 71, creativity: 60, interaction: 94, reliability: 90 },
@@ -441,13 +441,73 @@ export function seedLicenses(): License[] {
   ];
 }
 
+/**
+ * Destination catalog. Latency is always measured live by the adapter probe
+ * (src/lib/metaverse/status.ts) — `latencyMs` seeds 0 (unknown) and deployment
+ * counts are derived from actual deployment records in getPlatforms().
+ */
 export function seedPlatforms(): Platform[] {
   return [
-    { id: "pf-hyperverse", name: "Hyperverse", status: "connected", description: "The largest open virtual world network. Full agent presence, spatial scripting and land-based hosting.", formats: ["GLB", "VRM", "USDZ"], chains: [1, 137, 8453], latencyMs: 142, deployments: 341, hue: 158 },
-    { id: "pf-decentraland", name: "Decentraland", status: "connected", description: "Pioneer of decentralized land ownership. Scene-based deployment with wearable compatibility.", formats: ["GLB", "glTF"], chains: [1, 137], latencyMs: 198, deployments: 205, hue: 200 },
-    { id: "pf-somnium", name: "Somnium Space", status: "available", description: "Persistent VR world with continuous presence. Requires VRM avatar conversion pipeline.", formats: ["VRM", "GLB"], chains: [1], latencyMs: 240, deployments: 87, hue: 276 },
-    { id: "pf-voxels", name: "Voxels", status: "available", description: "Voxel-native metaverse with parcel-based hosting and lightweight avatars.", formats: ["GLB", "VOX"], chains: [1, 42161], latencyMs: 171, deployments: 64, hue: 44 },
-    { id: "pf-spatial", name: "Spatial", status: "coming", description: "Web-first social spaces. Adapter under certification — targeted next quarter.", formats: ["USDZ", "GLB"], chains: [137, 8453], latencyMs: 0, deployments: 0, hue: 318 },
+    {
+      id: "pf-hyperfy",
+      name: "Hyperfy",
+      status: "connected",
+      description:
+        "Open-source metaverse server (github.com/hyperfy-xyz/hyperfy). Real HTTP adapter: GET /health, /status, /api/world; assets upload via POST /api/upload and are served at /assets/<sha256>.<ext>.",
+      formats: ["GLB", "VRM"],
+      chains: [1, 137, 8453],
+      latencyMs: 0,
+      deployments: 0,
+      hue: 158,
+    },
+    {
+      id: "pf-decentraland",
+      name: "Decentraland",
+      status: "connected",
+      description:
+        "Decentralized virtual world. Live Catalyst /about reachability and GLB/glTF validation; publishing a signed scene entity requires DECENTRALAND_DEPLOY_API_URL plus a signer with LAND/NAME or third-party authorization.",
+      formats: ["GLB", "glTF"],
+      chains: [1, 137],
+      latencyMs: 0,
+      deployments: 0,
+      hue: 200,
+    },
+    {
+      id: "pf-somnium",
+      name: "Somnium Space",
+      status: "available",
+      description:
+        "Official OpenAPI at somniumspace.org/v3/openAPI (needs an OPEN-API-KEY header from your account). The public API exposes account, avatar, parcel and world reads; there is no public publish endpoint.",
+      formats: ["VRM", "GLB"],
+      chains: [1],
+      latencyMs: 0,
+      deployments: 0,
+      hue: 276,
+    },
+    {
+      id: "pf-voxels",
+      name: "Voxels",
+      status: "available",
+      description:
+        "Public read API at www.voxels.com/api (no key needed). Writes such as collection creation require a signed-in session token (VOXELS_API_TOKEN).",
+      formats: ["GLB", "VOX"],
+      chains: [1, 42161],
+      latencyMs: 0,
+      deployments: 0,
+      hue: 44,
+    },
+    {
+      id: "pf-spatial",
+      name: "Spatial",
+      status: "coming",
+      description:
+        "Web-first social spaces. No public deployment API is documented; configure SPATIAL_API_URL to enable the generic HTTP deployment adapter.",
+      formats: ["USDZ", "GLB"],
+      chains: [137, 8453],
+      latencyMs: 0,
+      deployments: 0,
+      hue: 318,
+    },
   ];
 }
 
@@ -455,16 +515,16 @@ export function seedDeployments(): Deployment[] {
   const D = DEMO_ADDRESS;
   return [
     {
-      id: "dp-1", agentId: "ag-atlas", platformId: "pf-hyperverse", owner: D, status: "live",
-      region: "Genesis Plaza", land: "HV-0042", deployedAt: iso(60 * 24 * 6), syncStatus: "synced",
+      id: "dp-1", agentId: "ag-atlas", platformId: "pf-hyperfy", owner: D, status: "live",
+      region: "Genesis Plaza", land: "HF-0042", deployedAt: iso(60 * 24 * 6), syncStatus: "synced",
       lastSyncAt: iso(24), checks: [
         { name: "Asset validation", state: "pass" }, { name: "Identity mapping", state: "pass" },
         { name: "Platform auth", state: "pass" }, { name: "Ownership proof", state: "pass" },
       ],
     },
     {
-      id: "dp-2", agentId: "ag-lumen", platformId: "pf-hyperverse", owner: D, status: "live",
-      region: "North Ridge", land: "HV-1187", deployedAt: iso(60 * 24 * 11), syncStatus: "syncing",
+      id: "dp-2", agentId: "ag-lumen", platformId: "pf-hyperfy", owner: D, status: "live",
+      region: "North Ridge", land: "HF-1187", deployedAt: iso(60 * 24 * 11), syncStatus: "syncing",
       lastSyncAt: iso(4), checks: [
         { name: "Asset validation", state: "pass" }, { name: "Identity mapping", state: "pass" },
         { name: "Platform auth", state: "pass" }, { name: "Ownership proof", state: "pass" },
@@ -479,8 +539,8 @@ export function seedDeployments(): Deployment[] {
       ],
     },
     {
-      id: "dp-4", agentId: "ag-nova", platformId: "pf-hyperverse", owner: "0x3A7e1C5b8F2d4A90e6C3b9F1a5D8e2B7c4A0f6D9", status: "live",
-      region: "Aurora Basin", land: "HV-0001", deployedAt: iso(60 * 24 * 3), syncStatus: "synced",
+      id: "dp-4", agentId: "ag-nova", platformId: "pf-hyperfy", owner: "0x3A7e1C5b8F2d4A90e6C3b9F1a5D8e2B7c4A0f6D9", status: "live",
+      region: "Aurora Basin", land: "HF-0001", deployedAt: iso(60 * 24 * 3), syncStatus: "synced",
       lastSyncAt: iso(58), checks: [
         { name: "Asset validation", state: "pass" }, { name: "Identity mapping", state: "pass" },
         { name: "Platform auth", state: "pass" }, { name: "Ownership proof", state: "pass" },
@@ -513,13 +573,13 @@ export function seedActivity(): ActivityEvent[] {
     mk({ id: "ac-2", type: "offer", actor: "0x9D4e2B7a1F5c8E03b6A9d2C4e7F1b8A3d6E0c9F5", agentId: "ag-nova", amountEth: 8.15, at: iso(52), detail: "Auction bid" }),
     mk({ id: "ac-3", type: "list", actor: D, agentId: "ag-atlas", amountEth: 7.5, at: iso(60 * 24 * 2), detail: "Fixed price" }),
     mk({ id: "ac-4", type: "offer", actor: "0x5A9c1E4b8D2f6A03c7B1e9D4a8F2b6C0d3E7a1F5", agentId: "ag-atlas", amountEth: 6.25, at: iso(95), detail: "Offer received" }),
-    mk({ id: "ac-5", type: "deploy", actor: D, agentId: "ag-atlas", at: iso(60 * 24 * 6), detail: "Hyperverse · Genesis Plaza" }),
+    mk({ id: "ac-5", type: "deploy", actor: D, agentId: "ag-atlas", at: iso(60 * 24 * 6), detail: "Hyperfy · Genesis Plaza" }),
     mk({ id: "ac-6", type: "sale", actor: "0x4B8d1E7a3C6f2A09b5D8e1F4a7C2b9E0d5A3f8C6", agentId: "ag-sentinel", amountEth: 6.9, at: iso(60 * 24 * 13), detail: "Secondary sale" }),
     mk({ id: "ac-7", type: "sale", actor: D, agentId: "ag-rift", amountEth: 3.4, at: iso(60 * 24 * 17), detail: "Purchased" }),
     mk({ id: "ac-8", type: "license", actor: "0x8E5b2A9f4C7d1E63b0A8c3F6e9D2b5A1c7E4f8B3", agentId: "ag-kairos", amountEth: 4.8, at: iso(60 * 24 * 6), detail: "Exclusive license issued" }),
     mk({ id: "ac-9", type: "mint", actor: D, agentId: "ag-aura", at: iso(60 * 24 * 6), txHash: "0x8a2f1a4f7c3d9e6b0a5f8c2d4e7b1a3f6c9d0e4b8a2f1a4f7c3d9e6b0a5f", detail: "ERC-721 #80" }),
     mk({ id: "ac-10", type: "offer", actor: "0x7C3F1924a5D8e01B7fA4c6E902dD3B1a8F5c04E2", agentId: "ag-rift", amountEth: 3.5, at: iso(180), detail: "Offer received" }),
-    mk({ id: "ac-11", type: "deploy", actor: "0x3A7e1C5b8F2d4A90e6C3b9F1a5D8e2B7c4A0f6D9", agentId: "ag-nova", at: iso(60 * 24 * 3), detail: "Hyperverse · Aurora Basin" }),
+    mk({ id: "ac-11", type: "deploy", actor: "0x3A7e1C5b8F2d4A90e6C3b9F1a5D8e2B7c4A0f6D9", agentId: "ag-nova", at: iso(60 * 24 * 3), detail: "Hyperfy · Aurora Basin" }),
     mk({ id: "ac-12", type: "list", actor: D, agentId: "ag-rift", amountEth: 4.25, at: iso(60 * 5), detail: "Fixed price" }),
     mk({ id: "ac-13", type: "transfer", actor: D, agentId: "ag-echo", at: iso(60 * 24 * 20), detail: "Transferred from 0x9D4e…9F5" }),
     mk({ id: "ac-14", type: "update", actor: D, agentId: "ag-atlas", at: iso(60 * 24 * 2), detail: "Upgraded to v2.3.1" }),
@@ -536,7 +596,7 @@ export function seedNotifications(): AppNotification[] {
   return [
     { id: "nt-1", title: "Offer received", body: "6.25 ETH offered for ATLAS-7 by 0x5A9c…1F5", at: iso(95), read: false, kind: "offer" },
     { id: "nt-2", title: "Auction outbid", body: "You were outbid on NOVA — current top bid 8.15 ETH", at: iso(52), read: false, kind: "offer" },
-    { id: "nt-3", title: "Deployment synced", body: "ATLAS-7 @ Hyperverse · Genesis Plaza is live and synced", at: iso(24), read: false, kind: "deploy" },
+    { id: "nt-3", title: "Deployment synced", body: "ATLAS-7 @ Hyperfy · Genesis Plaza is live and synced", at: iso(24), read: false, kind: "deploy" },
     { id: "nt-4", title: "License revenue", body: "Exclusive license for KAIROS paid out 4.8 ETH", at: iso(60 * 24 * 6), read: true, kind: "license" },
     { id: "nt-5", title: "Sale completed", body: "LUMEN sold for 0.95 ETH — royalties settled on-chain", at: iso(60 * 24 * 2), read: true, kind: "sale" },
     { id: "nt-6", title: "Welcome to Sovereign Agents", body: "Your demo wallet is funded with 24.5 ETH. Forge your first agent identity.", at: iso(60 * 24 * 30), read: true, kind: "system" },

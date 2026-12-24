@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
-import { getDeployments, getPlatforms } from "@/lib/db";
+import { getPlatformsWithStatus } from "@/lib/metaverse/status";
 import { PageHeader, Skeleton } from "@/components/ui/panel";
 import { DestinationsClient } from "@/components/metaverse/destinations-client";
 
@@ -43,13 +43,8 @@ function DestinationsFallback() {
 
 async function DestinationsContent() {
   await connection();
-  const platforms = getPlatforms();
-  const deployments = getDeployments();
-  /* keep deployment counts honest with live console activity */
-  const counts = new Map<string, number>();
-  for (const d of deployments) counts.set(d.platformId, (counts.get(d.platformId) ?? 0) + 1);
-  const enriched = platforms.map((p) =>
-    counts.has(p.id) ? { ...p, deployments: Math.max(p.deployments, counts.get(p.id)!) } : p
-  );
-  return <DestinationsClient platforms={enriched} />;
+  /* deployment counts come from real deployment records; live probe fills
+     status/latency from the platform's public API (cached 20s). */
+  const platforms = await getPlatformsWithStatus();
+  return <DestinationsClient platforms={platforms} />;
 }

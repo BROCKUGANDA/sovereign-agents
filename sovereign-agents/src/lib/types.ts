@@ -216,6 +216,23 @@ export interface Platform {
   latencyMs: number;
   deployments: number;
   hue: number;
+  /** Upstream API base the adapter talks to (real endpoint or "not configured"). */
+  endpoint?: string;
+  /** Env var an operator sets to configure this destination. */
+  configEnv?: string;
+  /** True when the adapter's upstream deployment API is configured. */
+  configured?: boolean;
+  /** True when deployAgent can publish to the upstream platform. */
+  deploySupported?: boolean;
+  /** Short honest note about the adapter's capabilities/limits. */
+  adapterNote?: string;
+  /** Latest live HTTP probe of the platform's API (populated by the adapters route/pages). */
+  live?: {
+    authenticated: boolean;
+    detail: string | null;
+    latencyMs: number;
+    checkedAt: string;
+  };
 }
 
 export interface Deployment {

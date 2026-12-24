@@ -12,23 +12,33 @@ import { DataTable } from "@/components/ui/table";
 import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
 import { usePrefs } from "@/stores/prefs";
-import { PlatformIcon, adapterVersion } from "./platform-icon";
+import { PlatformIcon, adapterLabel } from "./platform-icon";
 import { cn } from "@/lib/utils";
 
 /* ── full destination catalog with adapter controls ── */
+
+type LiveStatus = { authenticated: boolean; detail: string | null; latencyMs: number; checkedAt: string };
 
 export function DestinationsClient({ platforms }: { platforms: Platform[] }) {
   const { toast } = useToast();
   const favorites = usePrefs((s) => s.destinationFavorites);
   const toggleDestination = usePrefs((s) => s.toggleDestination);
   const [favesOnly, setFavesOnly] = useState(false);
-  const [connectedIds, setConnectedIds] = useState<string[]>(
-    platforms.filter((p) => p.status === "connected").map((p) => p.id)
-  );
+  const [live, setLive] = useState<Record<string, LiveStatus>>(() => {
+    const initial: Record<string, LiveStatus> = {};
+    for (const p of platforms) if (p.live) initial[p.id] = p.live;
+    return initial;
+  });
   const [connectingId, setConnectingId] = useState<string | null>(null);
   const [configId, setConfigId] = useState<string | null>(null);
 
-  const statusOf = (p: Platform) => (connectedIds.includes(p.id) ? "connected" : p.status);
+  /* A destination is "connected" only when the live adapter probe succeeded
+     (or when the platform catalog marks it connected). */
+  const statusOf = (p: Platform) => {
+    const st = live[p.id];
+    if (st) return st.authenticated ? "connected" : "available";
+    return p.status;
+  };
   const configPlatform = platforms.find((p) => p.id === configId);
 
   /* favorites float to the top once any exist — stable sort keeps catalog order otherwise */
@@ -46,10 +56,16 @@ export function DestinationsClient({ platforms }: { platforms: Platform[] }) {
     setConnectingId(p.id);
     try {
       // Real reachability probe against the platform API (HTTP).
-      const res = await fetch(`/api/metaverse/adapters?platformId=${encodeURIComponent(p.id)}`, { cache: "no-store" });
-      const j = (await res.json()) as { authenticated?: boolean; detail?: string | null; latencyMs?: number };
+      const res = await fetch(`/api/metaverse/adapters?platformId=${encodeURIComponent(p.id)}&force=1`, { cache: "no-store" });
+      const j = (await res.json()) as { authenticated?: boolean; detail?: string | null; latencyMs?: number; checkedAt?: string };
+      const st: LiveStatus = {
+        authenticated: !!j.authenticated,
+        detail: j.detail ?? null,
+        latencyMs: j.latencyMs ?? 0,
+        checkedAt: j.checkedAt ?? new Date().toISOString(),
+      };
+      setLive((prev) => ({ ...prev, [p.id]: st }));
       if (j.authenticated) {
-        setConnectedIds((prev) => (prev.includes(p.id) ? prev : [...prev, p.id]));
         toast({
           kind: "success",
           title: "Adapter reachable",
@@ -95,8 +111,10 @@ export function DestinationsClient({ platforms }: { platforms: Platform[] }) {
         <div className="mt-6 grid gap-5 md:grid-cols-2 xl:grid-cols-3">
         {visible.map((p, i) => {
           const status = statusOf(p);
+          const st = live[p.id];
           const connecting = connectingId === p.id;
           const faved = favorites.includes(p.id);
+          const measuredLatency = st ? st.latencyMs : p.latencyMs;
           return (
             <motion.div
               key={p.id}
@@ -129,7 +147,7 @@ export function DestinationsClient({ platforms }: { platforms: Platform[] }) {
 
               <div className="mt-5 flex items-baseline justify-between gap-3">
                 <h3 className="font-display text-lg font-semibold tracking-tight text-ink">{p.name}</h3>
-                <span className="font-mono text-[10px] text-faint">adapter {adapterVersion(p.id)}</span>
+                <span className="font-mono text-[10px] text-faint">adapter {adapterLabel(p.id)}</span>
               </div>
               <p className="mt-2 text-xs leading-relaxed text-muted">{p.description}</p>
 
@@ -154,25 +172,42 @@ export function DestinationsClient({ platforms }: { platforms: Platform[] }) {
               <div className="mt-5 space-y-2.5 border-t border-line pt-4">
                 <div>
                   <div className="flex items-center justify-between font-mono text-[10px] text-faint">
-                    <span>avg sync latency</span>
-                    <span className={p.latencyMs > 0 ? "text-muted" : ""}>
-                      {p.latencyMs > 0 ? `${p.latencyMs}ms` : "pending"}
+                    <span>adapter latency (live probe)</span>
+                    <span className={measuredLatency > 0 ? "text-muted" : ""}>
+                      {measuredLatency > 0 ? `${measuredLatency}ms` : "not measured"}
                     </span>
                   </div>
                   <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-raised">
                     <div
                       className={cn(
                         "h-full rounded-full transition-all duration-500",
-                        p.latencyMs === 0 ? "bg-line" : p.latencyMs <= 180 ? "bg-accent" : "bg-gold"
+                        measuredLatency === 0 ? "bg-line" : measuredLatency <= 180 ? "bg-accent" : "bg-gold"
                       )}
-                      style={{ width: p.latencyMs === 0 ? "100%" : `${Math.min(100, (p.latencyMs / 300) * 100)}%` }}
+                      style={{ width: measuredLatency === 0 ? "100%" : `${Math.min(100, (measuredLatency / 300) * 100)}%` }}
                     />
                   </div>
                 </div>
                 <div className="flex items-center justify-between font-mono text-[10px] text-faint">
-                  <span>deployments</span>
+                  <span>recorded deployments</span>
                   <span className="text-muted">{p.deployments}</span>
                 </div>
+                <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-faint">
+                  <span>publish support</span>
+                  <span className={p.deploySupported ? "text-accent" : "text-gold"}>
+                    {p.deploySupported ? (p.configured ? "ready" : "needs " + (p.configEnv ?? "API URL")) : "read-only"}
+                  </span>
+                </div>
+                {st && (
+                  <div
+                    className={cn(
+                      "rounded-lg border px-2.5 py-1.5 font-mono text-[10px] leading-relaxed",
+                      st.authenticated ? "border-accent/30 bg-accent/5 text-accent" : "border-danger/40 bg-danger/10 text-danger"
+                    )}
+                    role="status"
+                  >
+                    {st.authenticated ? "LIVE" : "UNREACHABLE"} · {st.latencyMs}ms · {st.detail ?? "no detail"}
+                  </div>
+                )}
               </div>
 
               <div className="mt-5 border-t border-line pt-4">
@@ -261,11 +296,14 @@ export function DestinationsClient({ platforms }: { platforms: Platform[] }) {
               {
                 key: "latency",
                 label: "Latency",
-                render: (r: Platform) => (
-                  <span className={cn("font-mono text-xs", r.latencyMs <= 180 ? "text-accent" : "text-gold")}>
-                    {r.latencyMs > 0 ? `${r.latencyMs}ms` : "—"}
-                  </span>
-                ),
+                render: (r: Platform) => {
+                  const lat = live[r.id]?.latencyMs ?? r.latencyMs;
+                  return (
+                    <span className={cn("font-mono text-xs", lat === 0 ? "text-faint" : lat <= 180 ? "text-accent" : "text-gold")}>
+                      {lat > 0 ? `${lat}ms` : "not measured"}
+                    </span>
+                  );
+                },
               },
               {
                 key: "deployments",
@@ -290,22 +328,50 @@ export function DestinationsClient({ platforms }: { platforms: Platform[] }) {
         {configPlatform && (
           <div className="space-y-5">
             <div className="flex items-center justify-between rounded-xl border border-line bg-obsidian/50 px-4 py-3">
-              <span className="micro">Adapter version</span>
-              <span className="font-mono text-xs text-accent">{adapterVersion(configPlatform.id)}</span>
+              <span className="micro">Adapter implementation</span>
+              <span className="font-mono text-xs text-accent">{adapterLabel(configPlatform.id)}</span>
             </div>
             <div className="divide-y divide-line/60 rounded-xl border border-line bg-obsidian/40">
-              <ConfigRow label="API base" value={`https://adapter.${configPlatform.id.replace("pf-", "")}.sovereign.xyz/v2`} />
-              <ConfigRow label="Auth method" value="SIWE session tokens · HMAC-SHA256 signed" />
-              <ConfigRow label="Webhook" value={`https://hooks.sovereign.xyz/metaverse/${configPlatform.id.replace("pf-", "")}`} />
-              <ConfigRow label="Quotas" value="120k req/day · 40 concurrent presences · 24 sync runs/day" />
+              <ConfigRow label="Upstream API" value={configPlatform.endpoint ?? "not configured"} />
+              <ConfigRow label="Configured by" value={configPlatform.configEnv ?? "—"} />
+              <ConfigRow label="API configured" value={configPlatform.configured ? "yes" : "no"} />
+              <ConfigRow
+                label="Publish support"
+                value={configPlatform.deploySupported ? (configPlatform.configured ? "ready" : `requires ${configPlatform.configEnv ?? "API URL"}`) : "not available"}
+              />
+              <ConfigRow label="Recorded deployments" value={String(configPlatform.deployments)} />
               <ConfigRow label="Asset pipeline" value={configPlatform.formats.join(" → ") + " conversion on deploy"} />
+              {live[configPlatform.id] && (
+                <ConfigRow
+                  label="Last live probe"
+                  value={`${live[configPlatform.id].authenticated ? "reachable" : "unreachable"} · ${live[configPlatform.id].latencyMs}ms`}
+                />
+              )}
             </div>
-            <p className="font-mono text-[9px] uppercase leading-relaxed tracking-[0.18em] text-faint">
-              Configuration is signed by the deployment network · changes require an on-chain adapter update
-            </p>
-            <Button variant="secondary" full onClick={() => setConfigId(null)}>
-              Done
-            </Button>
+            {configPlatform.adapterNote && (
+              <p className="rounded-xl border border-line bg-obsidian/40 p-3.5 text-[12px] leading-relaxed text-muted">
+                {configPlatform.adapterNote}
+              </p>
+            )}
+            {live[configPlatform.id]?.detail && (
+              <p className="font-mono text-[10px] leading-relaxed text-faint">
+                {live[configPlatform.id].detail}
+              </p>
+            )}
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <Button
+                variant="primary"
+                full
+                icon={<Plug className="size-3.5" />}
+                disabled={connectingId === configPlatform.id}
+                onClick={() => void connect(configPlatform)}
+              >
+                {connectingId === configPlatform.id ? "Probing…" : "Probe adapter now"}
+              </Button>
+              <Button variant="secondary" full onClick={() => setConfigId(null)}>
+                Done
+              </Button>
+            </div>
           </div>
         )}
       </Modal>
@@ -317,7 +383,7 @@ function ConfigRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
       <span className="micro">{label}</span>
-      <span className="font-mono text-[11px] text-muted">{value}</span>
+      <span className="break-all font-mono text-[11px] text-muted">{value}</span>
     </div>
   );
 }

@@ -75,7 +75,7 @@ export async function POST(req: Request) {
   const assetState = getAgentAssetState(agent.id);
   const validation = await adapter.validateAsset({
     platform: platform.id,
-    format: assetState.optimizedCid ? "GLB" : "GLB",
+    format: "GLB",
     cid: assetState.optimizedCid,
   });
   if (!validation.ok) {
@@ -90,6 +90,7 @@ export async function POST(req: Request) {
     agentId: agent.id,
     tokenId: agent.tokenId,
     manifestCid: assetState.manifestCid,
+    optimizedCid: assetState.optimizedCid,
     region,
     land,
   });

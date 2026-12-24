@@ -60,7 +60,18 @@ ANVIL_BIN=<path-to-anvil> CHROMIUM_PATH=<path-to-chromium> node scripts/e2e-wall
 - Publishing a signed scene entity requires `DECENTRALAND_DEPLOY_API_URL` plus a
   signer identity with LAND/NAME or third-party authorization.
 - Hyperverse has no public API URL and is no longer a default or acceptance
-  target. Other destinations stay behind the provider-agnostic adapter interface.
+  target; its catalog row was retired and the generic HTTP adapter is available
+  only when `HYPERVERSE_API_URL` is set. Other destinations stay behind the
+  provider-agnostic adapter interface.
+
+## Metaverse adapter refresh (2026-12-24)
+
+- **Hyperfy** (`github.com/hyperfy-xyz/hyperfy`) is now a first-class destination: real `GET /health` + `GET /api/world` reachability (default `https://play.hyperfy.xyz`, read-only), and real asset publishing via `POST /api/upload` (multipart `file`, stored as `<sha256>.<ext>`, served at `/assets/<sha256>.<ext>`) when `HYPERFY_API_URL` points at an operator's own world.
+- **Somnium Space**: real OpenAPI client at `https://somniumspace.org/v3/openAPI/api` (`OPEN-API-KEY` = `SOMNIUM_API_KEY`); the public API is read-only (no publish endpoint) so deployments are refused honestly.
+- **Voxels**: real public read probe (`https://www.voxels.com/api/parcels.json?limit=1`) and `POST /api/collections` when `VOXELS_API_TOKEN` is set.
+- **Decentraland**: unchanged Catalyst `/about` + `/status` reachability and `DECENTRALAND_DEPLOY_API_URL` publishing gateway.
+- **Hyperverse**: adapter entry retired from the catalog (no public API); generic HTTP adapter only with `HYPERVERSE_API_URL`.
+- **Live status**: `src/lib/metaverse/status.ts` probes all destinations over HTTP (20 s cache). `/api/metaverse/adapters?platformId=`, `/api/platforms`, `/api/metrics`, `/`, `/metaverse`, `/metaverse/destinations`, `/metaverse/deployments` and the admin console show measured reachability/latency; deployment counts come from actual deployment records; the fabricated `adapter.<name>.sovereign.xyz` API bases and static adapter versions were removed.
 
 ## Implemented in this build
 
