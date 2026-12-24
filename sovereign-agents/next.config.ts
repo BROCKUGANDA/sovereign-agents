@@ -50,6 +50,7 @@ const WALLET_CONNECT_SRC = [
   "https://notify.walletconnect.org",
   "https://push.walletconnect.com",
   "https://push.walletconnect.org",
+  "https://www.walletlink.org",
   "wss://www.walletlink.org",
 ].join(" ");
 
@@ -57,7 +58,7 @@ const csp = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https://walletconnect.org https://walletconnect.com https://secure.walletconnect.com https://secure.walletconnect.org https://tokens-data.1inch.io https://tokens.1inch.io https://ipfs.io https://cdn.zerion.io",
+  "img-src 'self' data: blob: https://walletconnect.org https://walletconnect.com https://secure.walletconnect.com https://secure.walletconnect.org https://tokens-data.1inch.io https://tokens.1inch.io https://ipfs.io https://cdn.zerion.io https://api.web3modal.org https://api.web3modal.com",
   "font-src 'self' data: https://fonts.reown.com",
   `connect-src 'self' blob:${isDev ? " ws: wss:" : ""} ${WALLET_CONNECT_SRC}`,
   "worker-src 'self' blob:",
