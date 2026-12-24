@@ -15,9 +15,11 @@ export async function GET(req: Request) {
     {
       ETH: prices.ethereum.usd,
       POL: prices["polygon-ecosystem-token"].usd,
+      STRK: prices.starknet?.usd ?? null,
       change24h: {
         ETH: prices.ethereum.change24h ?? null,
         POL: prices["polygon-ecosystem-token"].change24h ?? null,
+        STRK: prices.starknet?.change24h ?? null,
       },
       source: prices.source,
       fetchedAt: prices.fetchedAt,

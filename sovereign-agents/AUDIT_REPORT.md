@@ -7,7 +7,7 @@
 **Render Key Value:** `red-dclp9g7lk1mc73bld9i0` (`sovereign-agents-kv`, 256mb, allkeys_lru)
 **Report date:** 2026-12-23
 
-> **2026-12-24 status update:** see [`docs/ROADMAP.md`](docs/ROADMAP.md) for the current acceptance record and implemented extensions. The interactive wallet-flow acceptance (connect â†’ Forge â†’ V2 voucher mint â†’ transfer â†’ fixed-price listing â†’ purchase â†’ Studio asset processing â†’ Decentraland reachability + gateway-stub deploy â†’ auction create/bid/settle/cancel) passed through the live UI with zero console/page errors. Test counts are now 208 bun + 84 forge. Bundles, equipment marketplace (vault ledger), deterministic algorithmic reputation, staging blueprint/smoke script and a built-in OTLP collector were added; remaining operational constraints are stated honestly in the roadmap.
+> **2026-12-24 status update:** see [`docs/ROADMAP.md`](docs/ROADMAP.md) for the current acceptance record and implemented extensions. The interactive wallet-flow acceptance (connect â†’ Forge â†’ V2 voucher mint â†’ transfer â†’ fixed-price listing â†’ purchase â†’ Studio asset processing â†’ Decentraland reachability + gateway-stub deploy â†’ auction create/bid/settle/cancel) passed through the live UI with zero console/page errors. Test counts are now 234 bun + 84 forge. Bundles, equipment marketplace (vault ledger), deterministic algorithmic reputation, staging blueprint/smoke script and a built-in OTLP collector were added; remaining operational constraints are stated honestly in the roadmap.
 
 ---
 
@@ -223,7 +223,7 @@ Status legend: **Implemented** (works end to end against the real chain), **Part
 | Frontend stack | **Implemented** | Next.js 16, React 19, TypeScript, Tailwind v4, Radix Dialog, framer-motion, three/R3F/drei, zustand, wagmi v3, viem, TanStack Query, Zod. |
 | Smart contracts | **Implemented, tested, deployed to devnet** | 7 contracts, 84 Foundry tests, deployed at boot on Anvil chain 31337. Public testnet/mainnet deployment pending a funded key (faucets require interactive captcha). |
 | Security architecture (Â§10) | **Implemented** | CSRF origin check, Redis rate limits, CSP/HSTS, body caps, prototype-pollution rejection, RFC 7807, request IDs, audit log, signed sessions with real signatures, RPC method allowlist. Admin is single-workspace RBAC; no external multisig. |
-| Testing (A§12) | **Implemented** | 208 bun tests + 84 forge tests + live browser E2E acceptance (fixed price, auctions, Decentraland adapter). CI workflow added (GitHub Actions). |
+| Testing (A§12) | **Implemented** | 234 bun tests + 84 forge tests + live browser E2E acceptance (fixed price, auctions, Decentraland adapter). CI workflow added (GitHub Actions). |
 | Deployment (A§13) | **Implemented (devnet)** | Render web service + Postgres + Key Value + custom domain live; devnet chain launched in start script; isolated `render.staging.yaml` + `docs/STAGING.md` + staging smoke script provided (hosted staging apply is an operator step). |
 | Observability (A§9) | **Implemented** | `/api/health`, `/api/metrics`, request IDs, indexer status, admin operations dashboard, `@vercel/otel` registration and a built-in OTLP/HTTP JSON collector (`/api/otlp/v1/traces`, `/api/otlp/status`). No external durable tracing backend/error tracker is configured. |
 

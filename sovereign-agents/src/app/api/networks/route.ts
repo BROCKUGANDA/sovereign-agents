@@ -22,6 +22,8 @@ export async function GET() {
     return {
       key: n.key,
       chainId: n.chainId,
+      chainLabel: n.chainLabel ?? null,
+      vm: n.vm ?? "evm",
       name: n.name,
       shortName: n.shortName,
       symbol: n.symbol,
@@ -54,7 +56,12 @@ export async function GET() {
         ? {
             ETH: prices.ethereum.usd,
             POL: prices["polygon-ecosystem-token"].usd,
-            change24h: { ETH: prices.ethereum.change24h ?? null, POL: prices["polygon-ecosystem-token"].change24h ?? null },
+            STRK: prices.starknet?.usd ?? null,
+            change24h: {
+              ETH: prices.ethereum.change24h ?? null,
+              POL: prices["polygon-ecosystem-token"].change24h ?? null,
+              STRK: prices.starknet?.change24h ?? null,
+            },
             source: prices.source,
             fetchedAt: prices.fetchedAt,
           }

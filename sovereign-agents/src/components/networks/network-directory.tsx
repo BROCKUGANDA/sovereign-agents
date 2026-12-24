@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useMemo, useState } from "react";
 import { Activity, Check, Copy, Cpu, ExternalLink, Gauge, Globe2, User } from "lucide-react";
@@ -25,11 +25,11 @@ interface BalanceResponse {
 }
 
 function formatBlock(n: number | null | undefined): string {
-  return n === null || n === undefined ? "—" : `#${n.toLocaleString()}`;
+  return n === null || n === undefined ? "â€”" : `#${n.toLocaleString()}`;
 }
 
 function formatGwei(v: number | null | undefined): string {
-  if (v === null || v === undefined) return "—";
+  if (v === null || v === undefined) return "â€”";
   if (v < 0.001) return `${(v * 1e6).toFixed(0)} wei/gas`;
   return `${v.toFixed(3)} gwei`;
 }
@@ -93,10 +93,10 @@ export function NetworkDirectory() {
         eyebrow="Multichain network"
         title={
           <>
-            One identity, <span className="text-spectrum">nine networks</span>
+            One identity, <span className="text-spectrum">{NETWORKS.length} networks</span>
           </>
         }
-        description="Sovereign Agents speaks to Ethereum, Base, Arbitrum and Polygon (mainnet + testnets) through Alchemy, plus the self-hosted devnet. Live RPC status, deployed contract addresses and native-token prices below — read straight from the networks."
+        description="Sovereign Agents speaks to Ethereum, Base, Arbitrum and Polygon (mainnet + testnets) through Alchemy, plus the self-hosted devnet. Starknet (mainnet + Sepolia) is tracked read-only as a Cairo VM network with its own live RPC status. Deployed EVM contract addresses and native-token prices below — read straight from the networks."
         actions={
           <>
             <Button variant="secondary" href="/docs#contracts">
@@ -110,12 +110,12 @@ export function NetworkDirectory() {
       />
 
       <div className="mt-10 grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Stat label="Networks in registry" value={NETWORKS.length} sub={`${NETWORKS.filter((n) => !n.testnet).length} mainnet · ${NETWORKS.filter((n) => n.testnet).length} testnet/devnet`} />
-        <Stat label="RPC live" value={payload ? `${okCount}/${networks.length}` : "…"} sub="Alchemy + devnet" />
-        <Stat label="Contract suites deployed" value={payload ? deployedCount : "…"} sub="7 contracts each" />
+        <Stat label="Networks in registry" value={NETWORKS.length} sub={`${NETWORKS.filter((n) => !n.testnet).length} mainnet Â· ${NETWORKS.filter((n) => n.testnet).length} testnet/devnet`} />
+        <Stat label="RPC live" value={payload ? `${okCount}/${networks.length}` : "â€¦"} sub="Alchemy + devnet" />
+        <Stat label="Contract suites deployed" value={payload ? deployedCount : "â€¦"} sub="7 contracts each" />
         <Stat
           label="ETH / USD"
-          value={prices?.ETH !== null && prices?.ETH !== undefined ? `$${Number(prices.ETH).toLocaleString("en-US", { maximumFractionDigits: 2 })}` : "…"}
+          value={prices?.ETH !== null && prices?.ETH !== undefined ? `$${Number(prices.ETH).toLocaleString("en-US", { maximumFractionDigits: 2 })}` : "â€¦"}
           sub={prices?.source ? `source: ${prices.source}` : "loading"}
         />
       </div>
@@ -134,7 +134,7 @@ export function NetworkDirectory() {
           </Chip>
         ))}
         <span className="ml-auto font-mono text-[10px] uppercase tracking-wider text-faint">
-          {payload ? `refreshed ${new Date(payload.generatedAt).toUTCString().slice(17, 25)} UTC` : "loading…"}
+          {payload ? `refreshed ${new Date(payload.generatedAt).toUTCString().slice(17, 25)} UTC` : "loadingâ€¦"}
         </span>
       </div>
 
@@ -158,12 +158,15 @@ export function NetworkDirectory() {
                   </span>
                   <div className="min-w-0">
                     <h2 className="truncate font-display text-lg font-semibold tracking-tight text-ink">{n.name}</h2>
-                    <p className="font-mono text-[10px] text-faint">chain id {n.chainId}</p>
+                    <p className="font-mono text-[10px] text-faint">{n.chainLabel ?? n.chainId}</p>
                   </div>
                 </div>
                 <div className="flex flex-col items-end gap-1.5">
                   <StatusPill status={n.status.ok ? "active" : "error"} />
-                  <Badge tone={n.testnet ? "gold" : "cyan"}>{n.testnet ? "testnet" : "mainnet"}</Badge>
+                  <div className="flex items-center gap-1.5">
+                    {n.vm === "cairo" && <Badge tone="violet">Cairo VM</Badge>}
+                    <Badge tone={n.testnet ? "gold" : "cyan"}>{n.testnet ? "testnet" : "mainnet"}</Badge>
+                  </div>
                 </div>
               </div>
 
@@ -178,7 +181,7 @@ export function NetworkDirectory() {
                 </div>
                 <div>
                   <div className="micro !text-[8px] text-faint">Latency</div>
-                  <div className="mt-1 truncate font-mono text-xs text-ink">{n.status.latencyMs !== null ? `${n.status.latencyMs} ms` : "—"}</div>
+                  <div className="mt-1 truncate font-mono text-xs text-ink">{n.status.latencyMs !== null ? `${n.status.latencyMs} ms` : "â€”"}</div>
                 </div>
               </div>
 
@@ -188,13 +191,17 @@ export function NetworkDirectory() {
                   {n.symbol} price
                 </span>
                 <span className="font-mono text-xs text-ink">
-                  {typeof n.price === "number" ? `$${n.price.toLocaleString("en-US", { maximumFractionDigits: 4 })}` : "—"}
+                  {typeof n.price === "number" ? `$${n.price.toLocaleString("en-US", { maximumFractionDigits: 4 })}` : "â€”"}
                 </span>
               </div>
 
               <div className="mt-4 flex-1">
                 <MicroLabel>Contract suite</MicroLabel>
-                {n.deployment.deployed && n.deployment.contracts ? (
+                {n.vm === "cairo" ? (
+                  <p className="mt-2 text-xs leading-relaxed text-faint">
+                    Cairo VM network â€” live RPC status is tracked read-only. The Solidity EVM contract suite does not execute on Starknet; deploying there requires a separate Cairo contract port.
+                  </p>
+                ) : n.deployment.deployed && n.deployment.contracts ? (
                   <div className="mt-2 space-y-1.5">
                     {(["identity", "marketplace", "license"] as const).map((k) => {
                       const addr = n.deployment.contracts?.[k];
@@ -223,9 +230,13 @@ export function NetworkDirectory() {
               </div>
 
               <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-line pt-4">
-                <Button variant="secondary" size="sm" onClick={() => void checkBalance(n.key)} disabled={balanceLoading && balanceNet === n.key}>
-                  {balanceLoading && balanceNet === n.key ? "Reading…" : "Check my balance"}
-                </Button>
+                {n.vm === "cairo" ? (
+                  <Badge tone="outline">Read-only RPC</Badge>
+                ) : (
+                  <Button variant="secondary" size="sm" onClick={() => void checkBalance(n.key)} disabled={balanceLoading && balanceNet === n.key}>
+                    {balanceLoading && balanceNet === n.key ? "Readingâ€¦" : "Check my balance"}
+                  </Button>
+                )}
                 {n.explorerUrl && (
                   <a
                     href={n.explorerUrl}
@@ -251,7 +262,7 @@ export function NetworkDirectory() {
             <div className="flex items-center gap-3">
               <NetworkLogo networkKey={balanceNet} size={22} />
               <div>
-                <div className="micro">Wallet balance · {balance.network?.name ?? balanceNet}</div>
+                <div className="micro">Wallet balance Â· {balance.network?.name ?? balanceNet}</div>
                 <div className="mt-1 font-mono text-xs text-faint">{address}</div>
               </div>
             </div>
@@ -262,7 +273,7 @@ export function NetworkDirectory() {
                   : "unavailable"}
               </div>
               {balance.usd !== null && balance.usd !== undefined && (
-                <div className="mt-1 font-mono text-[10px] text-faint">≈ ${balance.usd.toLocaleString("en-US", { maximumFractionDigits: 2 })}</div>
+                <div className="mt-1 font-mono text-[10px] text-faint">â‰ˆ ${balance.usd.toLocaleString("en-US", { maximumFractionDigits: 2 })}</div>
               )}
             </div>
           </div>
@@ -289,7 +300,7 @@ export function NetworkDirectory() {
                       <span className="font-medium text-ink">{n.name}</span>
                     </span>
                   </td>
-                  <td className="px-4 py-3 font-mono text-xs text-muted">{n.chainId}</td>
+                  <td className="px-4 py-3 font-mono text-xs text-muted">{n.chainLabel ?? n.chainId}</td>
                   <td className="px-4 py-3">
                     <span className={cn("inline-flex items-center gap-1.5 font-mono text-xs", n.status.ok ? "text-accent" : "text-danger")}>
                       <span className={cn("size-1.5 rounded-full", n.status.ok ? "bg-accent" : "bg-danger")} />
@@ -299,10 +310,16 @@ export function NetworkDirectory() {
                   <td className="px-4 py-3 font-mono text-xs text-muted">{formatBlock(n.status.blockNumber)}</td>
                   <td className="px-4 py-3 font-mono text-xs text-muted">{formatGwei(n.status.gasGwei)}</td>
                   <td className="px-4 py-3">
-                    {n.deployment.deployed ? <Badge tone="accent">deployed</Badge> : <Badge tone="neutral">none</Badge>}
+                    {n.vm === "cairo" ? (
+                      <Badge tone="violet">Cairo VM</Badge>
+                    ) : n.deployment.deployed ? (
+                      <Badge tone="accent">deployed</Badge>
+                    ) : (
+                      <Badge tone="neutral">none</Badge>
+                    )}
                   </td>
                   <td className="px-4 py-3 font-mono text-xs text-muted">
-                    {n.symbol} {typeof n.price === "number" ? `· $${n.price.toLocaleString("en-US", { maximumFractionDigits: 4 })}` : ""}
+                    {n.symbol} {typeof n.price === "number" ? `Â· $${n.price.toLocaleString("en-US", { maximumFractionDigits: 4 })}` : ""}
                   </td>
                 </tr>
               ))}
@@ -323,7 +340,7 @@ export function NetworkDirectory() {
           <Cpu className="size-5 text-cyanx" aria-hidden="true" />
           <h2 className="mt-3 font-display text-base font-semibold text-ink">Same contracts everywhere</h2>
           <p className="mt-1.5 text-xs leading-relaxed text-muted">
-            Each deployed network runs the identical seven-contract suite (ERC-721 identity, ERC-1155 assets, marketplace, auction, license, delegation, fees) so an agent keeps its identity across chains.
+            Each deployed EVM network runs the identical seven-contract suite (ERC-721 identity, ERC-1155 assets, marketplace, auction, license, delegation, fees). Starknet is tracked read-only as a Cairo VM network; its native execution layer requires Cairo contracts.
           </p>
         </Panel>
         <Panel className="p-5">
@@ -338,7 +355,7 @@ export function NetworkDirectory() {
       {address && (
         <p className="mt-8 flex items-center gap-2 font-mono text-[10px] uppercase tracking-wider text-faint">
           <User className="size-3" aria-hidden="true" />
-          connected wallet {truncateAddress(address, 6)} · balances read on demand per network
+          connected wallet {truncateAddress(address, 6)} Â· balances read on demand per network
         </p>
       )}
     </div>

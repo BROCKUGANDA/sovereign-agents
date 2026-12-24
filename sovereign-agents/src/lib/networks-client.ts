@@ -10,7 +10,9 @@ import { create } from "zustand";
  */
 export interface NetworkRow {
   key: string;
-  chainId: number;
+  chainId: number | string;
+  chainLabel?: string | null;
+  vm?: "evm" | "cairo";
   name: string;
   shortName: string;
   symbol: string;
@@ -30,7 +32,7 @@ export interface NetworkRow {
 export interface NetworksPayload {
   networks: NetworkRow[];
   deployTargets: string[];
-  prices: { ETH: number | null; POL: number | null; change24h: { ETH: number | null; POL: number | null }; source: string; fetchedAt: string } | null;
+  prices: { ETH: number | null; POL: number | null; STRK?: number | null; change24h: { ETH: number | null; POL: number | null; STRK?: number | null }; source: string; fetchedAt: string } | null;
   generatedAt: string;
 }
 

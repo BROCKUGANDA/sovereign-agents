@@ -18,13 +18,13 @@ import { injected } from "wagmi/connectors";
 import { createDevnetProvider } from "./devnet-provider";
 import { DEVNET_ACCOUNTS } from "./devnet";
 import { PUBLIC_RPC_PATHS, PUBLIC_CHAIN, IS_DEVNET } from "./public-config";
-import { NETWORKS, networkByChainId, type NetworkDef } from "@/lib/networks";
+import { EVM_NETWORKS, networkByChainId, type NetworkDef } from "@/lib/networks";
 
 /** viem-compatible chain definition for a registry network (browser RPC = same-origin proxy). */
 export function chainDefFor(net: NetworkDef) {
   const rpc = net.key === "devnet" ? PUBLIC_RPC_PATHS.devnet : PUBLIC_RPC_PATHS[net.key] ?? `/api/rpc/${net.key}`;
   return {
-    id: net.chainId,
+    id: net.chainId as number,
     name: net.name,
     nativeCurrency: { name: net.symbol === "POL" ? "POL" : "Ether", symbol: net.symbol, decimals: 18 },
     rpcUrls: { default: { http: [rpc] } },
@@ -35,7 +35,7 @@ export function chainDefFor(net: NetworkDef) {
   } as const;
 }
 
-const activeNet = networkByChainId(PUBLIC_CHAIN.chainId) ?? NETWORKS[0];
+const activeNet = networkByChainId(PUBLIC_CHAIN.chainId) ?? EVM_NETWORKS[0];
 export const APP_CHAIN = chainDefFor(activeNet);
 
 const DEVNET_STORAGE_KEY = "sa-devnet-address";
@@ -125,11 +125,11 @@ export function buildWagmiConfig(): Config {
       connectors.push(devnetConnector(acct.address) as unknown as CreateConnectorFn);
     }
   }
-  const chains = NETWORKS.map((n) => chainDefFor(n));
+  const chains = EVM_NETWORKS.map((n) => chainDefFor(n));
   const transports: Record<number, ReturnType<typeof http>> = {};
-  for (const net of NETWORKS) {
+  for (const net of EVM_NETWORKS) {
     const rpc = net.key === "devnet" ? PUBLIC_RPC_PATHS.devnet : PUBLIC_RPC_PATHS[net.key] ?? `/api/rpc/${net.key}`;
-    transports[net.chainId] = http(rpc);
+    transports[net.chainId as number] = http(rpc);
   }
   return createConfig({
     chains: chains as unknown as readonly [ReturnType<typeof chainDefFor>, ...ReturnType<typeof chainDefFor>[]],

@@ -28,7 +28,7 @@ export function networkCtx(net: NetworkDef): ChainCtx | null {
   const rpcUrl = rpcUrlForNetwork(net.key);
   if (!rpcUrl) return null;
   return {
-    chainId: net.chainId,
+    chainId: net.chainId as number,
     name: net.name,
     rpcUrl,
     explorerUrl: net.explorerUrl,

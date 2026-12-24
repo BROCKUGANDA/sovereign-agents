@@ -20,7 +20,16 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "Invalid address" }, { status: 400, headers: { "Cache-Control": "no-store" } });
   }
   const networkParam = searchParams.get("network");
-  const targets = networkParam ? [networkByKey(networkParam)].filter((n): n is (typeof NETWORKS)[number] => !!n) : NETWORKS.filter((n) => n.alchemyHost);
+  const requested = networkParam ? networkByKey(networkParam) : undefined;
+  if (networkParam && requested?.vm === "cairo") {
+    return NextResponse.json(
+      { error: "Unsupported network", detail: "Starknet uses Cairo account/NFT APIs; the EVM Alchemy NFT inventory endpoint does not apply." },
+      { status: 400, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+  const targets = networkParam
+    ? [requested].filter((n): n is (typeof NETWORKS)[number] => !!n)
+    : NETWORKS.filter((n) => n.alchemyHost && n.vm !== "cairo");
   if (targets.length === 0) {
     return NextResponse.json({ error: "Unknown network" }, { status: 404, headers: { "Cache-Control": "no-store" } });
   }

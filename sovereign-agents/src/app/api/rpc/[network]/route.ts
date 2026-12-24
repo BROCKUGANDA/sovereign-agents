@@ -40,6 +40,32 @@ const ALLOWED_METHODS = new Set([
   "web3_clientVersion",
 ]);
 
+/** Read-only Starknet (Cairo VM) JSON-RPC methods allowed through the proxy. */
+const STARKNET_ALLOWED_METHODS = new Set([
+  "starknet_chainId",
+  "starknet_specVersion",
+  "starknet_blockNumber",
+  "starknet_blockHashAndNumber",
+  "starknet_syncing",
+  "starknet_getBlockWithTxHashes",
+  "starknet_getBlockWithTxs",
+  "starknet_getBlockWithReceipts",
+  "starknet_getBlockTransactionCount",
+  "starknet_getStateUpdate",
+  "starknet_getStorageAt",
+  "starknet_getTransactionByHash",
+  "starknet_getTransactionByBlockIdAndIndex",
+  "starknet_getTransactionReceipt",
+  "starknet_getTransactionStatus",
+  "starknet_getClass",
+  "starknet_getClassHashAt",
+  "starknet_getClassAt",
+  "starknet_getEvents",
+  "starknet_getNonce",
+  "starknet_call",
+  "starknet_estimateFee",
+]);
+
 const LOCAL_METHODS: Record<string, unknown> = {
   eth_accounts: [],
   eth_requestAccounts: [],
@@ -72,13 +98,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ network
   }
   const calls = Array.isArray(parsed) ? parsed : [parsed];
   if (calls.length > 20) return jsonProblem(400, "Batch too large");
+  const isCairo = net.vm === "cairo";
+  const allowed = isCairo ? STARKNET_ALLOWED_METHODS : ALLOWED_METHODS;
+  const local = isCairo ? {} : LOCAL_METHODS;
   for (const c of calls) {
     const method = (c as { method?: unknown })?.method;
-    if (typeof method !== "string" || (!ALLOWED_METHODS.has(method) && !(method in LOCAL_METHODS))) {
+    if (typeof method !== "string" || (!allowed.has(method) && !(method in local))) {
       return jsonProblem(403, "RPC method not allowed", `Method ${String(method)} is not exposed by this node`);
     }
   }
-  const forwardCalls = calls.filter((c) => !((c as { method: string }).method in LOCAL_METHODS));
+  const forwardCalls = calls.filter((c) => !((c as { method: string }).method in local));
   if (forwardCalls.length === 0) {
     const answers = calls.map((c) => answerLocal(c as { id?: unknown; method: string }));
     return NextResponse.json(Array.isArray(parsed) ? answers : answers[0], {
@@ -110,7 +139,15 @@ export async function GET(_req: Request, { params }: { params: Promise<{ network
   const net = networkByKey(network);
   if (!net) return jsonProblem(404, "Unknown network");
   return NextResponse.json(
-    { network: net.key, chainId: net.chainId, name: net.name, rpc: rpcUrlForNetwork(net.key) ? "configured" : "unconfigured", methods: ALLOWED_METHODS.size },
+    {
+      network: net.key,
+      vm: net.vm ?? "evm",
+      chainId: net.chainId,
+      chainLabel: net.chainLabel ?? null,
+      name: net.name,
+      rpc: rpcUrlForNetwork(net.key) ? "configured" : "unconfigured",
+      methods: net.vm === "cairo" ? STARKNET_ALLOWED_METHODS.size : ALLOWED_METHODS.size,
+    },
     { headers: { "Cache-Control": "no-store" } }
   );
 }

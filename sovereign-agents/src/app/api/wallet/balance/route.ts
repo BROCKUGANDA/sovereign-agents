@@ -25,6 +25,21 @@ export async function GET(req: Request) {
   const networkKey = searchParams.get("network");
   const chainIdParam = searchParams.get("chainId");
   const targetNet = networkKey ? networkByKey(networkKey) : chainIdParam ? networkByChainId(Number(chainIdParam)) : undefined;
+  if (targetNet?.vm === "cairo") {
+    return NextResponse.json(
+      {
+        balanceEth: null,
+        chainOk: false,
+        blockNumber: null,
+        symbol: targetNet.symbol,
+        network: { key: targetNet.key, chainId: targetNet.chainId, name: targetNet.name },
+        usd: null,
+        priceUsd: null,
+        error: "Starknet uses Cairo accounts and STRK/ETH gas; this EVM balance endpoint does not apply.",
+      },
+      { status: 400, headers: { "Cache-Control": "no-store" } }
+    );
+  }
   const ctx = targetNet ? getNetworkCtx(targetNet.key) : null;
   const client = ctx ? getPublicClient(ctx) : getPublicClient();
   let balanceEth: number | null = null;
@@ -42,7 +57,7 @@ export async function GET(req: Request) {
   }
   const net = targetNet;
   const prices = await getPrices().catch(() => null);
-  const quote = prices && net ? (net.symbol === "POL" ? prices["polygon-ecosystem-token"].usd : prices.ethereum.usd) : null;
+  const quote = prices && net ? (net.symbol === "POL" ? prices["polygon-ecosystem-token"].usd : net.symbol === "STRK" ? prices.starknet?.usd ?? null : prices.ethereum.usd) : null;
   return NextResponse.json(
     {
       balanceEth,

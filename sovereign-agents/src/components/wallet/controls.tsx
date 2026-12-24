@@ -6,7 +6,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Bell, Check, ChevronDown, Clock, Copy, LogOut, ExternalLink, Settings, Wallet as WalletIcon } from "lucide-react";
 import { useWallet } from "@/stores/wallet";
 import { CHAINS, chainById } from "@/lib/catalog";
-import { NETWORKS, networkByChainId } from "@/lib/networks";
+import { EVM_NETWORKS, networkByChainId } from "@/lib/networks";
 import { PUBLIC_RPC_PATHS } from "@/lib/chain/public-config";
 import { getWagmiConfig } from "@/lib/chain/wagmi";
 import { switchToChain } from "@/lib/chain/client-tx";
@@ -92,30 +92,33 @@ export function NetworkSwitcher({ className }: { className?: string }) {
             className="absolute right-0 top-12 z-50 max-h-[min(70vh,520px)] w-72 overflow-y-auto rounded-xl border border-line bg-panel shadow-[0_24px_60px_-16px_rgba(0,0,0,0.85)]"
           >
             <div className="micro border-b border-line px-4 py-2.5">Switch network · multichain</div>
-            {NETWORKS.map((n) => (
+            {EVM_NETWORKS.map((n) => {
+              const evmChainId = n.chainId as number;
+              return (
               <button
                 key={n.key}
                 role="option"
-                aria-selected={n.chainId === chainId}
+                aria-selected={evmChainId === chainId}
                 disabled={switching !== null}
-                onClick={() => void choose(n.chainId)}
+                onClick={() => void choose(evmChainId)}
                 className={cn(
                   "flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm transition-colors hover:bg-raised/60 disabled:opacity-60",
-                  n.chainId === chainId ? "text-ink" : "text-muted"
+                  evmChainId === chainId ? "text-ink" : "text-muted"
                 )}
               >
-                <NetworkLogo chainId={n.chainId} size={18} />
+                <NetworkLogo chainId={evmChainId} size={18} />
                 <span className="flex-1 truncate">{n.name}</span>
-                {switching === n.chainId ? (
+                {switching === evmChainId ? (
                   <span className="size-3.5 animate-spin rounded-full border-2 border-accent border-t-transparent" aria-label="Switching" />
                 ) : (
                   <>
-                    {n.testnet && <span className="micro !text-[8px]">{n.chainId === 31337 ? "devnet" : "test"}</span>}
-                    {n.chainId === chainId && <Check className="size-3.5 text-accent" />}
+                    {n.testnet && <span className="micro !text-[8px]">{evmChainId === 31337 ? "devnet" : "test"}</span>}
+                    {evmChainId === chainId && <Check className="size-3.5 text-accent" />}
                   </>
                 )}
               </button>
-            ))}
+              );
+            })}
             <div className="border-t border-line px-4 py-2.5">
               <Link href="/networks" className="text-[11px] font-medium text-cyanx hover:underline" onClick={() => setOpen(false)}>
                 Live network directory &amp; contract addresses →

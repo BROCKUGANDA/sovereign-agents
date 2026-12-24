@@ -1,10 +1,11 @@
 /**
  * Network registry — every EVM network the platform can talk to.
  *
- * Eight public networks are served through Alchemy (keyed by ALCHEMY_API_KEY)
- * and one self-hosted devnet (Anvil, chain 31337) is launched alongside the
- * app. Each network entry describes its chain, currency, explorer, logo,
- * Alchemy host and CoinGecko native-token id.
+ * Eight EVM public networks are served through Alchemy (keyed by ALCHEMY_API_KEY),
+ * plus two Starknet (Cairo VM) networks tracked read-only and one self-hosted
+ * devnet (Anvil, chain 31337) launched alongside the app. Each network entry
+ * describes its chain, currency, explorer, logo, Alchemy host and CoinGecko
+ * native-token id.
  *
  * This module is imported by both server and client code, so it reads only
  * NEXT_PUBLIC_* values at build time; the server-side key is resolved in
@@ -14,7 +15,12 @@
 export interface NetworkDef {
   /** Stable key used in URLs (`/api/rpc/<key>`, `/networks#<key>`). */
   key: string;
-  chainId: number;
+  /** EVM chain id number, or the Starknet felt chain id string (hex). */
+  chainId: number | string;
+  /** Optional human-friendly chain id label for non-EVM chains (e.g. SN_SEPOLIA). */
+  chainLabel?: string;
+  /** Execution environment: EVM (Solidity contracts) or Cairo VM (Starknet). */
+  vm?: "evm" | "cairo";
   name: string;
   shortName: string;
   symbol: string;
@@ -162,14 +168,52 @@ export const NETWORKS: NetworkDef[] = [
     testnet: true,
     deployTarget: true,
   },
+  {
+    key: "starknet",
+    chainId: "0x534e5f4d41494e",
+    chainLabel: "SN_MAIN",
+    vm: "cairo",
+    name: "Starknet",
+    shortName: "Starknet",
+    symbol: "STRK",
+    coingeckoId: "starknet",
+    alchemyHost: "starknet-mainnet",
+    explorerUrl: "https://starkscan.co",
+    logo: "/logos/starknet.svg",
+    color: "#ec796b",
+    testnet: false,
+    deployTarget: false,
+  },
+  {
+    key: "starknet-sepolia",
+    chainId: "0x534e5f5345504f4c4941",
+    chainLabel: "SN_SEPOLIA",
+    vm: "cairo",
+    name: "Starknet Sepolia",
+    shortName: "Starknet Sepolia",
+    symbol: "STRK",
+    coingeckoId: "starknet",
+    alchemyHost: "starknet-sepolia",
+    explorerUrl: "https://sepolia.starkscan.co",
+    logo: "/logos/starknet.svg",
+    color: "#ec796b",
+    testnet: true,
+    deployTarget: false,
+  },
 ];
+
+/** EVM networks only (wagmi chain config, Solidity suites, EVM wallet controls). */
+export const EVM_NETWORKS: NetworkDef[] = NETWORKS.filter((n) => n.vm !== "cairo");
+
+/** Non-EVM networks tracked read-only in the multichain directory (Cairo VM). */
+export const CAIRO_NETWORKS: NetworkDef[] = NETWORKS.filter((n) => n.vm === "cairo");
 
 export function networkByKey(key: string | null | undefined): NetworkDef | undefined {
   if (!key) return undefined;
   return NETWORKS.find((n) => n.key === key);
 }
 
-export function networkByChainId(chainId: number | null | undefined): NetworkDef | undefined {
+export function networkByChainId(chainId: number | string | null | undefined): NetworkDef | undefined {
   if (chainId === null || chainId === undefined) return undefined;
   return NETWORKS.find((n) => n.chainId === chainId);
 }

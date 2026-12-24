@@ -13,7 +13,7 @@ Every agent has an identity. Every identity has verifiable provenance.
 |---|---|---|
 | Next.js 16 web application | `sovereign-agents/` | App Router, React 19, TypeScript, Tailwind v4 |
 | Solidity contract suite | `sovereign-agents/contracts/` | Foundry, OpenZeppelin 5.1 (ERC-721, ERC-1155, ERC-2981, EIP-712) |
-| Automated tests | `sovereign-agents/tests/` (bun) · `sovereign-agents/contracts/test/` (forge) | 208 bun + 84 forge tests |
+| Automated tests | `sovereign-agents/tests/` (bun) · `sovereign-agents/contracts/test/` (forge) | 234 bun + 84 forge tests |
 | Agent build context | `sovereign-agents/agent-ctx/` | Discovery, conventions, dashboard/admin/docs work records |
 | Audit report | `sovereign-agents/AUDIT_REPORT.md` | Fullstack audit, verification evidence and spec gap analysis |
 | Deployment config | `render.yaml` (repository root) | Render Blueprint (web service) |
@@ -49,7 +49,7 @@ All routes under `/api` (JSON, `Cache-Control: no-store`):
 - **Governance**: `GET|POST|PATCH /api/announcements`, `GET|POST|DELETE /api/apikeys`, `GET|PATCH /api/feature-flags`, `GET|POST|PATCH /api/moderation`, `GET /api/audit`, `GET /api/export`
 - **Social**: `GET|POST|PATCH /api/reviews`, `GET|POST|PATCH /api/questions`
 - **Transactions**: `GET|POST /api/tx`, `GET /api/tx/[hash]`
-- **Multichain**: `GET /api/networks`, `GET /api/prices`, `POST /api/rpc/[network]`, `GET /api/wallet/nfts`, `GET /api/wallet/balance?network=`, `POST /api/wallet/chain`
+- **Multichain**: `GET /api/networks` (EVM + Starknet Cairo VM registry with live RPC status and official logos), `GET /api/prices`, `POST /api/rpc/[network]` (EVM allowlist + read-only Starknet `starknet_*` allowlist), `GET /api/wallet/nfts`, `GET /api/wallet/balance?network=`, `POST /api/wallet/chain`
 - **Genesis**: `GET /api/genesis`, `GET /api/genesis/agents/[agentId]`, `POST /api/genesis/agents/[agentId]/presentation`, `GET|POST|PATCH /api/genesis/collections`, `GET|POST /api/genesis/templates`, `POST /api/agents/[id]/prepare-mint`, `GET /api/agents/[id]/passport`, `GET|POST /api/agents/[id]/genesis/complete`
 - **Arena**: `GET /api/arena`, `GET|POST /api/arena/matches`, `GET /api/arena/matches/[id]`, `GET /api/arena/leaderboard`, `GET /api/arena/challenges`, `GET|POST /api/arena/tournaments`, `GET /api/arena/credentials`, `GET /api/arena/agents/[id]`, `POST /api/arena/verified`
 - **Runtime & ownership**: `GET|POST /api/agents/[id]/runtime` (encrypted vault), `GET|POST|DELETE /api/agents/[id]/runtime-connection`, `GET|POST|DELETE /api/agents/[id]/grants`, `GET /api/ownership`, `GET|PUT /api/profile`, `GET /api/creators`, `PATCH /api/creators`, `GET|POST /api/equipment`
@@ -136,6 +136,9 @@ Roles: `owner` (default for `SOVEREIGN_ADMIN_ADDRESS`), `admin`, `operator`, `vi
 | `SPATIAL_API_URL` (or `<PLATFORM>_API_URL`) | optional | Generic HTTP deployment adapter base URL for Spatial or any other destination. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | optional | OTLP collector endpoint. When unset the app exports traces to its own `/api/otlp/v1/traces` collector. |
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | optional | OTLP protocol; defaults to `http/json` for the built-in collector. The collector also accepts external OTLP/HTTP JSON exporters. |
+| `ALCHEMY_API_KEY` | optional | Powers the multichain registry RPC probes (EVM Alchemy endpoints + Starknet `starknet-mainnet`/`starknet-sepolia` at `starknet/version/rpc/v0_10`). |
+| `STARKNET_RPC_VERSION` | optional | Alchemy Starknet RPC version segment (default `v0_10`). |
+| `RPC_URL_STARKNET` / `RPC_URL_STARKNET_SEPOLIA` | optional | Override the derived Alchemy Starknet JSON-RPC URLs. |
 
 ### Local development
 

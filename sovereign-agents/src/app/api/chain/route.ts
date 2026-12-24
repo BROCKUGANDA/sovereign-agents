@@ -38,7 +38,9 @@ export async function GET(req: Request) {
       {
         key: net.key,
         isActive,
-        configured: !!deployment && !!st?.ok,
+        vm: net.vm ?? "evm",
+        chainLabel: net.chainLabel ?? null,
+        configured: net.vm === "cairo" ? !!st?.ok : !!deployment && !!st?.ok,
         rpcOk: st?.ok ?? false,
         blockNumber: st?.blockNumber ?? null,
         chainId: net.chainId,
@@ -95,7 +97,7 @@ export async function GET(req: Request) {
       legacyDeployments: deployment?.legacyDeployments ?? [],
       migration: deployment?.migration ?? null,
       indexer: idx,
-      networks: NETWORKS.map((n) => ({ key: n.key, chainId: n.chainId, name: n.name, testnet: n.testnet })),
+      networks: NETWORKS.map((n) => ({ key: n.key, chainId: n.chainId, chainLabel: n.chainLabel ?? null, vm: n.vm ?? "evm", name: n.name, testnet: n.testnet })),
       deployments: deploymentSummary(),
     },
     { headers: { "Cache-Control": "no-store" } }

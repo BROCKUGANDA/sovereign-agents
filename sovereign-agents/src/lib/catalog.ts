@@ -1,5 +1,5 @@
 import type { FormType, LicenseType } from "./types";
-import { NETWORKS } from "@/lib/networks";
+import { EVM_NETWORKS } from "@/lib/networks";
 
 /**
  * Configurable deployment constants. Every value lives here so the platform
@@ -15,9 +15,9 @@ export const PLATFORM = {
   defaultRoyaltyBps: 500,
 } as const;
 
-/** Every network in the multichain registry (src/lib/networks.ts). */
-export const CHAINS = NETWORKS.map((n) => ({
-  id: n.chainId,
+/** Every EVM network in the multichain registry (Starknet is tracked separately as Cairo VM). */
+export const CHAINS = EVM_NETWORKS.map((n) => ({
+  id: n.chainId as number,
   name: n.name,
   symbol: n.symbol,
   color: n.color,

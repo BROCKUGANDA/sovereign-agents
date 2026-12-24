@@ -21,8 +21,8 @@ const g = globalThis as unknown as {
 
 const PRICE_TTL_MS = 60_000;
 const STATUS_TTL_MS = 20_000;
-const PRICE_CACHE_KEY = "markets:prices:v1";
-const STATUS_CACHE_KEY = "markets:networks:v1";
+const PRICE_CACHE_KEY = "markets:prices:v2";
+const STATUS_CACHE_KEY = "markets:networks:v2";
 
 export function alchemyKey(): string | null {
   const key = process.env.ALCHEMY_API_KEY?.trim();
@@ -40,6 +40,12 @@ export function rpcUrlForNetwork(key: string): string | null {
   if (!net) return null;
   const override = process.env[rpcOverrideVar(key)]?.trim();
   if (override && override.startsWith("http")) return override;
+  if (net.vm === "cairo") {
+    const k = alchemyKey();
+    if (!k || !net.alchemyHost) return null;
+    const version = process.env.STARKNET_RPC_VERSION?.trim() || "v0_10";
+    return `https://${net.alchemyHost}.g.alchemy.com/starknet/version/rpc/${version}/${k}`;
+  }
   if (!net.alchemyHost) {
     const url = process.env.RPC_URL || process.env.NEXT_PUBLIC_RPC_URL;
     // The browser-facing default `/api/rpc` is not a node URL; server code needs the real RPC.
@@ -67,6 +73,7 @@ export interface PriceQuote {
 export interface PriceMap {
   ethereum: PriceQuote;
   "polygon-ecosystem-token": PriceQuote;
+  starknet: PriceQuote;
   source: string;
   fetchedAt: string;
   error?: string;
@@ -75,6 +82,7 @@ export interface PriceMap {
 const EMPTY_PRICES: PriceMap = {
   ethereum: { usd: null },
   "polygon-ecosystem-token": { usd: null },
+  starknet: { usd: null },
   source: "unavailable",
   fetchedAt: new Date(0).toISOString(),
 };
@@ -92,10 +100,11 @@ async function fetchJson(url: string, timeoutMs = 8000): Promise<unknown> {
 async function fetchCoinGecko(): Promise<PriceMap | null> {
   try {
     const url =
-      "https://api.coingecko.com/api/v3/simple/price?ids=ethereum,polygon-ecosystem-token&vs_currencies=usd&include_24hr_change=true&include_last_updated_at=true";
+      "https://api.coingecko.com/api/v3/simple/price?ids=ethereum,polygon-ecosystem-token,starknet&vs_currencies=usd&include_24hr_change=true&include_last_updated_at=true";
     const j = (await fetchJson(url)) as Record<string, { usd?: number; usd_24h_change?: number; last_updated_at?: number }>;
     const eth = j.ethereum;
     const pol = j["polygon-ecosystem-token"];
+    const strk = j.starknet;
     if (!eth || typeof eth.usd !== "number") return null;
     return {
       ethereum: {
@@ -107,6 +116,11 @@ async function fetchCoinGecko(): Promise<PriceMap | null> {
         usd: pol && typeof pol.usd === "number" ? pol.usd : null,
         change24h: pol && typeof pol.usd_24h_change === "number" ? Math.round(pol.usd_24h_change * 100) / 100 : null,
         updatedAt: pol?.last_updated_at ? new Date(pol.last_updated_at * 1000).toISOString() : new Date().toISOString(),
+      },
+      starknet: {
+        usd: strk && typeof strk.usd === "number" ? strk.usd : null,
+        change24h: strk && typeof strk.usd_24h_change === "number" ? Math.round(strk.usd_24h_change * 100) / 100 : null,
+        updatedAt: strk?.last_updated_at ? new Date(strk.last_updated_at * 1000).toISOString() : new Date().toISOString(),
       },
       source: "coingecko",
       fetchedAt: new Date().toISOString(),
@@ -120,17 +134,19 @@ async function fetchAlchemyPrices(): Promise<PriceMap | null> {
   const key = alchemyKey();
   if (!key) return null;
   try {
-    const url = `https://api.g.alchemy.com/prices/v1/${key}/tokens/by-symbol?symbols=ETH&symbols=POL`;
+    const url = `https://api.g.alchemy.com/prices/v1/${key}/tokens/by-symbol?symbols=ETH&symbols=POL&symbols=STRK`;
     const j = (await fetchJson(url)) as { data?: { symbol: string; prices?: { currency: string; value: string; lastUpdatedAt?: string }[] }[] };
     const find = (sym: string) =>
       j.data?.find((d) => d.symbol.toUpperCase() === sym)?.prices?.find((p) => p.currency === "usd");
     const eth = find("ETH");
     const pol = find("POL");
+    const strk = find("STRK");
     if (!eth || typeof Number(eth.value) !== "number") return null;
     const now = new Date().toISOString();
     return {
       ethereum: { usd: Number(eth.value), change24h: null, updatedAt: eth.lastUpdatedAt ?? now },
       "polygon-ecosystem-token": pol ? { usd: Number(pol.value), change24h: null, updatedAt: pol.lastUpdatedAt ?? now } : { usd: null },
+      starknet: strk ? { usd: Number(strk.value), change24h: null, updatedAt: strk.lastUpdatedAt ?? now } : { usd: null },
       source: "alchemy-prices",
       fetchedAt: now,
     };
@@ -173,7 +189,7 @@ export async function getPrices(force = false): Promise<PriceMap> {
 
 export interface NetworkStatus {
   key: string;
-  chainId: number;
+  chainId: number | string;
   ok: boolean;
   blockNumber: number | null;
   gasGwei: number | null;
@@ -183,7 +199,68 @@ export interface NetworkStatus {
   checkedAt: string;
 }
 
+/** Starknet (Cairo VM) status probe: chain id felt + block number via Starknet JSON-RPC. */
+async function probeStarknet(net: NetworkDef): Promise<NetworkStatus> {
+  const url = rpcUrlForNetwork(net.key);
+  const source = networkRpcSource(net);
+  const checkedAt = new Date().toISOString();
+  if (!url) {
+    return { key: net.key, chainId: net.chainId, ok: false, blockNumber: null, gasGwei: null, latencyMs: null, source, error: "RPC endpoint not configured", checkedAt };
+  }
+  const started = Date.now();
+  try {
+    const call = async (method: string) => {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: [] }),
+        signal: AbortSignal.timeout(8000),
+        cache: "no-store",
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = (await res.json()) as { result?: unknown; error?: { message?: string } };
+      if (json.error) throw new Error(json.error.message ?? `${method} failed`);
+      return json.result;
+    };
+    const [chainIdResult, blockResult] = await Promise.all([call("starknet_chainId"), call("starknet_blockNumber")]);
+    const chain = typeof chainIdResult === "string" ? chainIdResult.toLowerCase() : "";
+    if (!chain) throw new Error("no chain id");
+    if (chain !== String(net.chainId).toLowerCase()) {
+      throw new Error(`chain id mismatch: RPC answered ${chain}, expected ${net.chainId}`);
+    }
+    let blockNumber: number | null = null;
+    if (typeof blockResult === "number") blockNumber = blockResult;
+    else if (typeof blockResult === "string") {
+      const parsed = blockResult.startsWith("0x") ? parseInt(blockResult, 16) : Number(blockResult);
+      blockNumber = Number.isFinite(parsed) ? parsed : null;
+    }
+    return {
+      key: net.key,
+      chainId: net.chainId,
+      ok: true,
+      blockNumber,
+      gasGwei: null,
+      latencyMs: Date.now() - started,
+      source,
+      checkedAt,
+    };
+  } catch (e) {
+    return {
+      key: net.key,
+      chainId: net.chainId,
+      ok: false,
+      blockNumber: null,
+      gasGwei: null,
+      latencyMs: Date.now() - started,
+      source,
+      error: e instanceof Error ? e.message : String(e),
+      checkedAt,
+    };
+  }
+}
+
 async function probeNetwork(net: NetworkDef): Promise<NetworkStatus> {
+  if (net.vm === "cairo") return probeStarknet(net);
   const url = rpcUrlForNetwork(net.key);
   const source = networkRpcSource(net);
   const checkedAt = new Date().toISOString();

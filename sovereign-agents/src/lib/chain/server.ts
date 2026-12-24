@@ -57,11 +57,11 @@ export function getChainCtx(): ChainCtx {
 /** Context for a registry network (key) — uses Alchemy when ALCHEMY_API_KEY is set. */
 export function getNetworkCtx(key: string): ChainCtx | null {
   const net = NETWORKS.find((n) => n.key === key);
-  if (!net) return null;
+  if (!net || net.vm === "cairo") return null;
   if (net.alchemyHost) {
     const url = alchemyRpcUrl(net.alchemyHost);
     if (!url) return null;
-    return { chainId: net.chainId, name: net.name, rpcUrl: url, explorerUrl: net.explorerUrl, symbol: net.symbol };
+    return { chainId: net.chainId as number, name: net.name, rpcUrl: url, explorerUrl: net.explorerUrl, symbol: net.symbol };
   }
   const ctx = getChainCtx();
   if (ctx.chainId !== net.chainId) return null;
