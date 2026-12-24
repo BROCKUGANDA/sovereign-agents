@@ -301,7 +301,7 @@ export function MarketplaceBrowser({
           ) : (
             <div className="mt-6 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
               {filtered.map((l) => (
-                <div key={l.id} className="cv-card">
+                <div key={l.id}>
                   <ListingCard listing={l} />
                 </div>
               ))}

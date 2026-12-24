@@ -11,7 +11,7 @@ export const fontSans = localFont({
   variable: "--font-inter",
   weight: "100 900",
   style: "normal",
-  display: "swap",
+  display: "optional",
   adjustFontFallback: "Arial",
   fallback: ["system-ui", "sans-serif"],
 });
@@ -21,7 +21,7 @@ export const fontDisplay = localFont({
   variable: "--font-space-grotesk",
   weight: "300 700",
   style: "normal",
-  display: "swap",
+  display: "optional",
   adjustFontFallback: "Arial",
   fallback: ["system-ui", "sans-serif"],
 });
@@ -31,7 +31,7 @@ export const fontMono = localFont({
   variable: "--font-jetbrains-mono",
   weight: "100 800",
   style: "normal",
-  display: "swap",
+  display: "optional",
   adjustFontFallback: "Arial",
   fallback: ["ui-monospace", "monospace"],
 });
