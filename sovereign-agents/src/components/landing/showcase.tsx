@@ -3,7 +3,7 @@ import { AgentCard } from "@/components/ui/agent-card";
 import type { Agent, Creator } from "@/lib/types";
 
 export function Showcase({ agents, creators }: { agents: Agent[]; creators: Creator[] }) {
-  const featured = agents.filter((a) => a.status !== "draft").sort((a, b) => b.views - a.views).slice(0, 8);
+  const featured = agents.filter((a) => a.status !== "draft").sort((a, b) => b.views - a.views).slice(0, 4);
   const creatorName = (id: string) => creators.find((c) => c.id === id)?.name;
   return (
     <section className="relative mx-auto max-w-7xl px-6 py-24">
