@@ -33,9 +33,25 @@ export const metadata: Metadata = {
     description:
       "Create, mint, customize, trade, license and deploy AI agent NFTs across interoperable open metaverse environments.",
     url: SITE_URL,
+    images: [
+      {
+        url: "https://aiazimara.com/og/portfolio/sovereign-agents.jpg",
+        secureUrl: "https://aiazimara.com/og/portfolio/sovereign-agents.jpg",
+        width: 1200,
+        height: 630,
+        type: "image/jpeg",
+        alt: "Sovereign Agents — Agent NFT Infrastructure & Open Metaverse Marketplace | AI AZIMARA",
+      },
+    ],
   },
   twitter: {
     card: "summary_large_image",
+    images: [
+      {
+        url: "https://aiazimara.com/og/portfolio/sovereign-agents.jpg",
+        alt: "Sovereign Agents — Agent NFT Infrastructure & Open Metaverse Marketplace | AI AZIMARA",
+      },
+    ],
     title: "Sovereign Agents — Agent NFT Infrastructure",
     description:
       "Create, mint, customize, trade, license and deploy AI agent NFTs across the open metaverse.",
