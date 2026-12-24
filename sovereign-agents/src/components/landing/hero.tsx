@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { useEffect, useState } from "react";
+import { Component, useEffect, useState, type ReactNode } from "react";
 import { ArrowRight, Sparkles, Orbit, Globe2 } from "lucide-react";
 
 /**
@@ -15,6 +15,35 @@ const HeroScene = dynamic(() => import("@/components/three/hero-scene").then((m)
   loading: () => null,
 });
 
+/** Probe WebGL before downloading/initialising Three.js. Headless or blocked-GPU
+ * environments must keep the CSS hero instead of throwing into the route error
+ * boundary (which would replace the page and cause a large layout shift). */
+function supportsWebGL(): boolean {
+  try {
+    const canvas = document.createElement("canvas");
+    const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
+    if (!gl) return false;
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Scene failures are non-fatal: keep the static hero backdrop. */
+class SceneBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch() {
+    /* progressive enhancement only — no user-facing error */
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
 export function Hero({ stats }: { stats: { agents: number; volumeEth: number; deployments: number; creators: number; floors: number } }) {
   const [showScene, setShowScene] = useState(false);
 
@@ -22,6 +51,7 @@ export function Hero({ stats }: { stats: { agents: number; volumeEth: number; de
     if (typeof window === "undefined") return;
     if (window.matchMedia("(max-width: 767px)").matches) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!supportsWebGL()) return;
 
     const start = () => setShowScene(true);
     const w = window as typeof window & {
@@ -42,7 +72,11 @@ export function Hero({ stats }: { stats: { agents: number; volumeEth: number; de
     <section className="relative flex min-h-[100svh] items-center overflow-hidden pt-28 pb-16">
       <div className="absolute inset-0" aria-hidden="true">
         <div className="hero-fallback size-full" />
-        {showScene && <HeroScene className="absolute inset-0 size-full" />}
+        {showScene && (
+          <SceneBoundary>
+            <HeroScene className="absolute inset-0 size-full" />
+          </SceneBoundary>
+        )}
       </div>
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-void via-void/55 to-transparent" />
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-void to-transparent" />

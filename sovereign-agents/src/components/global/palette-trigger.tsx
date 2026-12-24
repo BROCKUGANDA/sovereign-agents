@@ -20,7 +20,7 @@ export function PaletteTrigger({ className }: { className?: string }) {
     >
       <Search className="size-4" aria-hidden="true" />
       <span className="hidden text-[13px] min-[1536px]:inline">Search…</span>
-      <kbd className="hidden rounded-md border border-line bg-raised/60 px-1.5 py-0.5 font-mono text-[10px] text-faint min-[1536px]:block">
+      <kbd className="hidden rounded-md border border-line bg-raised/60 px-1.5 py-0.5 font-mono text-[10px] text-muted min-[1536px]:block">
         {isMac ? "⌘K" : "Ctrl K"}
       </kbd>
     </button>

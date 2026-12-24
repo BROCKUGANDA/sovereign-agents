@@ -109,7 +109,7 @@ export function Footer() {
             <span className="text-line">·</span>
             <Link prefetch={false} href="/policies/cookies" className="hover:text-ink">Cookies</Link>
             <span className="hidden text-line md:inline">|</span>
-            <span>PRESS <kbd className="rounded border border-line bg-raised/50 px-1">⌘K</kbd> TO SEARCH</span>
+            <span>PRESS <kbd className="rounded border border-line bg-raised/50 px-1 text-muted">⌘K</kbd> TO SEARCH</span>
           </p>
         </div>
       </div>
