@@ -18,9 +18,9 @@
   --color-gold: #f2c76e;
   --color-danger: #ff6b81;
 
-  --font-display: "Space Grotesk Variable", "Inter Variable", system-ui, sans-serif;
-  --font-sans: "Inter Variable", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  --font-display: var(--font-space-grotesk), "Space Grotesk Variable", "Inter Variable", system-ui, sans-serif;
+  --font-sans: var(--font-inter), "Inter Variable", system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), "JetBrains Mono Variable", ui-monospace, monospace;
 
   --animate-float: float 7s ease-in-out infinite;
   --animate-float-slow: float 11s ease-in-out infinite;

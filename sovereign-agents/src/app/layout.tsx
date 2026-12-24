@@ -1,9 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
-import "@fontsource-variable/space-grotesk";
-import "@fontsource-variable/inter";
-import "@fontsource-variable/jetbrains-mono";
 import "./theme.css";
+import { fontSans, fontDisplay, fontMono } from "./fonts";
 import { Providers } from "@/components/providers";
 import { Background } from "@/components/layout/background";
 import { Navbar } from "@/components/layout/navbar";
@@ -89,7 +87,7 @@ const jsonLd = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className="dark" suppressHydrationWarning>
+    <html lang="en" className={`${fontSans.variable} ${fontDisplay.variable} ${fontMono.variable} dark`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInit }} />
         <script
