@@ -1,7 +1,4 @@
-"use client";
-
 import Link from "next/link";
-import { motion } from "framer-motion";
 import { ArrowUpRight, CheckCircle2, Clock3 } from "lucide-react";
 import { SectionHeading, Stat } from "@/components/ui/panel";
 import { StatusPill } from "@/components/ui/badge";
@@ -22,13 +19,9 @@ export function Destinations({ platforms }: { platforms: Platform[] }) {
         </a>
       </div>
       <div className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-        {platforms.map((p, i) => (
-          <motion.div
+        {platforms.map((p) => (
+          <div
             key={p.id}
-            initial={{ opacity: 0, y: 24 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, margin: "-60px" }}
-            transition={{ delay: i * 0.06, duration: 0.55 }}
             className="panel panel-hover relative overflow-hidden p-6"
           >
             <div
@@ -64,14 +57,10 @@ export function Destinations({ platforms }: { platforms: Platform[] }) {
               </span>
               {p.latencyMs > 0 && <span className="font-mono">{p.latencyMs}ms live probe</span>}
             </div>
-          </motion.div>
+          </div>
         ))}
-        <motion.a
+        <a
           href="/metaverse/deployments"
-          initial={{ opacity: 0, y: 24 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          transition={{ delay: 0.3 }}
           className="group relative flex min-h-[220px] flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-line p-6 text-center transition-colors hover:border-accent/40"
         >
           <div className="flex size-12 items-center justify-center rounded-xl border border-line bg-raised/40 transition-transform group-hover:scale-110">
@@ -79,7 +68,7 @@ export function Destinations({ platforms }: { platforms: Platform[] }) {
           </div>
           <span className="font-display text-lg font-semibold text-ink">Deploy an agent</span>
           <span className="text-xs text-muted">Open the deployment console</span>
-        </motion.a>
+        </a>
       </div>
     </section>
   );
@@ -117,13 +106,9 @@ export function ExchangeSpotlight({
               </span>
             </div>
             <div className="space-y-2.5">
-              {topAgents.map((a, i) => (
-                <motion.div
+              {topAgents.map((a) => (
+                <div
                   key={a.id}
-                  initial={{ opacity: 0, x: 20 }}
-                  whileInView={{ opacity: 1, x: 0 }}
-                  viewport={{ once: true }}
-                  transition={{ delay: i * 0.08 }}
                   className="flex items-center justify-between rounded-xl border border-line bg-obsidian/50 px-4 py-3"
                 >
                   <div className="flex items-center gap-3">
@@ -134,7 +119,7 @@ export function ExchangeSpotlight({
                     <span className="font-mono text-sm text-accent">{a.price} ETH</span>
                     <span className="micro !text-[8px]">sold</span>
                   </div>
-                </motion.div>
+                </div>
               ))}
             </div>
             <Link

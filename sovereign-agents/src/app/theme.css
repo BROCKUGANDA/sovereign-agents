@@ -447,3 +447,47 @@ html.light .agent-portrait-svg [stroke="#030409"] {
 html.light .agent-portrait-svg [fill="#ffffff"] {
   fill: #ffffff;
 }
+
+
+/* ── performance: lightweight CSS-only hero backdrop & micro animations ── */
+.hero-fallback {
+  position: relative;
+  background:
+    radial-gradient(circle at 28% 38%, rgba(46, 230, 168, 0.16), transparent 42%),
+    radial-gradient(circle at 72% 55%, rgba(143, 123, 255, 0.16), transparent 45%),
+    radial-gradient(circle at 55% 25%, rgba(63, 217, 255, 0.08), transparent 35%);
+}
+.hero-fallback::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.14) 1px, transparent 1px);
+  background-size: 46px 46px;
+  opacity: 0.28;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, black 30%, transparent);
+  mask-image: linear-gradient(to bottom, transparent, black 30%, transparent);
+}
+@keyframes routeProgress {
+  0% { width: 0%; opacity: 1; }
+  70% { width: 86%; opacity: 1; }
+  100% { width: 100%; opacity: 0; }
+}
+.route-progress { animation: routeProgress 0.9s ease-out both; }
+@keyframes menuPop {
+  from { opacity: 0; transform: translateY(6px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.menu-pop { animation: menuPop 0.16s ease-out both; }
+@keyframes toastIn {
+  from { opacity: 0; transform: translateX(18px) scale(0.96); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+.toast-in { animation: toastIn 0.22s ease-out both; }
+@keyframes scrollHint {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.9; }
+}
+.scroll-hint { animation: scrollHint 2.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .route-progress, .menu-pop, .toast-in, .scroll-hint { animation: none; }
+}

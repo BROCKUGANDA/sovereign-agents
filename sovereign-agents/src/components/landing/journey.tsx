@@ -1,6 +1,3 @@
-"use client";
-
-import { motion } from "framer-motion";
 import { Hammer, Shapes, BadgeCheck, Store, Globe2, Rocket } from "lucide-react";
 import { SectionHeading } from "@/components/ui/panel";
 
@@ -28,12 +25,8 @@ export function Journey() {
           {STEPS.map((s, i) => {
             const Icon = s.icon;
             return (
-              <motion.div
+              <div
                 key={s.title}
-                initial={{ opacity: 0, y: 22 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, margin: "-60px" }}
-                transition={{ delay: i * 0.1, duration: 0.55 }}
                 className="relative flex flex-col items-center text-center"
               >
                 <div
@@ -47,22 +40,18 @@ export function Journey() {
                 </div>
                 <h3 className="mt-1.5 font-display text-lg font-semibold text-ink">{s.title}</h3>
                 <p className="mt-2 max-w-[210px] text-xs leading-relaxed text-muted">{s.desc}</p>
-              </motion.div>
+              </div>
             );
           })}
         </div>
-        <motion.div
-          initial={{ opacity: 0 }}
-          whileInView={{ opacity: 1 }}
-          viewport={{ once: true }}
-          transition={{ delay: 0.6 }}
+        <div
           className="mx-auto mt-14 flex w-fit items-center gap-3 rounded-full border border-accent/30 bg-accent/5 px-6 py-3"
         >
           <Rocket className="size-4 text-accent" />
           <span className="text-sm text-muted">
             A complete draft can be created in <span className="font-semibold text-ink">under five minutes</span>
           </span>
-        </motion.div>
+        </div>
       </div>
     </section>
   );

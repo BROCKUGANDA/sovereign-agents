@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { AnimatePresence, motion } from "framer-motion";
 import { Megaphone, ChevronRight, X } from "lucide-react";
 import { useSyncExternalStore } from "react";
 import { cn } from "@/lib/utils";
@@ -30,13 +29,15 @@ function readDismissed(): string {
 
 /**
  * Public announcement ticker — displays active broadcasts from the admin
- * console (GET /api/announcements). Dismissals persist in localStorage.
+ * console. `initial` comes from the server page so the banner height is
+ * present in the first HTML paint (no late layout shift).
  */
-export function AnnouncementsBanner() {
-  const [items, setItems] = useState<Announcement[]>([]);
+export function AnnouncementsBanner({ initial }: { initial?: Announcement[] }) {
+  const [items, setItems] = useState<Announcement[]>(initial ?? []);
   const dismissedRaw = useSyncExternalStore(subscribeDismiss, readDismissed, () => "[]");
 
   useEffect(() => {
+    if (initial) return;
     let cancelled = false;
     fetch("/api/announcements")
       .then((r) => (r.ok ? r.json() : { announcements: [] }))
@@ -47,7 +48,7 @@ export function AnnouncementsBanner() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [initial]);
 
   let dismissed: string[] = [];
   try {
@@ -72,55 +73,49 @@ export function AnnouncementsBanner() {
   return (
     <section aria-label="Platform announcements" className="mx-auto max-w-7xl px-6 pt-24">
       <div className="space-y-2.5">
-        <AnimatePresence>
-          {visible.slice(0, 3).map((a) => (
-            <motion.div
-              key={a.id}
-              layout
-              initial={{ opacity: 0, y: -10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, height: 0, marginBottom: 0 }}
+        {visible.slice(0, 3).map((a) => (
+          <div
+            key={a.id}
+            className={cn(
+              "flex items-start gap-3 rounded-xl border px-4 py-3",
+              a.kind === "success" && "border-accent/35 bg-accent/8",
+              a.kind === "info" && "border-cyanx/30 bg-cyanx/8",
+              a.kind === "warning" && "border-gold/35 bg-gold/8"
+            )}
+          >
+            <span
               className={cn(
-                "flex items-start gap-3 rounded-xl border px-4 py-3",
-                a.kind === "success" && "border-accent/35 bg-accent/8",
-                a.kind === "info" && "border-cyanx/30 bg-cyanx/8",
-                a.kind === "warning" && "border-gold/35 bg-gold/8"
+                "mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg",
+                a.kind === "success" && "bg-accent/15 text-accent",
+                a.kind === "info" && "bg-cyanx/15 text-cyanx",
+                a.kind === "warning" && "bg-gold/15 text-gold"
               )}
+              aria-hidden="true"
             >
-              <span
-                className={cn(
-                  "mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg",
-                  a.kind === "success" && "bg-accent/15 text-accent",
-                  a.kind === "info" && "bg-cyanx/15 text-cyanx",
-                  a.kind === "warning" && "bg-gold/15 text-gold"
-                )}
-                aria-hidden="true"
-              >
-                <Megaphone className="size-3.5" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-[13px] font-semibold text-ink">{a.title}</p>
-                <p className="mt-0.5 text-xs leading-relaxed text-muted">{a.body}</p>
-                {a.cta && (
-                  <Link
-                    href={a.cta.href}
-                    className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
-                  >
-                    {a.cta.label}
-                    <ChevronRight className="size-3" aria-hidden="true" />
-                  </Link>
-                )}
-              </div>
-              <button
-                onClick={() => dismiss(a.id)}
-                aria-label={`Dismiss announcement: ${a.title}`}
-                className="touch-target flex size-7 shrink-0 items-center justify-center rounded-lg text-faint transition-colors hover:bg-raised/60 hover:text-ink"
-              >
-                <X className="size-3.5" aria-hidden="true" />
-              </button>
-            </motion.div>
-          ))}
-        </AnimatePresence>
+              <Megaphone className="size-3.5" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-[13px] font-semibold text-ink">{a.title}</p>
+              <p className="mt-0.5 text-xs leading-relaxed text-muted">{a.body}</p>
+              {a.cta && (
+                <Link
+                  href={a.cta.href}
+                  className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
+                >
+                  {a.cta.label}
+                  <ChevronRight className="size-3" aria-hidden="true" />
+                </Link>
+              )}
+            </div>
+            <button
+              onClick={() => dismiss(a.id)}
+              aria-label={`Dismiss announcement: ${a.title}`}
+              className="touch-target flex size-7 shrink-0 items-center justify-center rounded-lg text-faint transition-colors hover:bg-raised/60 hover:text-ink"
+            >
+              <X className="size-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        ))}
       </div>
     </section>
   );

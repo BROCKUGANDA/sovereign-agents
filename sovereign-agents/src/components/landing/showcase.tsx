@@ -1,6 +1,3 @@
-"use client";
-
-import { motion } from "framer-motion";
 import { SectionHeading } from "@/components/ui/panel";
 import { AgentCard } from "@/components/ui/agent-card";
 import type { Agent, Creator } from "@/lib/types";
@@ -22,16 +19,10 @@ export function Showcase({ agents, creators }: { agents: Agent[]; creators: Crea
         </a>
       </div>
       <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-        {featured.map((agent, i) => (
-          <motion.div
-            key={agent.id}
-            initial={{ opacity: 0, y: 30 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, margin: "-60px" }}
-            transition={{ delay: (i % 4) * 0.08, duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-          >
+        {featured.map((agent) => (
+          <div key={agent.id}>
             <AgentCard agent={agent} creatorName={creatorName(agent.creatorId)} />
-          </motion.div>
+          </div>
         ))}
       </div>
     </section>

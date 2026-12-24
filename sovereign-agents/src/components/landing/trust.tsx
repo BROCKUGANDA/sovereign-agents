@@ -1,7 +1,4 @@
-"use client";
-
 import Link from "next/link";
-import { motion } from "framer-motion";
 import { ArrowRight, Fingerprint, ScrollText, Scale, Radar } from "lucide-react";
 
 export function Trust() {
@@ -34,18 +31,14 @@ export function Trust() {
           {items.map((item, i) => {
             const Icon = item.icon;
             return (
-              <motion.div
+              <div
                 key={item.title}
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, margin: "-60px" }}
-                transition={{ delay: i * 0.08, duration: 0.5 }}
                 className="panel panel-hover p-6"
               >
                 <Icon className="size-5 text-accent" />
                 <h3 className="mt-4 font-display text-base font-semibold text-ink">{item.title}</h3>
                 <p className="mt-2 text-[13px] leading-relaxed text-muted">{item.desc}</p>
-              </motion.div>
+              </div>
             );
           })}
         </div>
@@ -57,11 +50,7 @@ export function Trust() {
 export function FinalCta() {
   return (
     <section className="relative mx-auto max-w-7xl px-6 pb-8 pt-10">
-      <motion.div
-        initial={{ opacity: 0, y: 30 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, margin: "-80px" }}
-        transition={{ duration: 0.7 }}
+      <div
         className="border-spectrum relative overflow-hidden rounded-3xl px-8 py-16 text-center md:py-24"
       >
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(46,230,168,0.12),transparent_65%)]" />
@@ -92,7 +81,7 @@ export function FinalCta() {
             </Link>
           </div>
         </div>
-      </motion.div>
+      </div>
     </section>
   );
 }

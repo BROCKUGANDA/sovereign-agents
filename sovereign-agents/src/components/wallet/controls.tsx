@@ -2,23 +2,22 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { AnimatePresence, motion } from "framer-motion";
+import dynamic from "next/dynamic";
 import { Bell, Check, ChevronDown, Clock, Copy, LogOut, ExternalLink, Settings, Wallet as WalletIcon } from "lucide-react";
 import { useWallet } from "@/stores/wallet";
 import { CHAINS, chainById } from "@/lib/catalog";
 import { EVM_NETWORKS, networkByChainId } from "@/lib/networks";
 import { PUBLIC_RPC_PATHS } from "@/lib/chain/public-config";
-import { getWagmiConfig } from "@/lib/chain/wagmi";
-import { switchToChain } from "@/lib/chain/client-tx";
-import { ConnectModal } from "./connect-modal";
-import { TxHistoryModal } from "./tx-history";
-import { BalanceBreakdownModal } from "./balance-breakdown";
 import { Identicon } from "@/components/ui/address";
 import { NetworkLogo } from "@/components/ui/network-logo";
 import { truncateAddress } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { AppNotification } from "@/lib/types";
 import { TimeAgo } from "@/components/ui/time";
+
+const ConnectModal = dynamic(() => import("./connect-modal").then((m) => m.ConnectModal), { ssr: false });
+const TxHistoryModal = dynamic(() => import("./tx-history").then((m) => m.TxHistoryModal), { ssr: false });
+const BalanceBreakdownModal = dynamic(() => import("./balance-breakdown").then((m) => m.BalanceBreakdownModal), { ssr: false });
 
 /* ── Network switcher ── */
 
@@ -52,6 +51,10 @@ export function NetworkSwitcher({ className }: { className?: string }) {
       // 1. Ask the wallet to switch (adds the chain automatically when missing).
       if (address) {
         try {
+          const [{ getWagmiConfig }, { switchToChain }] = await Promise.all([
+            import("@/lib/chain/wagmi"),
+            import("@/lib/chain/client-tx"),
+          ]);
           await switchToChain(getWagmiConfig(), targetChainId);
         } catch (e) {
           // Wallet rejected or unavailable — the session can still switch to read-only
@@ -80,13 +83,8 @@ export function NetworkSwitcher({ className }: { className?: string }) {
         <span className="hidden max-w-[104px] truncate sm:inline">{activeNet?.shortName ?? chain.name}</span>
         <ChevronDown className={cn("size-3.5 text-faint transition-transform", open && "rotate-180")} />
       </button>
-      <AnimatePresence>
         {open && (
-          <motion.div
-            initial={{ opacity: 0, y: 6, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 4, scale: 0.98 }}
-            transition={{ duration: 0.16 }}
+          <div
             role="listbox"
             aria-label="Select network"
             className="absolute right-0 top-12 z-50 max-h-[min(70vh,520px)] w-72 overflow-y-auto rounded-xl border border-line bg-panel shadow-[0_24px_60px_-16px_rgba(0,0,0,0.85)]"
@@ -125,9 +123,8 @@ export function NetworkSwitcher({ className }: { className?: string }) {
               </Link>
               {error && <p className="mt-1.5 text-[11px] leading-relaxed text-gold">{error}</p>}
             </div>
-          </motion.div>
+          </div>
         )}
-      </AnimatePresence>
     </div>
   );
 }
@@ -185,13 +182,8 @@ export function NotificationBell() {
           </span>
         )}
       </button>
-      <AnimatePresence>
         {open && (
-          <motion.div
-            initial={{ opacity: 0, y: 6, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 4, scale: 0.98 }}
-            transition={{ duration: 0.16 }}
+          <div
             className="absolute right-0 top-12 z-50 max-h-[420px] w-[340px] overflow-hidden rounded-xl border border-line bg-panel shadow-[0_24px_60px_-16px_rgba(0,0,0,0.85)]"
           >
             <div className="flex items-center justify-between border-b border-line px-4 py-3">
@@ -212,9 +204,8 @@ export function NotificationBell() {
                 </div>
               ))}
             </div>
-          </motion.div>
+          </div>
         )}
-      </AnimatePresence>
     </div>
   );
 }
@@ -259,13 +250,8 @@ export function AccountMenu() {
         <span className="hidden font-mono sm:inline">{truncateAddress(address)}</span>
         <ChevronDown className={cn("size-3.5 text-faint transition-transform", open && "rotate-180")} />
       </button>
-      <AnimatePresence>
         {open && (
-          <motion.div
-            initial={{ opacity: 0, y: 6, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 4, scale: 0.98 }}
-            transition={{ duration: 0.16 }}
+          <div
             className="absolute right-0 top-12 z-50 w-64 overflow-hidden rounded-xl border border-line bg-panel shadow-[0_24px_60px_-16px_rgba(0,0,0,0.85)]"
           >
             <div className="border-b border-line px-4 py-3.5">
@@ -317,9 +303,8 @@ export function AccountMenu() {
                 Disconnect
               </button>
             </div>
-          </motion.div>
+          </div>
         )}
-      </AnimatePresence>
     </div>
   );
 }
@@ -368,9 +353,9 @@ export function WalletControls() {
           </>
         )}
       </div>
-      <ConnectModal open={connectOpen} onClose={() => setConnectOpen(false)} />
-      <TxHistoryModal open={historyOpen} onClose={() => setHistoryOpen(false)} />
-      <BalanceBreakdownModal open={balanceOpen} onClose={() => setBalanceOpen(false)} />
+      {connectOpen && <ConnectModal open={connectOpen} onClose={() => setConnectOpen(false)} />}
+      {historyOpen && <TxHistoryModal open={historyOpen} onClose={() => setHistoryOpen(false)} />}
+      {balanceOpen && <BalanceBreakdownModal open={balanceOpen} onClose={() => setBalanceOpen(false)} />}
     </>
   );
 }

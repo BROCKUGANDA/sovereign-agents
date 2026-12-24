@@ -3,12 +3,11 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
 import { Menu, X, Sparkles, ChevronDown, Sun } from "lucide-react";
 import { LogoMark } from "./logo";
 import { WalletControls } from "@/components/wallet/controls";
 import { ThemeToggle } from "@/components/global/theme-toggle";
-import { PaletteTrigger } from "@/components/global/command-palette";
+import { PaletteTrigger } from "@/components/global/palette-trigger";
 import { usePrefs } from "@/stores/prefs";
 import { useScrolledPast } from "@/lib/client-hooks";
 import { cn } from "@/lib/utils";
@@ -194,31 +193,25 @@ export function Navbar() {
                         {section.label}
                         <ChevronDown className={cn("size-3 text-faint transition-transform", open && "rotate-180")} aria-hidden="true" />
                       </button>
-                      <AnimatePresence>
-                        {open && (
-                          <motion.div
-                            initial={{ opacity: 0, y: 8, scale: 0.98 }}
-                            animate={{ opacity: 1, y: 0, scale: 1 }}
-                            exit={{ opacity: 0, y: 6, scale: 0.98 }}
-                            transition={{ duration: 0.16 }}
-                            role="menu"
-                            aria-label={`${section.label} menu`}
-                            className="absolute left-0 top-[calc(100%+10px)] w-64 overflow-hidden rounded-2xl border border-line bg-obsidian/95 p-1.5 shadow-[0_30px_80px_-20px_rgba(0,0,0,0.9)] backdrop-blur-xl"
-                          >
-                            {section.children!.map((child) => (
-                              <Link
-                                key={child.href + child.label}
-                                href={child.href}
-                                role="menuitem"
-                                className="block rounded-xl px-3.5 py-2.5 transition-colors hover:bg-accent/8 hover:bg-raised/60"
-                              >
-                                <span className="block text-[13px] font-medium text-ink">{child.label}</span>
-                                {child.desc && <span className="mt-0.5 block text-[11px] text-faint">{child.desc}</span>}
-                              </Link>
-                            ))}
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
+                      {open && (
+                        <div
+                          role="menu"
+                          aria-label={`${section.label} menu`}
+                          className="menu-pop absolute left-0 top-[calc(100%+10px)] w-64 overflow-hidden rounded-2xl border border-line bg-obsidian/95 p-1.5 shadow-[0_30px_80px_-20px_rgba(0,0,0,0.9)] backdrop-blur-xl"
+                        >
+                          {section.children!.map((child) => (
+                            <Link
+                              key={child.href + child.label}
+                              href={child.href}
+                              role="menuitem"
+                              className="block rounded-xl px-3.5 py-2.5 transition-colors hover:bg-accent/8 hover:bg-raised/60"
+                            >
+                              <span className="block text-[13px] font-medium text-ink">{child.label}</span>
+                              {child.desc && <span className="mt-0.5 block text-[11px] text-faint">{child.desc}</span>}
+                            </Link>
+                          ))}
+                        </div>
+                      )}
                     </>
                   ) : (
                     <Link
@@ -228,13 +221,7 @@ export function Navbar() {
                         active ? "text-ink" : "text-muted hover:text-ink"
                       )}
                     >
-                      {active && (
-                        <motion.span
-                          layoutId="nav-pill"
-                          className="absolute inset-0 rounded-xl border border-accent/25 bg-accent/10"
-                          transition={{ type: "spring", stiffness: 380, damping: 32 }}
-                        />
-                      )}
+                      {active && <span className="absolute inset-0 rounded-xl border border-accent/25 bg-accent/10" />}
                       <span className="relative">{section.label}</span>
                     </Link>
                   )}
@@ -276,51 +263,40 @@ export function Navbar() {
       </header>
 
       {/* mobile full-screen drawer */}
-      <AnimatePresence>
-        {mobileOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Site menu"
-            className="fixed inset-0 z-[65] overflow-y-auto bg-void/95 px-6 pb-tabbar pt-28 backdrop-blur-xl xl:hidden"
-          >
-            <div className="mx-auto max-w-lg space-y-7">
-              <div className="xl:hidden">
-                <span className="micro mb-3 block">Appearance</span>
-                <ThemeToggle />
-              </div>
-              {MOBILE_LINKS.map((group, gi) => (
-                <motion.nav
-                  key={group.group}
-                  aria-label={group.group}
-                  initial={{ opacity: 0, x: -16 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ delay: gi * 0.05 }}
-                >
-                  <span className="micro mb-3 block text-accent">{group.group}</span>
-                  <ul className="space-y-1">
-                    {group.items
-                      .filter((item, i, arr) => arr.findIndex((x) => x.href === item.href && x.label === item.label) === i)
-                      .map((item) => (
-                        <li key={item.label}>
-                          <Link
-                            href={item.href}
-                            className="block border-b border-line/60 py-3.5 font-display text-xl font-semibold tracking-tight text-ink transition-colors hover:text-accent"
-                          >
-                            {item.label}
-                          </Link>
-                        </li>
-                      ))}
-                  </ul>
-                </motion.nav>
-              ))}
+      {mobileOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Site menu"
+          className="menu-pop fixed inset-0 z-[65] overflow-y-auto bg-void/95 px-6 pb-tabbar pt-28 backdrop-blur-xl xl:hidden"
+        >
+          <div className="mx-auto max-w-lg space-y-7">
+            <div className="xl:hidden">
+              <span className="micro mb-3 block">Appearance</span>
+              <ThemeToggle />
             </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+            {MOBILE_LINKS.map((group) => (
+              <nav key={group.group} aria-label={group.group}>
+                <span className="micro mb-3 block text-accent">{group.group}</span>
+                <ul className="space-y-1">
+                  {group.items
+                    .filter((item, i, arr) => arr.findIndex((x) => x.href === item.href && x.label === item.label) === i)
+                    .map((item) => (
+                      <li key={item.label}>
+                        <Link
+                          href={item.href}
+                          className="block border-b border-line/60 py-3.5 font-display text-xl font-semibold tracking-tight text-ink transition-colors hover:text-accent"
+                        >
+                          {item.label}
+                        </Link>
+                      </li>
+                    ))}
+                </ul>
+              </nav>
+            ))}
+          </div>
+        </div>
+      )}
     </>
   );
 }

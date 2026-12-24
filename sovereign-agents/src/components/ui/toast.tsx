@@ -1,6 +1,5 @@
 "use client";
 
-import { AnimatePresence, motion } from "framer-motion";
 import { CheckCircle2, Info, XCircle, Bell, Zap } from "lucide-react";
 import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 
@@ -44,25 +43,19 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         ))}
       </div>
       <div className="pointer-events-none fixed inset-x-4 bottom-[calc(var(--tabbar-h)+1rem)] right-auto z-[120] mx-auto flex w-full max-w-sm flex-col gap-3 sm:inset-x-auto sm:bottom-6 sm:right-6 sm:mx-0">
-        <AnimatePresence>
-          {toasts.map((t) => (
-            <motion.div
-              key={t.id}
-              initial={{ opacity: 0, x: 40, scale: 0.95 }}
-              animate={{ opacity: 1, x: 0, scale: 1 }}
-              exit={{ opacity: 0, x: 30, scale: 0.95 }}
-              transition={{ type: "spring", stiffness: 380, damping: 28 }}
-              role={t.kind === "error" ? "alert" : "status"}
-              className="glass pointer-events-auto flex items-start gap-3 rounded-xl px-4 py-3.5 shadow-[0_20px_60px_-20px_rgba(0,0,0,0.8)]"
-            >
-              <div className="mt-0.5">{icons[t.kind]}</div>
-              <div className="min-w-0 flex-1">
-                <div className="text-sm font-semibold text-ink">{t.title}</div>
-                {t.body && <div className="mt-0.5 text-xs leading-relaxed text-muted">{t.body}</div>}
-              </div>
-            </motion.div>
-          ))}
-        </AnimatePresence>
+        {toasts.map((t) => (
+          <div
+            key={t.id}
+            role={t.kind === "error" ? "alert" : "status"}
+            className="toast-in glass pointer-events-auto flex items-start gap-3 rounded-xl px-4 py-3.5 shadow-[0_20px_60px_-20px_rgba(0,0,0,0.8)]"
+          >
+            <div className="mt-0.5">{icons[t.kind]}</div>
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-semibold text-ink">{t.title}</div>
+              {t.body && <div className="mt-0.5 text-xs leading-relaxed text-muted">{t.body}</div>}
+            </div>
+          </div>
+        ))}
       </div>
     </ToastCtx.Provider>
   );

@@ -1,23 +1,24 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { WagmiProvider } from "wagmi";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { getWagmiConfig } from "@/lib/chain/wagmi";
+import dynamic from "next/dynamic";
 import { ToastProvider } from "@/components/ui/toast";
-import { TransactionFlow, useTxRunner, type TxRequest } from "@/components/wallet/tx-flow";
+import type { TxRequest } from "@/components/wallet/tx-flow";
 import { useWallet } from "@/stores/wallet";
 import { usePrefs, type ThemeMode } from "@/stores/prefs";
 import { useUi } from "@/stores/ui";
-import { CommandPalette } from "@/components/global/command-palette";
-import { ShortcutsOverlay } from "@/components/global/keyboard-shortcuts";
 import { CookieConsent } from "@/components/global/cookie-consent";
 import { BackToTop } from "@/components/global/back-to-top";
 import { RouteProgress } from "@/components/global/route-progress";
 import { OfflineBanner } from "@/components/global/offline-banner";
 import { usePrices } from "@/stores/prices";
-import { useNetworks } from "@/lib/networks-client";
+
+/** Wallet/tx/command overlays are loaded on demand — they are never needed for initial paint. */
+const TransactionFlow = dynamic(() => import("@/components/wallet/tx-flow").then((m) => m.TransactionFlow), { ssr: false });
+const CommandPalette = dynamic(() => import("@/components/global/command-palette").then((m) => m.CommandPalette), { ssr: false });
+const ShortcutsOverlay = dynamic(() => import("@/components/global/keyboard-shortcuts").then((m) => m.ShortcutsOverlay), { ssr: false });
 
 const TxCtx = createContext<{ runTx: (req: TxRequest) => void }>({ runTx: () => {} });
 export const useTx = () => useContext(TxCtx);
@@ -41,16 +42,29 @@ const GOTO: Record<string, string> = {
 };
 
 function InnerProviders({ children }: { children: ReactNode }) {
-  const { request, setRequest, runTx } = useTxRunner();
+  const [request, setRequest] = useState<TxRequest | null>(null);
+  const runTx = useCallback((req: TxRequest) => setRequest(req), []);
+  const paletteOpen = useUi((s) => s.paletteOpen);
+  const shortcutsOpen = useUi((s) => s.shortcutsOpen);
 
   useEffect(() => {
     // Rehydrate persisted stores AFTER first client render so SSR HTML matches.
     useWallet.persist.rehydrate();
     usePrefs.persist.rehydrate();
-    // Live USD quotes (CoinGecko via /api/prices) — not hard-coded anywhere.
-    void usePrices.getState().load();
-    // Live network directory (Alchemy RPC status + deployments).
-    void useNetworks.getState().load();
+    // Live USD quotes are not needed for first paint; load after the page is idle.
+    const w = window as typeof window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    const loadPrices = () => void usePrices.getState().load();
+    let idleId: number | undefined;
+    let timeoutId: number | undefined;
+    if (w.requestIdleCallback) idleId = w.requestIdleCallback(loadPrices, { timeout: 2200 });
+    else timeoutId = window.setTimeout(loadPrices, 900);
+    return () => {
+      if (idleId !== undefined) w.cancelIdleCallback?.(idleId);
+      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+    };
   }, []);
 
   /* ── theme + WCAG preference application ── */
@@ -155,9 +169,9 @@ function InnerProviders({ children }: { children: ReactNode }) {
       <TxCtx.Provider value={{ runTx }}>
         <RouteProgress />
         {children}
-        <TransactionFlow request={request} setRequest={setRequest} />
-        <CommandPalette />
-        <ShortcutsOverlay />
+        {request && <TransactionFlow request={request} setRequest={setRequest} />}
+        {paletteOpen && <CommandPalette />}
+        {shortcutsOpen && <ShortcutsOverlay />}
         <CookieConsent />
         <BackToTop />
         <OfflineBanner />
@@ -179,13 +193,9 @@ export function Providers({ children }: { children: ReactNode }) {
         },
       })
   );
-  const [wagmiConfig] = useState(() => getWagmiConfig());
-
   return (
-    <WagmiProvider config={wagmiConfig}>
-      <QueryClientProvider client={queryClient}>
-        <InnerProviders>{children}</InnerProviders>
-      </QueryClientProvider>
-    </WagmiProvider>
+    <QueryClientProvider client={queryClient}>
+      <InnerProviders>{children}</InnerProviders>
+    </QueryClientProvider>
   );
 }

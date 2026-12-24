@@ -1,6 +1,3 @@
-"use client";
-
-import { motion } from "framer-motion";
 import { Hammer, Boxes, Globe2, ArrowLeftRight, ShieldCheck, Cpu, FileLock2, Layers } from "lucide-react";
 import { SectionHeading } from "@/components/ui/panel";
 
@@ -59,12 +56,8 @@ export function Bento() {
         {FEATURES.map((f, i) => {
           const Icon = f.icon;
           return (
-            <motion.div
+            <div
               key={f.title}
-              initial={{ opacity: 0, y: 24 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, margin: "-80px" }}
-              transition={{ delay: i * 0.07, duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
               className={`group panel panel-hover relative overflow-hidden p-7 ${f.span} ${f.glow}`}
             >
               <div className="pointer-events-none absolute -right-16 -top-16 size-44 rounded-full bg-current opacity-[0.05] blur-2xl transition-opacity group-hover:opacity-[0.12]" />
@@ -77,7 +70,7 @@ export function Bento() {
                 <span className="h-px w-6 bg-current" />
                 0{i + 1} / system online
               </div>
-            </motion.div>
+            </div>
           );
         })}
       </div>
