@@ -343,7 +343,7 @@ export function NetworkDirectory() {
           <Activity className="size-5 text-accent" aria-hidden="true" />
           <h2 className="mt-3 font-display text-base font-semibold text-ink">Live RPC status</h2>
           <p className="mt-1.5 text-xs leading-relaxed text-muted">
-            Block height, gas price and latency are read from each network every 20 seconds — through Alchemy (server-side key, never sent to the browser) or the network's public RPC where one is published (Base Vibenet).
+            Block height, gas price and latency are read from each network every 20 seconds — through Alchemy (server-side key, never sent to the browser) or the network&apos;s public RPC where one is published (Base Vibenet).
           </p>
         </Panel>
         <Panel className="p-5">
