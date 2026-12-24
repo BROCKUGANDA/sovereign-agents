@@ -183,7 +183,7 @@ export function DocsView() {
                 {
                   n: 1,
                   title: "Connect a wallet",
-                  body: "Use the wallet control in the top bar. Connect an injected wallet or a devnet test account; sign-in is verified with an EIP-191 signature over a one-time nonce.",
+                  body: "Use the wallet control in the top bar. Connect MetaMask, Coinbase Wallet, Base Account, WalletConnect or any EIP-6963 browser wallet (Rabby, Phantom, Trust, Brave, OKX, Zerion, Rainbow…) — or a devnet test account on a local devnet; sign-in is verified with an EIP-191 signature over a one-time nonce.",
                 },
                 {
                   n: 2,

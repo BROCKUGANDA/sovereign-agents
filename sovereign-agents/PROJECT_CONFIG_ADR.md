@@ -19,7 +19,7 @@ Rule applied: *If a configuration value is missing, propose a technically justif
 | Database | PostgreSQL (instance already running on this machine) | PRD ┬º1; ┬º9 integer base units for money, reorg-aware events. |
 | Cache/queues | Redis (already running on this machine, PONG) | PRD ┬º1. |
 | Decentralized storage | IPFS primary content-addressed metadata/assets; Arweave archival where appropriate; object storage for transient processing | PRD ┬º1 + ┬º3.1F. No pinning-service credentials assumed: storage adapter with pluggable gateway/pinning provider; local dev uses a clearly marked dev-only content-addressed store. |
-| Wallet infra | Wagmi + Viem + RainbowKit (connector-provider default; swappable via connector config) | PRD ┬º1 "Wagmi, Viem and an appropriate wallet connection provider"; ┬º7.1 Wagmi/Viem. |
+| Wallet infra | Wagmi + Viem with the official connectors (MetaMask Connect EVM, Coinbase Wallet SDK, Base Account SDK, WalletConnect/Reown AppKit) + EIP-6963 discovery — no RainbowKit dependency | PRD ┬º1 "Wagmi, Viem and an appropriate wallet connection provider"; ┬º7.1 Wagmi/Viem. |
 | 3D engine | Three.js / React Three Fiber / Drei | PRD ┬º1. |
 | Contract tooling | Foundry (installed) | PRD ┬º1. |
 | Cloud provider | AWS (ECS/Fargate + RDS PostgreSQL + ElastiCache Redis + CloudFront + S3) as production default; local Docker Compose equivalent for local/dev/staging | PRD ┬º1 `[CLOUD_PROVIDER]`; ┬º13 environments local/development/staging/testnet/production. Machine-local services (Postgres, Redis) serve local/dev. |
