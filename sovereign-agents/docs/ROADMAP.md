@@ -102,6 +102,26 @@ ANVIL_BIN=<path-to-anvil> CHROMIUM_PATH=<path-to-chromium> node scripts/e2e-wall
 - V1 → V2 identity migration remains claim-based; legacy V1 tokens are never
   burned automatically (see `docs/GENESIS_ARENA.md`).
 
+## Lighthouse performance pass (2026-12-24)
+
+Measured against production `https://agents.aiazimara.com` with Lighthouse 13.9.1 (mobile emulation + desktop preset, Chromium headless). All runs scored **100** for Accessibility, Best Practices and SEO.
+
+| Page | Mobile before | Mobile after | Desktop after | CLS (mobile / desktop) |
+|---|---|---|---|---|
+| `/` | 56 | **91** | **99** | 0 / 0 |
+| `/marketplace` | 83 | **92** | **98** | 0 / 0 |
+| `/explore` | 85 | **85-87** | **99** | 0 / 0 |
+
+Home mobile key metrics moved from FCP/LCP 1.9 s, TBT 1950 ms, CLS 0.163, 877 KiB to FCP/LCP 1.5 s, TBT 320-410 ms, CLS 0, 379 KiB. Explore mobile TBT varies 430-580 ms between runs (`max-potential-fid` is the remaining limiter there); desktop TBT is 20-40 ms across all three pages.
+
+Key changes:
+- Home: desktop-only idle-loaded WebGL hero with a CSS fallback; section/landing markup moved to server components; framer-motion removed from the initial path; wallet/tx/command overlays loaded only on demand via `useLazyComponent`; route prefetch disabled on below-fold/navigation links; SSR announcements and idle-deferred price fetch.
+- Correctness: WebGL support is probed and the 3D scene is isolated in an error boundary, so no-WebGL/headless environments keep the static hero instead of triggering `src/app/error.tsx` (which previously caused 0.18 desktop CLS on home).
+- Fonts: self-hosted latin variable fonts via `next/font/local` with adjusted fallback metrics and `font-display: optional`; this removed font-swap CLS on marketplace and kept font payloads preloaded.
+- Consent/accessibility: compact consent banner mounts after idle/hydration so it no longer becomes the mobile LCP element; footer/palette `<kbd>` contrast fixed.
+- Marketplace: removed redundant Suspense/loading wrappers so data renders directly; removed framer-motion from listing grid; static SVG portraits (no SMIL animations or per-card blur filters).
+- Explore: server-rendered discovery rails with URL-driven tabs (`/explore?rail=trending|recent`) and a tiny client scroll-control island; slim rail data and six cards per tab; static portraits and `content-visibility` for below-fold sections.
+
 ## Notes
 
 - The verified Arena runtime requires a live provider credential (`PLATFORM_LLM_API_KEY` or an agent vault credential) and an HTTPS OpenAI-compatible endpoint.
