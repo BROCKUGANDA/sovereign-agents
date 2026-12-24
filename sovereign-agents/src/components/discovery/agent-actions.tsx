@@ -80,6 +80,27 @@ export function AgentActions({
     const config = getWagmiConfig();
     const order = listing.order;
     const isOnChainAuction = listing.type === "auction" && !!listing.auctionId;
+    if (!isOnChainAuction && !order) {
+      // Off-chain/seed listings have no on-chain order; cancel via the API.
+      void (async () => {
+        try {
+          const res = await fetch(`/api/marketplace/listings/${listing.id}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "cancel" }),
+          });
+          if (!res.ok) {
+            const problem = (await res.json().catch(() => ({}))) as { title?: string; detail?: string };
+            throw new Error(problem.detail ?? problem.title ?? "Cancel failed");
+          }
+          toast({ kind: "info", title: "Listing cancelled", body: `${agent.name} is off the exchange — ownership is unchanged` });
+          router.refresh();
+        } catch (e) {
+          toast({ kind: "error", title: "Cancel failed", body: e instanceof Error ? e.message : "The exchange rejected the cancellation" });
+        }
+      })();
+      return;
+    }
     runTx({
       kind: isOnChainAuction ? "auction-cancel" : "cancel-listing",
       title: `Cancel ${isOnChainAuction ? "auction" : "listing"} — ${agent.name}`,
@@ -91,9 +112,7 @@ export function AgentActions({
       payload: { listingId: listing.id, auctionId: listing.auctionId },
       send: isOnChainAuction
         ? () => cancelAuctionOnChain(config, BigInt(listing.auctionId!))
-        : order
-          ? () => cancelOrderOnChain(config, BigInt(order.nonce), BigInt(order.tokenId))
-          : undefined,
+        : () => cancelOrderOnChain(config, BigInt(order!.nonce), BigInt(order!.tokenId)),
       onSuccess: () => {
         toast({ kind: "chain", title: isOnChainAuction ? "Auction cancelled" : "Listing cancelled", body: `${agent.name} is off the exchange — ownership is unchanged` });
         router.refresh();
@@ -159,7 +178,7 @@ export function AgentActions({
                 >
                   View listing
                 </Button>
-                {isSeller && (
+                {isSeller && !(listing.type === "auction" && (listing.topOfferEth ?? 0) > 0) && (
                   <Button variant="danger" size="md" onClick={cancelListing}>
                     Cancel listing
                   </Button>

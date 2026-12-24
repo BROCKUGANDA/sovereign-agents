@@ -3,7 +3,7 @@ import { addAudit, cancelBundle, createTx, getAgentById, getBundle, purchaseBund
 import { getSession, jsonProblem, ok, parseBody } from "@/lib/api-utils";
 import { bundleActionSchema } from "@/lib/schemas";
 import { abiOf, contractAddress, decodeFirstEvent, isDeployed, verifyReceipt } from "@/lib/chain/server";
-import { getAddress } from "viem";
+import { getAddress, parseEther } from "viem";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -96,7 +96,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (String(filled.args.tokenId) !== String(agent.tokenId)) {
       return jsonProblem(400, "Token mismatch", `${agent.name}: the filled order is for a different token`);
     }
-    const expectedWei = BigInt(Math.round(item.priceEth * 1e6)) * 10n ** 12n;
+    const expectedWei = parseEther(String(item.priceEth));
     if (BigInt(filled.args.price as bigint) !== expectedWei) {
       return jsonProblem(400, "Price mismatch", `${agent.name}: the filled order price does not match the bundle item`);
     }

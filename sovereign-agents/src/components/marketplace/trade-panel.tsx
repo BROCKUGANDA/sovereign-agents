@@ -19,6 +19,7 @@ import type { Listing, Offer } from "@/lib/types";
 import { Countdown, useCountdownMs } from "./countdown";
 import { BuyConfirmModal } from "./buy-confirm";
 import { PUBLIC_CHAIN } from "@/lib/chain/public-config";
+import { minimumAuctionBid } from "@/lib/marketplace-math";
 import { getWagmiConfig } from "@/lib/chain/wagmi";
 import { bidOnChain, cancelAuctionOnChain, cancelOrderOnChain, orderFromListing, settleAuctionOnChain, transferIdentityOnChain } from "@/lib/chain/client-tx";
 
@@ -70,7 +71,11 @@ export function TradePanel({
     () => openBids.reduce<Offer | undefined>((best, o) => (!best || o.amountEth > best.amountEth ? o : best), undefined),
     [openBids]
   );
-  const minBid = (isAuction ? topBid || listing.priceEth : listing.topOfferEth ?? 0) + BID_STEP;
+  const minBid = useMemo(() => {
+    if (!isAuction) return (listing.topOfferEth ?? 0) + BID_STEP;
+    if (listing.auctionId) return minimumAuctionBid(topBid, listing.priceEth);
+    return (topBid || listing.priceEth) + BID_STEP;
+  }, [isAuction, listing.auctionId, listing.priceEth, listing.topOfferEth, topBid]);
 
   const royalty = (listing.priceEth * royaltyBps) / 10000;
   const fee = listing.priceEth * PLATFORM_FEE;
@@ -84,19 +89,39 @@ export function TradePanel({
     const config = getWagmiConfig();
     const order = listing.order;
     const isOnChainAuction = isAuction && !!listing.auctionId;
+    if (!isOnChainAuction && !order) {
+      // Off-chain/seed listings have no signed order or AgentAuction record;
+      // cancel through the exchange API instead of asking the wallet to sign nothing.
+      void (async () => {
+        try {
+          const res = await fetch(`/api/marketplace/listings/${listing.id}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "cancel" }),
+          });
+          if (!res.ok) {
+            const problem = (await res.json().catch(() => ({}))) as { title?: string; detail?: string };
+            throw new Error(problem.detail ?? problem.title ?? "Cancel failed");
+          }
+          toast({ kind: "info", title: "Listing cancelled", body: `${agentName} returns to your portfolio, unlisted.` });
+          router.refresh();
+        } catch (e) {
+          toast({ kind: "error", title: "Cancel failed", body: e instanceof Error ? e.message : "The exchange rejected the cancellation" });
+        }
+      })();
+      return;
+    }
     runTx({
       kind: isOnChainAuction ? "auction-cancel" : "cancel-listing",
       title: isOnChainAuction ? "Cancel on-chain auction" : "Cancel listing",
       summary: [
         { label: "Listing", value: listing.id },
-        { label: "Action", value: isOnChainAuction ? "Cancel AgentAuction auction on-chain" : order ? "Burn order nonce on-chain + withdraw" : "Withdraw from exchange" },
+        { label: "Action", value: isOnChainAuction ? "Cancel AgentAuction auction on-chain" : "Burn order nonce on-chain + withdraw" },
       ],
       payload: { listingId: listing.id, auctionId: listing.auctionId },
       send: isOnChainAuction
         ? () => cancelAuctionOnChain(config, BigInt(listing.auctionId!))
-        : order
-          ? () => cancelOrderOnChain(config, orderFromListing(order).order.nonce, orderFromListing(order).order.tokenId)
-          : undefined,
+        : () => cancelOrderOnChain(config, orderFromListing(order!).order.nonce, orderFromListing(order!).order.tokenId),
       onSuccess: () => {
         toast({ kind: "info", title: isOnChainAuction ? "Auction cancelled" : "Listing cancelled", body: `${agentName} returns to your portfolio, unlisted.` });
         router.refresh();
@@ -328,16 +353,28 @@ export function TradePanel({
               <div className="flex items-start gap-3 rounded-xl border border-gold/30 bg-gold/5 p-4">
                 <Gavel className="mt-0.5 size-4 shrink-0 text-gold" />
                 <p className="text-xs leading-relaxed text-muted">
-                  Auction window closed. The top bid awaits settlement by the seller.
+                  {topBid > 0
+                    ? "Auction window closed. The top bid awaits settlement by the seller."
+                    : "Auction window closed with no bids. The seller can cancel it to release the listing."}
                 </p>
               </div>
               {isSeller && listing.auctionId ? (
-                <Button variant="gold" size="lg" full onClick={settleAuction}>
-                  Settle auction on-chain · {formatEth(topBid)} ETH
-                </Button>
+                topBid > 0 ? (
+                  <Button variant="gold" size="lg" full onClick={settleAuction}>
+                    Settle auction on-chain · {formatEth(topBid)} ETH
+                  </Button>
+                ) : (
+                  <Button variant="danger" size="lg" full onClick={cancel}>
+                    <XCircle className="size-4" /> Cancel ended auction (no bids)
+                  </Button>
+                )
               ) : (
                 <p className="text-center text-xs text-faint">
-                  {listing.auctionId ? "Waiting for the seller to settle on AgentAuction." : "The top bid awaits settlement by the seller."}
+                  {listing.auctionId
+                    ? topBid > 0
+                      ? "Waiting for the seller to settle on AgentAuction."
+                      : "No bids were placed — the seller can cancel the auction."
+                    : "The top bid awaits settlement by the seller."}
                 </p>
               )}
             </div>
@@ -358,14 +395,17 @@ export function TradePanel({
                 </p>
               </div>
               <div className="flex flex-col gap-3 sm:flex-row">
-                {isAuction && topOffer ? (
-                  <Button variant="gold" size="lg" full onClick={() => acceptOfferTx(topOffer)}>
-                    Accept top offer · {formatEth(topOffer.amountEth)} ETH
+                {isAuction && (listing.auctionId ? topBid > 0 : !!topOffer) ? (
+                  <p className="w-full rounded-xl border border-line bg-obsidian/50 p-4 text-xs leading-relaxed text-muted">
+                    {listing.auctionId
+                      ? "Bids have been placed on-chain. This auction can no longer be cancelled — it settles to the top bidder after the window closes."
+                      : "This auction has bids. Review the bid history below before closing it."}
+                  </p>
+                ) : (
+                  <Button variant="danger" size="lg" full onClick={cancel}>
+                    <XCircle className="size-4" /> Cancel listing
                   </Button>
-                ) : null}
-                <Button variant="danger" size="lg" full={!(isAuction && topOffer)} onClick={cancel}>
-                  <XCircle className="size-4" /> Cancel listing
-                </Button>
+                )}
               </div>
             </div>
           ) : !isAuction ? (

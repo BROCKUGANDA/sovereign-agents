@@ -2,7 +2,7 @@
  * Server-side verification of EIP-712 marketplace sell orders.
  * The signature must come from the current on-chain token owner.
  */
-import { verifyTypedData, getAddress, zeroAddress } from "viem";
+import { verifyTypedData, getAddress, parseEther, zeroAddress } from "viem";
 import { db } from "@/lib/db";
 import { abiOf, contractAddress, getPublicClient, isDeployed, readTokenOwner } from "@/lib/chain/server";
 import {
@@ -54,7 +54,10 @@ export async function verifyListingOrder(input: {
   if (BigInt(tokenId) !== BigInt(input.expectedTokenId)) {
     return { ok: false, error: "Order tokenId does not match the agent" };
   }
-  const expectedWei = BigInt(Math.round(input.expectedPriceEth * 1e6)) * 10n ** 12n;
+  // Convert the expected ETH price exactly the same way the wallet signs it
+  // (parseEther(String(priceEth))), so high-precision or floating-point prices
+  // such as 0.30000000000000004 do not fail verification.
+  const expectedWei = parseEther(String(input.expectedPriceEth));
   if (BigInt(price) !== expectedWei) {
     return { ok: false, error: "Order price does not match the listing price" };
   }

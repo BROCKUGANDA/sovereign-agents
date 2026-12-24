@@ -334,12 +334,22 @@ export async function verifyAndApplyTx(input: VerifyTxInput, actor: string): Pro
       if (getAddress(filled.args.buyer as string).toLowerCase() !== actor.toLowerCase()) {
         return { ok: false, status: 403, title: "Buyer mismatch", detail: "The settlement buyer is a different address" };
       }
+      if (getAddress(filled.args.seller as string).toLowerCase() !== listing.seller.toLowerCase()) {
+        return { ok: false, status: 403, title: "Seller mismatch", detail: "The filled order seller is not the listing seller" };
+      }
       const agent = getAgentById(listing.agentId);
       if (!agent) return { ok: false, status: 404, title: "Agent not found" };
       if (String(filled.args.tokenId) !== String(agent.tokenId)) {
         return { ok: false, status: 400, title: "Token mismatch", detail: "The filled order is for a different token" };
       }
       const price = Number(filled.args.price as bigint) / 1e18;
+      if (!Number.isFinite(price) || price <= 0) {
+        return { ok: false, status: 400, title: "Invalid settlement price", detail: "The filled order price is not valid" };
+      }
+      // Apply the domain mutation before recording the tx record so a rejected
+      // purchase cannot later be replayed as an already-succeeded transaction.
+      const purchase = purchaseListing(listing.id, actor, receipt.hash, price);
+      if (!purchase) return { ok: false, status: 409, title: "Purchase failed", detail: "The listing could not be settled" };
       const tx = createTx({
         ...base,
         to: marketplace,
@@ -351,8 +361,6 @@ export async function verifyAndApplyTx(input: VerifyTxInput, actor: string): Pro
           { label: "Platform fee", value: `${Number(filled.args.feeAmount as bigint) / 1e18} ETH` },
         ],
       });
-      const purchase = purchaseListing(listing.id, actor, tx.hash, price);
-      if (!purchase) return { ok: false, status: 409, title: "Purchase failed", detail: "The listing could not be settled" };
       addAudit({ actor, action: "Agent purchased", target: `${agent.name} for ${price} ETH`, category: "marketplace", severity: "info" });
       return settled(tx);
     }
@@ -362,13 +370,50 @@ export async function verifyAndApplyTx(input: VerifyTxInput, actor: string): Pro
       if (!offerId) return { ok: false, status: 400, title: "Invalid offer", detail: "offerId is required" };
       const listing = db.listings.find((l) => (l.offers ?? []).some((o) => o.id === offerId));
       if (!listing) return { ok: false, status: 404, title: "Offer not found" };
+      const offer = (listing.offers ?? []).find((o) => o.id === offerId);
+      if (!offer || offer.status !== "active") return { ok: false, status: 409, title: "Offer is not active" };
       if (listing.status !== "active") return { ok: false, status: 409, title: "Listing is no longer active" };
       if (listing.seller.toLowerCase() !== actor.toLowerCase()) {
         return { ok: false, status: 403, title: "Not the seller", detail: "Only the listing seller can accept an offer" };
       }
-      const tx = createTx({ ...base, to: contractAddress("marketplace"), valueEth: 0 });
-      const accepted = acceptOffer(offerId, tx.hash);
+      const agent = getAgentById(listing.agentId);
+      if (!agent) return { ok: false, status: 404, title: "Agent not found" };
+      // Acceptance is an ERC-721 transfer from the seller to the offerer. Verify
+      // the actual receipt instead of trusting an arbitrary transaction hash.
+      const identity = contractAddress("identity");
+      if (receipt.to?.toLowerCase() !== identity.toLowerCase()) {
+        return { ok: false, status: 400, title: "Not an identity transfer", detail: "Transaction did not call the identity contract" };
+      }
+      const transferEvent = decodeFirstEvent<{ from: string; to: string; tokenId: bigint }>(
+        receipt.logs,
+        identity,
+        abiOf("AgentIdentityNFT"),
+        "Transfer"
+      );
+      if (!transferEvent) {
+        return { ok: false, status: 400, title: "Transfer event missing", detail: "The transaction did not emit a Transfer event" };
+      }
+      if (getAddress(transferEvent.args.from as string).toLowerCase() !== actor.toLowerCase()) {
+        return { ok: false, status: 403, title: "Transfer sender mismatch", detail: "The NFT was not transferred by the seller" };
+      }
+      if (getAddress(transferEvent.args.to as string).toLowerCase() !== offer.from.toLowerCase()) {
+        return { ok: false, status: 400, title: "Transfer recipient mismatch", detail: "The transfer recipient is not the offerer" };
+      }
+      if (String(transferEvent.args.tokenId) !== String(agent.tokenId)) {
+        return { ok: false, status: 400, title: "Token mismatch", detail: "The transfer event is for a different token" };
+      }
+      const accepted = acceptOffer(offerId, receipt.hash);
       if (!accepted) return { ok: false, status: 409, title: "Offer could not be accepted", detail: "The offer is no longer active" };
+      const tx = createTx({
+        ...base,
+        to: identity,
+        valueEth: 0,
+        summary: [
+          { label: "Operation", value: `Accept offer for ${accepted.agent.name}` },
+          { label: "Offerer", value: accepted.offer.from },
+          { label: "Amount", value: `${accepted.offer.amountEth} ETH (off-chain offer terms)` },
+        ],
+      });
       addAudit({ actor, action: "Offer accepted", target: `${accepted.agent.name} for ${accepted.offer.amountEth} ETH`, category: "marketplace", severity: "info" });
       return settled(tx);
     }
@@ -463,9 +508,13 @@ export async function verifyAndApplyTx(input: VerifyTxInput, actor: string): Pro
       if (listing.seller.toLowerCase() !== actor.toLowerCase()) {
         return { ok: false, status: 403, title: "Not the seller", detail: "Only the seller can cancel this listing" };
       }
-      const tx = createTx({ ...base, to: contractAddress("marketplace"), valueEth: 0 });
-      const cancelled = cancelListing(listingId, tx.hash);
+      const marketplace = contractAddress("marketplace");
+      if (receipt.to?.toLowerCase() !== marketplace.toLowerCase()) {
+        return { ok: false, status: 400, title: "Not a marketplace cancellation", detail: "Transaction did not call the marketplace" };
+      }
+      const cancelled = cancelListing(listingId, receipt.hash);
       if (!cancelled) return { ok: false, status: 409, title: "Cancel failed" };
+      const tx = createTx({ ...base, to: marketplace, valueEth: 0 });
       addAudit({ actor, action: "Listing cancelled", target: listingId, category: "marketplace", severity: "info" });
       return settled(tx);
     }

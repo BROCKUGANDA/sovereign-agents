@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { addAudit, getListing, getAgentById, placeOffer, declineOffer, cancelListing } from "@/lib/db";
 import { cleanString, jsonProblem, ok, parseBody, getSession, requireAdmin } from "@/lib/api-utils";
+import { minimumAuctionBid } from "@/lib/marketplace-math";
 
 export const dynamic = "force-dynamic";
 
@@ -42,7 +43,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       return jsonProblem(409, "Auction ended", "The auction window is closed");
     }
     if (listing.type === "auction") {
-      const min = (listing.topOfferEth ?? listing.priceEth) + 0.05;
+      const min = listing.auctionId
+        ? minimumAuctionBid(listing.topOfferEth ?? 0, listing.priceEth)
+        : (listing.topOfferEth ?? listing.priceEth) + 0.05;
       if (amountEth < min) return jsonProblem(400, "Bid too low", `Minimum bid is ${min} ETH`);
     }
     const offer = placeOffer(id, session.address, amountEth, cleanString(body.message, 300) || undefined);

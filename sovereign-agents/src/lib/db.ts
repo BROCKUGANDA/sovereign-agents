@@ -1180,7 +1180,9 @@ export function createBundle(input: {
     if (!Number.isFinite(raw.priceEth) || raw.priceEth <= 0 || raw.priceEth > MAX_ETH) return undefined;
     if (db.listings.some((l) => l.agentId === agent.id && l.status === "active")) return undefined;
     if (bundleContainsActiveAgent(agent.id)) return undefined;
-    const priceEth = Math.round(raw.priceEth * 1e6) / 1e6;
+    // Keep the exact item price that was signed in its EIP-712 order; only the
+    // display total is rounded, so high-precision prices stay settleable.
+    const priceEth = raw.priceEth;
     total += priceEth;
     items.push({ agentId: agent.id, priceEth, order: raw.order });
   }
