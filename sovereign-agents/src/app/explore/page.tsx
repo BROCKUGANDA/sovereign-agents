@@ -107,7 +107,7 @@ export default function ExplorePage() {
       </Reveal>
 
       {/* ── signal rails ── */}
-      <section className="mt-20">
+      <section className="cv-auto mt-20">
         <Reveal>
           <SectionHeading
             eyebrow="Signal rails"
@@ -121,7 +121,7 @@ export default function ExplorePage() {
       </section>
 
       {/* ── category browse ── */}
-      <section className="mt-20">
+      <section className="cv-auto mt-20">
         <Reveal>
           <SectionHeading
             eyebrow="Disciplines"
@@ -133,6 +133,7 @@ export default function ExplorePage() {
           {categoryCounts.map((c, i) => (
             <Reveal key={c.id} delay={i * 0.04}>
               <Link
+                prefetch={false}
                 href={`/agents?category=${c.id}`}
                 className="panel panel-hover group flex h-full flex-col justify-between gap-6 p-5"
               >
@@ -162,7 +163,7 @@ export default function ExplorePage() {
       </section>
 
       {/* ── live feed + new creators ── */}
-      <section className="mt-20 grid gap-6 lg:grid-cols-5">
+      <section className="cv-auto mt-20 grid gap-6 lg:grid-cols-5">
         <Reveal className="lg:col-span-3">
           <Panel className="flex h-full flex-col p-5">
             <div className="mb-4 flex items-center justify-between">
@@ -190,6 +191,7 @@ export default function ExplorePage() {
             <div className="space-y-1">
               {newCreators.map((c) => (
                 <Link
+                  prefetch={false}
                   key={c.id}
                   href={`/creators/${c.id}`}
                   className="group flex items-center gap-3.5 rounded-xl border border-transparent px-3 py-3 transition-colors hover:border-line hover:bg-raised/30"

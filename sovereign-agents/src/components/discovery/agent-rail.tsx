@@ -54,7 +54,7 @@ export function AgentRail({ items, className }: { items: RailItem[]; className?:
         className="hide-scrollbar -mx-1 flex snap-x snap-mandatory gap-4 overflow-x-auto px-1 pb-1"
       >
         {items.map((it) => (
-          <div key={it.agent.id} className="w-[248px] shrink-0 snap-start sm:w-[272px]">
+          <div key={it.agent.id} className="cv-card w-[248px] shrink-0 snap-start sm:w-[272px]">
             <AgentCard
               agent={it.agent}
               creatorName={it.creatorName}

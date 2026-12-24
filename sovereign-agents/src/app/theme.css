@@ -492,6 +492,16 @@ html.light .agent-portrait-svg [fill="#ffffff"] {
   .route-progress, .menu-pop, .toast-in, .scroll-hint { animation: none; }
 }
 
+/* Skip layout/paint for offscreen content until the user approaches it. */
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 640px;
+}
+.cv-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 360px;
+}
+
 /* Mobile: keep the aurora backdrop static to avoid continuous paint work. */
 @media (max-width: 767px) {
   .aurora-blob { animation: none !important; }

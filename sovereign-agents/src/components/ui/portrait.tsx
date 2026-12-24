@@ -65,21 +65,12 @@ export function AgentPortrait({
             <stop offset="50%" stopColor={p} stopOpacity="0.8" />
             <stop offset="100%" stopColor={p} stopOpacity="0" />
           </linearGradient>
-          <filter id={`${gid}glow`} x="-60%" y="-60%" width="220%" height="220%">
-            <feGaussianBlur stdDeviation="7" result="b" />
-            <feMerge>
-              <feMergeNode in="b" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
         </defs>
 
         {/* atmosphere */}
         <rect width="240" height="240" fill={`url(#${gid}bg)`} />
         {particles.map((pt, i) => (
-          <circle key={i} cx={pt.x} cy={pt.y} r={pt.r} fill={i % 3 === 0 ? s : p} opacity={pt.o}>
-            <animate attributeName="opacity" values={`${pt.o};${pt.o * 0.15};${pt.o}`} dur={`${pt.d}s`} repeatCount="indefinite" begin={`${rnd() * 3}s`} />
-          </circle>
+          <circle key={i} cx={pt.x} cy={pt.y} r={pt.r} fill={i % 3 === 0 ? s : p} opacity={pt.o} />
         ))}
 
         {type === "oracle" && (
@@ -94,14 +85,12 @@ export function AgentPortrait({
                 transform={`rotate(${i * 32 - 24} 120 120)`}
               />
             ))}
-            <g filter={`url(#${gid}glow)`}>
+            <g>
               <polygon points="120,58 172,90 172,150 120,182 68,150 68,90" fill={`url(#${gid}core)`} fillOpacity="0.9" />
               <polygon points="120,58 172,90 172,150 120,182 68,150 68,90" fill="none" stroke={p} strokeWidth="1.4" />
               <polygon points="120,78 155,98 155,142 120,162 85,142 85,98" fill="none" stroke="#ffffff" strokeOpacity="0.5" strokeWidth="0.7" />
               <circle cx="120" cy="120" r="14" fill="#030409" />
-              <circle cx="120" cy="120" r="9" fill={p}>
-                <animate attributeName="r" values="9;11;9" dur="3.4s" repeatCount="indefinite" />
-              </circle>
+              <circle cx="120" cy="120" r="9" fill={p} />
             </g>
             <circle cx="194" cy="88" r="2.6" fill={s} />
             <circle cx="46" cy="148" r="2" fill={p} />
@@ -112,7 +101,7 @@ export function AgentPortrait({
 
         {type === "sentinel" && (
           <g>
-            <g filter={`url(#${gid}glow)`}>
+            <g>
               <polygon points="120,44 190,84 190,156 120,196 50,156 50,84" fill={`url(#${gid}core)`} fillOpacity="0.14" />
               <polygon points="120,44 190,84 190,156 120,196 50,156 50,84" fill="none" stroke={p} strokeWidth="1.6" />
               <polygon points="120,68 168,96 168,144 120,172 72,144 72,96" fill={`url(#${gid}core)`} fillOpacity="0.85" />
@@ -120,11 +109,7 @@ export function AgentPortrait({
             <line x1="72" y1="96" x2="168" y2="96" stroke="#030409" strokeOpacity="0.5" strokeWidth="1" />
             <line x1="72" y1="120" x2="168" y2="120" stroke="#030409" strokeOpacity="0.35" strokeWidth="1" />
             <line x1="72" y1="144" x2="168" y2="144" stroke="#030409" strokeOpacity="0.5" strokeWidth="1" />
-            <g filter={`url(#${gid}glow)`}>
-              <circle cx="120" cy="120" r="11" fill={s}>
-                <animate attributeName="fill-opacity" values="1;0.55;1" dur="2.6s" repeatCount="indefinite" />
-              </circle>
-            </g>
+            <circle cx="120" cy="120" r="11" fill={s} />
             <line x1="12" y1="120" x2="44" y2="120" stroke={`url(#${gid}line)`} strokeWidth="1.4" />
             <line x1="196" y1="120" x2="228" y2="120" stroke={`url(#${gid}line)`} strokeWidth="1.4" />
             <polygon points="120,20 128,34 112,34" fill={s} opacity="0.85" />
@@ -133,22 +118,15 @@ export function AgentPortrait({
 
         {type === "nomad" && (
           <g>
-            <g filter={`url(#${gid}glow)`} fill="none">
+            <g fill="none">
               <path d="M 120 40 C 190 60, 190 180, 120 200 C 50 180, 50 60, 120 40" stroke={p} strokeWidth="1.6" strokeOpacity="0.9" />
               <path d="M 120 58 C 164 74, 164 166, 120 182 C 76 166, 76 74, 120 58" stroke={s} strokeWidth="1.1" strokeOpacity="0.7" />
               <path d="M 120 76 C 142 86, 142 154, 120 164 C 98 154, 98 86, 120 76" stroke={p} strokeWidth="0.8" strokeOpacity="0.5" />
             </g>
             {[0, 1, 2, 3].map((i) => (
-              <circle key={i} r="3.2" fill={i % 2 ? s : p}>
-                <animateMotion
-                  dur={`${5 + i * 1.4}s`}
-                  repeatCount="indefinite"
-                  path={`M 120 40 C 190 60, 190 180, 120 200 C 50 180, 50 60, 120 40`}
-                  begin={`${i * 0.9}s`}
-                />
-              </circle>
+              <circle key={i} cx={120 + (i - 1.5) * 22} cy="120" r="3.2" fill={i % 2 ? s : p} />
             ))}
-            <g filter={`url(#${gid}glow)`}>
+            <g>
               <circle cx="120" cy="120" r="13" fill={`url(#${gid}core)`} />
               <circle cx="120" cy="120" r="18" fill="none" stroke={s} strokeWidth="0.8" strokeOpacity="0.6" />
             </g>
@@ -165,14 +143,12 @@ export function AgentPortrait({
                 <ellipse key={a} cx="120" cy="120" rx="86" ry="30" transform={`rotate(${a} 120 120)`} />
               ))}
             </g>
-            <g filter={`url(#${gid}glow)`}>
+            <g>
               <circle cx="120" cy="120" r="58" fill={`url(#${gid}core)`} fillOpacity="0.2" />
               <circle cx="120" cy="120" r="58" fill="none" stroke={p} strokeWidth="1.6" />
               <rect x="88" y="88" width="64" height="64" rx="6" transform="rotate(45 120 120)" fill={`url(#${gid}core)`} fillOpacity="0.9" />
               <rect x="102" y="102" width="36" height="36" rx="4" transform="rotate(45 120 120)" fill="#030409" />
-              <circle cx="120" cy="120" r="8" fill={p}>
-                <animate attributeName="r" values="8;10;8" dur="2.2s" repeatCount="indefinite" />
-              </circle>
+              <circle cx="120" cy="120" r="8" fill={p} />
             </g>
             {[0, 90, 180, 270].map((a) => {
               const rad = (a * Math.PI) / 180;
