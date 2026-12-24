@@ -63,12 +63,12 @@ export default async function ExplorePage({
     ...railPrice(listingOf(a)),
   });
 
-  const featured = [...publicAgents].sort((a, b) => b.views - a.views).slice(0, 10).map(toRail);
-  const trending = [...publicAgents].sort((a, b) => b.favorites - a.favorites).slice(0, 10).map(toRail);
+  const featured = [...publicAgents].sort((a, b) => b.views - a.views).slice(0, 6).map(toRail);
+  const trending = [...publicAgents].sort((a, b) => b.favorites - a.favorites).slice(0, 6).map(toRail);
   const recent = [...publicAgents]
     .filter((a) => a.mintedAt)
     .sort((a, b) => +new Date(b.mintedAt!) - +new Date(a.mintedAt!))
-    .slice(0, 10)
+    .slice(0, 6)
     .map(toRail);
 
   const activity = getActivity(8);
