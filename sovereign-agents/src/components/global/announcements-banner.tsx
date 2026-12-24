@@ -98,7 +98,7 @@ export function AnnouncementsBanner({ initial }: { initial?: Announcement[] }) {
               <p className="text-[13px] font-semibold text-ink">{a.title}</p>
               <p className="mt-0.5 text-xs leading-relaxed text-muted">{a.body}</p>
               {a.cta && (
-                <Link
+                <Link prefetch={false}
                   href={a.cta.href}
                   className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
                 >

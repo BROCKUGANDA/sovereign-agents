@@ -122,7 +122,7 @@ export function ExchangeSpotlight({
                 </div>
               ))}
             </div>
-            <Link
+            <Link prefetch={false}
               href="/marketplace"
               className="mt-6 flex h-11 items-center justify-center gap-2 rounded-xl border border-accent/40 bg-accent/10 text-sm font-semibold text-accent transition-all hover:bg-accent/20"
             >

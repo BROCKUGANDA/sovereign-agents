@@ -22,7 +22,7 @@ export function Trust() {
             The Provenance &amp; Trust Network underlies every pillar of the platform. If a statement cannot be
             verified against indexed transactions and signed records, it is not shown as fact.
           </p>
-          <Link href="/docs" className="group mt-7 inline-flex items-center gap-2 text-sm font-medium text-accent">
+          <Link prefetch={false} href="/docs" className="group mt-7 inline-flex items-center gap-2 text-sm font-medium text-accent">
             Read the trust methodology
             <ArrowRight className="size-4 transition-transform group-hover:translate-x-1" />
           </Link>
@@ -66,14 +66,14 @@ export function FinalCta() {
             open world — end to end, in minutes.
           </p>
           <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
-            <Link
+            <Link prefetch={false}
               href="/create"
               className="group inline-flex items-center gap-2.5 rounded-xl bg-spectrum px-8 py-4 text-[15px] font-semibold text-void shadow-[0_0_50px_-10px_rgba(46,230,168,0.8)] transition-all hover:brightness-110 active:scale-[0.98]"
             >
               Start forging
               <ArrowRight className="size-4 transition-transform group-hover:translate-x-1" />
             </Link>
-            <Link
+            <Link prefetch={false}
               href="/dashboard"
               className="rounded-xl border border-line bg-raised/50 px-8 py-4 text-[15px] font-medium text-ink backdrop-blur transition-colors hover:border-accent/40"
             >
