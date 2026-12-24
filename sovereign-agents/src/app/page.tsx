@@ -6,7 +6,7 @@ import { Destinations, ExchangeSpotlight } from "@/components/landing/destinatio
 import { Trust, FinalCta } from "@/components/landing/trust";
 import { AnnouncementsBanner } from "@/components/global/announcements-banner";
 import { db, getAnnouncements, platformStats } from "@/lib/db";
-import { getPlatformsWithStatus } from "@/lib/metaverse/status";
+import { getPlatformsWithStatusFast } from "@/lib/metaverse/status";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +14,7 @@ export default async function Home() {
   const stats = platformStats();
   const agents = db.agents.filter((a) => a.status !== "draft").slice(0, 8);
   const creators = db.creators;
-  const platforms = await getPlatformsWithStatus();
+  const platforms = getPlatformsWithStatusFast();
   const announcements = getAnnouncements(true).slice(0, 3);
   const topSales = db.activity
     .filter((a) => a.type === "sale" && a.agentId)

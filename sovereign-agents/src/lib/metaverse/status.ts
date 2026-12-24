@@ -90,3 +90,29 @@ export async function getPlatformsWithStatus(force = false): Promise<Platform[]>
     };
   });
 }
+
+/**
+ * Non-blocking variant for server-rendered pages: returns cached probes
+ * immediately and warms stale statuses in the background. Keeps TTFB low on a
+ * cold cache without fabricating live values.
+ */
+export function getPlatformsWithStatusFast(): Platform[] {
+  const platforms = getPlatforms();
+  const now = Date.now();
+  const cache = g.__SA_ADAPTER_STATUS__ ?? {};
+  const stale = platforms.some((p) => {
+    const c = cache[p.id];
+    return !c || now - c.at >= STATUS_TTL_MS;
+  });
+  if (stale) void getAdapterStatuses().catch(() => {});
+  return platforms.map((p) => {
+    const cached = cache[p.id];
+    if (!cached) return p;
+    const next = { ...p, live: cached.data };
+    return {
+      ...next,
+      status: platformStatus(next),
+      latencyMs: cached.data.authenticated ? cached.data.latencyMs : 0,
+    };
+  });
+}

@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import dynamic from "next/dynamic";
 import { Bell, Check, ChevronDown, Clock, Copy, LogOut, ExternalLink, Settings, Wallet as WalletIcon } from "lucide-react";
+import { useLazyComponent } from "@/lib/use-lazy-component";
 import { useWallet } from "@/stores/wallet";
 import { CHAINS, chainById } from "@/lib/catalog";
 import { EVM_NETWORKS, networkByChainId } from "@/lib/networks";
@@ -15,9 +15,9 @@ import { cn } from "@/lib/utils";
 import type { AppNotification } from "@/lib/types";
 import { TimeAgo } from "@/components/ui/time";
 
-const ConnectModal = dynamic(() => import("./connect-modal").then((m) => m.ConnectModal), { ssr: false });
-const TxHistoryModal = dynamic(() => import("./tx-history").then((m) => m.TxHistoryModal), { ssr: false });
-const BalanceBreakdownModal = dynamic(() => import("./balance-breakdown").then((m) => m.BalanceBreakdownModal), { ssr: false });
+const loadConnectModal = () => import("./connect-modal").then((m) => m.ConnectModal);
+const loadTxHistoryModal = () => import("./tx-history").then((m) => m.TxHistoryModal);
+const loadBalanceModal = () => import("./balance-breakdown").then((m) => m.BalanceBreakdownModal);
 
 /* ── Network switcher ── */
 
@@ -314,6 +314,9 @@ export function WalletControls() {
   const [connectOpen, setConnectOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [balanceOpen, setBalanceOpen] = useState(false);
+  const ConnectModal = useLazyComponent(connectOpen, loadConnectModal);
+  const TxHistoryModal = useLazyComponent(historyOpen, loadTxHistoryModal);
+  const BalanceBreakdownModal = useLazyComponent(balanceOpen, loadBalanceModal);
   return (
     <>
       <div className="flex items-center gap-2.5">
@@ -353,9 +356,9 @@ export function WalletControls() {
           </>
         )}
       </div>
-      {connectOpen && <ConnectModal open={connectOpen} onClose={() => setConnectOpen(false)} />}
-      {historyOpen && <TxHistoryModal open={historyOpen} onClose={() => setHistoryOpen(false)} />}
-      {balanceOpen && <BalanceBreakdownModal open={balanceOpen} onClose={() => setBalanceOpen(false)} />}
+      {connectOpen && ConnectModal && <ConnectModal open={connectOpen} onClose={() => setConnectOpen(false)} />}
+      {historyOpen && TxHistoryModal && <TxHistoryModal open={historyOpen} onClose={() => setHistoryOpen(false)} />}
+      {balanceOpen && BalanceBreakdownModal && <BalanceBreakdownModal open={balanceOpen} onClose={() => setBalanceOpen(false)} />}
     </>
   );
 }

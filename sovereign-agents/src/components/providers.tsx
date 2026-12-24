@@ -3,9 +3,9 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import dynamic from "next/dynamic";
 import { ToastProvider } from "@/components/ui/toast";
 import type { TxRequest } from "@/components/wallet/tx-flow";
+import { useLazyComponent } from "@/lib/use-lazy-component";
 import { useWallet } from "@/stores/wallet";
 import { usePrefs, type ThemeMode } from "@/stores/prefs";
 import { useUi } from "@/stores/ui";
@@ -15,10 +15,10 @@ import { RouteProgress } from "@/components/global/route-progress";
 import { OfflineBanner } from "@/components/global/offline-banner";
 import { usePrices } from "@/stores/prices";
 
-/** Wallet/tx/command overlays are loaded on demand — they are never needed for initial paint. */
-const TransactionFlow = dynamic(() => import("@/components/wallet/tx-flow").then((m) => m.TransactionFlow), { ssr: false });
-const CommandPalette = dynamic(() => import("@/components/global/command-palette").then((m) => m.CommandPalette), { ssr: false });
-const ShortcutsOverlay = dynamic(() => import("@/components/global/keyboard-shortcuts").then((m) => m.ShortcutsOverlay), { ssr: false });
+/** Wallet/tx/command overlays are loaded on demand — never in the initial route graph. */
+const loadTxFlow = () => import("@/components/wallet/tx-flow").then((m) => m.TransactionFlow);
+const loadPalette = () => import("@/components/global/command-palette").then((m) => m.CommandPalette);
+const loadShortcuts = () => import("@/components/global/keyboard-shortcuts").then((m) => m.ShortcutsOverlay);
 
 const TxCtx = createContext<{ runTx: (req: TxRequest) => void }>({ runTx: () => {} });
 export const useTx = () => useContext(TxCtx);
@@ -46,6 +46,9 @@ function InnerProviders({ children }: { children: ReactNode }) {
   const runTx = useCallback((req: TxRequest) => setRequest(req), []);
   const paletteOpen = useUi((s) => s.paletteOpen);
   const shortcutsOpen = useUi((s) => s.shortcutsOpen);
+  const TransactionFlow = useLazyComponent(!!request, loadTxFlow);
+  const CommandPalette = useLazyComponent(paletteOpen, loadPalette);
+  const ShortcutsOverlay = useLazyComponent(shortcutsOpen, loadShortcuts);
 
   useEffect(() => {
     // Rehydrate persisted stores AFTER first client render so SSR HTML matches.
@@ -169,9 +172,9 @@ function InnerProviders({ children }: { children: ReactNode }) {
       <TxCtx.Provider value={{ runTx }}>
         <RouteProgress />
         {children}
-        {request && <TransactionFlow request={request} setRequest={setRequest} />}
-        {paletteOpen && <CommandPalette />}
-        {shortcutsOpen && <ShortcutsOverlay />}
+        {request && TransactionFlow && <TransactionFlow request={request} setRequest={setRequest} />}
+        {paletteOpen && CommandPalette && <CommandPalette />}
+        {shortcutsOpen && ShortcutsOverlay && <ShortcutsOverlay />}
         <CookieConsent />
         <BackToTop />
         <OfflineBanner />
