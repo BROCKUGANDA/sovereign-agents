@@ -27,6 +27,12 @@ export async function GET(req: Request) {
       { status: 400, headers: { "Cache-Control": "no-store" } }
     );
   }
+  if (networkParam && requested && !requested.alchemyHost) {
+    return NextResponse.json(
+      { error: "Unsupported network", detail: `${requested.name} has no Alchemy NFT API endpoint; on-chain reads use the JSON-RPC proxy at /api/rpc/${requested.key}.` },
+      { status: 400, headers: { "Cache-Control": "no-store" } }
+    );
+  }
   const targets = networkParam
     ? [requested].filter((n): n is (typeof NETWORKS)[number] => !!n)
     : NETWORKS.filter((n) => n.alchemyHost && n.vm !== "cairo");

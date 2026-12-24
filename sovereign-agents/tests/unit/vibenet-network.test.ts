@@ -3,6 +3,7 @@ import { DEPLOY_TARGETS, EVM_NETWORKS, NETWORKS, networkByChainId, networkByKey 
 import { networkRpcSource, rpcUrlForNetwork } from "../../src/lib/markets";
 import { getNetworkCtx } from "../../src/lib/chain/server";
 import * as rpcNetworkRoute from "../../src/app/api/rpc/[network]/route";
+import { OWNER, OWNER_ACCOUNT } from "../helpers";
 
 const prevKey = process.env.ALCHEMY_API_KEY;
 const prevOverride = process.env.RPC_URL_BASE_VIBENET;
@@ -82,5 +83,67 @@ describe("Base Vibenet network registry entry", () => {
     );
     expect(reject.status).toBe(403);
     await reject.text();
+  });
+});
+
+describe("external primary chain (Base Vibenet) and non-Alchemy networks", () => {
+  const ENV = ["CHAIN_ID", "NEXT_PUBLIC_CHAIN_ID", "RPC_URL", "NEXT_PUBLIC_RPC_URL"];
+  const saved: Record<string, string | undefined> = {};
+
+  beforeEach(() => {
+    for (const k of ENV) saved[k] = process.env[k];
+    process.env.CHAIN_ID = "84538453";
+    process.env.NEXT_PUBLIC_CHAIN_ID = "84538453";
+    process.env.RPC_URL = "https://rpc.vibes.base.org";
+    process.env.NEXT_PUBLIC_RPC_URL = "/api/rpc";
+  });
+
+  afterEach(() => {
+    for (const k of ENV) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+  });
+
+  test("devnet has no RPC endpoint when the primary chain is not the devnet", () => {
+    expect(rpcUrlForNetwork("devnet")).toBeNull();
+    expect(getNetworkCtx("devnet")).toBeNull();
+    expect(rpcUrlForNetwork("base-vibenet")).toBe("https://rpc.vibes.base.org");
+    expect(getNetworkCtx("base-vibenet")?.chainId).toBe(84538453);
+  });
+
+  test("devnet resolves the local RPC when the primary chain is the devnet", () => {
+    process.env.CHAIN_ID = "31337";
+    process.env.NEXT_PUBLIC_CHAIN_ID = "31337";
+    process.env.RPC_URL = "http://127.0.0.1:8545";
+    expect(rpcUrlForNetwork("devnet")).toBe("http://127.0.0.1:8545");
+    expect(getNetworkCtx("devnet")?.chainId).toBe(31337);
+  });
+
+  test("wallet balance route refuses a network with no RPC instead of reading another chain", async () => {
+    const { resetDb } = await import("../../src/lib/db");
+    const { loginWith } = await import("../helpers");
+    const balanceRoute = await import("../../src/app/api/wallet/balance/route");
+    resetDb();
+    const cookie = await loginWith(OWNER_ACCOUNT);
+    const res = await balanceRoute.GET(
+      new Request("http://localhost:3000/api/wallet/balance?network=devnet", { headers: { cookie } })
+    );
+    expect(res.status).toBe(503);
+    const j = await res.json();
+    expect(j.chainOk).toBe(false);
+    expect(j.balanceEth).toBeNull();
+    expect(j.error).toContain("Sovereign Devnet");
+  });
+
+  test("wallet nfts route explains that a public-RPC network has no Alchemy NFT API", async () => {
+    const nftsRoute = await import("../../src/app/api/wallet/nfts/route");
+    const res = await nftsRoute.GET(
+      new Request("http://localhost:3000/api/wallet/nfts?address=" + OWNER + "&network=base-vibenet")
+    );
+    expect(res.status).toBe(400);
+    const j = await res.json();
+    expect(j.detail).toContain("Alchemy NFT API");
+    expect(j.detail).toContain("/api/rpc/base-vibenet");
   });
 });

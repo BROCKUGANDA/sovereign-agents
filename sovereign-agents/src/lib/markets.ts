@@ -48,6 +48,12 @@ export function rpcUrlForNetwork(key: string): string | null {
   }
   if (net.publicRpc) return net.publicRpc;
   if (!net.alchemyHost) {
+    if (net.key === "devnet") {
+      // The local devnet node only exists when the deployment's primary chain is the devnet;
+      // in external mode RPC_URL points at another network and must not be used for devnet.
+      const primaryId = Number(process.env.CHAIN_ID ?? process.env.NEXT_PUBLIC_CHAIN_ID ?? 31337);
+      if (primaryId !== 31337) return null;
+    }
     const url = process.env.RPC_URL || process.env.NEXT_PUBLIC_RPC_URL;
     // The browser-facing default `/api/rpc` is not a node URL; server code needs the real RPC.
     if (url && url.startsWith("http")) return url;

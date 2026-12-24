@@ -41,6 +41,21 @@ export async function GET(req: Request) {
     );
   }
   const ctx = targetNet ? getNetworkCtx(targetNet.key) : null;
+  if (targetNet && !ctx) {
+    return NextResponse.json(
+      {
+        balanceEth: null,
+        chainOk: false,
+        blockNumber: null,
+        symbol: targetNet.symbol,
+        network: { key: targetNet.key, chainId: targetNet.chainId, name: targetNet.name },
+        usd: null,
+        priceUsd: null,
+        error: `No RPC endpoint configured for ${targetNet.name}`,
+      },
+      { status: 503, headers: { "Cache-Control": "no-store" } }
+    );
+  }
   const client = ctx ? getPublicClient(ctx) : getPublicClient();
   let balanceEth: number | null = null;
   let chainOk = false;
