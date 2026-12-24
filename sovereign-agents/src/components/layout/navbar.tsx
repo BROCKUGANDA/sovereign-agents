@@ -201,7 +201,7 @@ export function Navbar() {
                         >
                           {section.children!.map((child) => (
                             <Link
-                              key={child.href + child.label}
+                              prefetch={false} key={child.href + child.label}
                               href={child.href}
                               role="menuitem"
                               className="block rounded-xl px-3.5 py-2.5 transition-colors hover:bg-accent/8 hover:bg-raised/60"
@@ -215,7 +215,7 @@ export function Navbar() {
                     </>
                   ) : (
                     <Link
-                      href={section.href}
+                      prefetch={false} href={section.href}
                       className={cn(
                         "relative whitespace-nowrap rounded-xl px-2.5 py-2 text-[13px] font-medium transition-colors",
                         active ? "text-ink" : "text-muted hover:text-ink"
@@ -243,7 +243,7 @@ export function Navbar() {
               <ThemeToggle />
             </div>
             <Link
-              href="/create"
+              prefetch={false} href="/create"
               className="hidden h-10 items-center gap-2 whitespace-nowrap rounded-xl border border-violet/40 bg-violet/10 px-3.5 text-[13px] font-medium text-ink transition-all hover:border-violet/60 hover:shadow-[0_0_22px_-6px_rgba(143,123,255,0.6)] md:inline-flex"
             >
               <Sparkles className="size-3.5 text-violet" aria-hidden="true" />
@@ -284,7 +284,7 @@ export function Navbar() {
                     .map((item) => (
                       <li key={item.label}>
                         <Link
-                          href={item.href}
+                          prefetch={false} href={item.href}
                           className="block border-b border-line/60 py-3.5 font-display text-xl font-semibold tracking-tight text-ink transition-colors hover:text-accent"
                         >
                           {item.label}

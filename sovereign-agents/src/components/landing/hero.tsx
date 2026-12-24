@@ -74,6 +74,7 @@ export function Hero({ stats }: { stats: { agents: number; volumeEth: number; de
           <div className="mt-10 flex flex-wrap items-center gap-4">
             <Link
               href="/create"
+              prefetch={false}
               className="group inline-flex h-13 items-center gap-2.5 rounded-xl bg-spectrum px-7 py-4 text-[15px] font-semibold text-void shadow-[0_0_44px_-10px_rgba(46,230,168,0.8)] transition-all hover:brightness-110 active:scale-[0.98]"
             >
               <Sparkles className="size-4" />
@@ -82,6 +83,7 @@ export function Hero({ stats }: { stats: { agents: number; volumeEth: number; de
             </Link>
             <Link
               href="/marketplace"
+              prefetch={false}
               className="inline-flex items-center gap-2.5 rounded-xl border border-line bg-raised/50 px-7 py-4 text-[15px] font-medium text-ink backdrop-blur transition-all hover:border-accent/40 hover:shadow-[0_0_30px_-10px_rgba(46,230,168,0.5)]"
             >
               <Globe2 className="size-4 text-accent" />

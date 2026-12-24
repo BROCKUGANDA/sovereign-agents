@@ -89,7 +89,7 @@ export function Footer() {
               <ul className="space-y-2.5">
                 {col.links.map((l) => (
                   <li key={l.label}>
-                    <Link href={l.href} className="text-[13px] text-muted transition-colors hover:text-ink">
+                    <Link prefetch={false} href={l.href} className="text-[13px] text-muted transition-colors hover:text-ink">
                       {l.label}
                     </Link>
                   </li>

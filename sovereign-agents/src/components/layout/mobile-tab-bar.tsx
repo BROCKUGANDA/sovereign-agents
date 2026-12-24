@@ -33,6 +33,7 @@ export function MobileTabBar() {
             <li key={tab.href} className="flex-1">
               <Link
                 href={tab.href}
+                prefetch={false}
                 aria-current={active ? "page" : undefined}
                 className={cn(
                   "flex min-h-[60px] flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 transition-colors",
