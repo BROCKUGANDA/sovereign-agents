@@ -9,6 +9,7 @@ import { CHAINS, chainById } from "@/lib/catalog";
 import { EVM_NETWORKS, networkByChainId } from "@/lib/networks";
 import { PUBLIC_RPC_PATHS } from "@/lib/chain/public-config";
 import { Identicon } from "@/components/ui/address";
+import { providerLabel } from "@/lib/chain/wallets";
 import { NetworkLogo } from "@/components/ui/network-logo";
 import { truncateAddress } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -261,7 +262,7 @@ export function AccountMenu() {
                   <p className="truncate font-mono text-xs text-ink">{truncateAddress(address, 6)}</p>
                   <p className="micro !text-[8px] mt-0.5 flex items-center gap-1.5">
                     <NetworkLogo chainId={chainId} size={10} />
-                    {networkByChainId(chainId)?.name ?? chainById(chainId).name} · {provider ?? "wallet"}
+                    {networkByChainId(chainId)?.name ?? chainById(chainId).name} · {providerLabel(provider)}
                   </p>
                 </div>
               </div>

@@ -41,7 +41,7 @@ All routes under `/api` (JSON, `Cache-Control: no-store`):
 - **Health/meta**: `GET /api/health`, `GET /api/metrics`, `GET /api/openapi`, `GET /api/platform/config`, `PATCH /api/platform/config`
 - **Chain**: `GET /api/chain`, `POST /api/rpc` (JSON-RPC allowlist), `GET /api/sample-asset`, `GET|HEAD /api/ipfs/[cid]`, `GET /api/metaverse/adapters`, `POST /api/platform/mint-pause`, `GET /api/agents/[id]/metadata`, `GET|POST /api/agents/[id]/assets`, `GET|PUT /api/agents/[id]/assets-state`
 - **Admin roles**: `GET|POST|DELETE /api/admin/roles`
-- **Wallet/auth**: `GET /api/wallet/nonce`, `POST|DELETE /api/wallet/connect`, `POST /api/wallet/disconnect`, `POST /api/wallet/chain`, `GET /api/wallet/balance`
+- **Wallet/auth**: `GET /api/wallet/nonce`, `POST|DELETE /api/wallet/connect` (providers: `browser`, `devnet`, `metamask`, `coinbase`, `base-account`, `walletconnect`, `eip6963:<rdns>`, `injected`), `POST /api/wallet/disconnect`, `POST /api/wallet/chain`, `GET /api/wallet/balance`
 - **Agents**: `GET|POST /api/agents`, `GET|PATCH /api/agents/[id]`, `GET|PUT /api/agents/[id]/memory`, `GET|POST|PATCH /api/agents/[id]/permissions`
 - **Marketplace**: `GET|POST /api/marketplace/listings`, `GET|POST|DELETE /api/marketplace/listings/[id]`, `GET|POST /api/marketplace/bundles`, `GET|POST /api/marketplace/bundles/[id]`, `GET|POST /api/marketplace/equipment`, `GET|POST /api/marketplace/equipment/[id]`, `GET|POST|PATCH /api/offers`
 - **Reputation & telemetry**: `GET /api/reputation`, `GET /api/reputation/[agentId]`, `POST /api/otlp/v1/traces`, `GET /api/otlp/status`
@@ -56,10 +56,10 @@ All routes under `/api` (JSON, `Cache-Control: no-store`):
 
 ### Security
 
-- Wallet sign-in with a one-time server nonce (Redis-backed, single-use) and EIP-191 signature verification (`viem`); browser wallets use wagmi (injected), and the devnet connector signs with public Anvil test keys inside the browser. No unverified/simulated provider is accepted.
+- Wallet sign-in with a one-time server nonce (Redis-backed, single-use) and EIP-191 signature verification (`viem`; smart-account ERC-1271 / ERC-6492 signatures are verified through `publicClient.verifyMessage`). Browser wallets use wagmi connectors: MetaMask, Coinbase Wallet, Base Account, WalletConnect (when `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` is set), every EIP-6963 announced extension wallet (Rabby, Phantom, Trust, Brave, OKX, Zerion, Rainbow…) and a plain injected fallback; the devnet connector signs with public Anvil test keys inside the browser. No unverified/simulated provider is accepted.
 - HttpOnly, SameSite=Lax, HMAC-SHA256 signed session cookies (`sa_session`, 12h TTL). API routes resolve the acting wallet only from the signed cookie.
 - CSRF origin enforcement, per-IP sliding-window rate limits, payload caps, WAF-lite pattern blocking, RFC 7807 problem+json errors, request-id tracing (`src/proxy.ts`).
-- Strict CSP, HSTS, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, COOP/CORP (`next.config.ts`).
+- Strict CSP (including the MetaMask / Coinbase Wallet / Base Account / WalletConnect SDK origins), HSTS, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy: same-origin-allow-popups` (required by the Coinbase/Base popup SDKs), `Cross-Origin-Resource-Policy: same-origin` (`next.config.ts`).
 - Role/ownership checks on every mutating API route; admin actions are written to the audit log.
 
 ### On-chain layer
@@ -108,6 +108,7 @@ Roles: `owner` (default for `SOVEREIGN_ADMIN_ADDRESS`), `admin`, `operator`, `vi
 | Variable | Required | Description |
 |---|---|---|
 | `NEXT_PUBLIC_SITE_URL` | no | Canonical origin. Defaults to `https://agents.aiazimara.com`. |
+| `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` | optional | WalletConnect Cloud project id (https://cloud.reown.com). When set, WalletConnect is offered in the Connect modal and opens the Reown AppKit QR modal; without it the other wallet connectors still work. |
 | `SESSION_SECRET` | recommended | HMAC key for session cookies (min 16 chars). Falls back to a per-process random key. |
 | `SOVEREIGN_DATA_DIR` | no | Directory for the local JSON mirror of the data store. Defaults to `./.data`. |
 | `DATABASE_URL` | for Postgres | PostgreSQL connection string (Render Postgres). Falls back to JSON file store if unset. |

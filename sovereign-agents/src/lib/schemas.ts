@@ -10,7 +10,12 @@ const txHash = z.string().regex(/^0x[0-9a-fA-F]{64}$/, "must be a 32-byte 0x-pre
 export const walletConnectSchema = z.object({
   address,
   chainId: z.number().int().positive().optional(),
-  provider: z.enum(["browser", "devnet"]).optional(),
+  // Wallet family, optionally scoped with a connector reverse-DNS name (e.g. "eip6963:io.rabby")
+  provider: z
+    .string()
+    .regex(/^(browser|devnet|metamask|coinbase|base-account|walletconnect|eip6963|injected)(:[a-z0-9.-]+){0,1}$/i, "unsupported wallet provider")
+    .max(120)
+    .optional(),
   nonce: z.string().min(8).max(128),
   message: z.string().min(20).max(4000),
   signature: z.string().regex(/^0x[0-9a-fA-F]+$/, "must be a hex signature"),

@@ -49,16 +49,25 @@ async function contracts() {
 
 /* ── wallet connection ─────────────────────────────── */
 
+/**
+ * Connect through an explicit wagmi connector (MetaMask, Coinbase Wallet,
+ * Base Account, WalletConnect, an EIP-6963 wallet or the injected fallback).
+ */
+export async function connectWalletConnector(config: Config, connector: (typeof config.connectors)[number]): Promise<string> {
+  // An external wallet must not leave a devnet account auto-reconnecting.
+  setPersistedDevnet(null);
+  if (getConnection(config).isConnected) await wagmiDisconnect(config).catch(() => {});
+  const res = await wagmiConnect(config, { connector, chainId: PUBLIC_CHAIN.chainId });
+  if (res.accounts.length === 0) throw new Error("Wallet returned no account");
+  return res.accounts[0];
+}
+
+/** Connect with the first plain injected wallet (fallback when no EIP-6963 wallet is announced). */
 export async function connectBrowserWallet(config: Config): Promise<string> {
   const connectors = config.connectors;
   const injected = connectors.find((c: { type: string }) => c.type === "injected");
   if (!injected) throw new Error("No injected wallet available — install MetaMask or another EVM wallet");
-  // An injected wallet must not leave a devnet account auto-reconnecting.
-  setPersistedDevnet(null);
-  if (getConnection(config).isConnected) await wagmiDisconnect(config).catch(() => {});
-  const res = await wagmiConnect(config, { connector: injected, chainId: PUBLIC_CHAIN.chainId });
-  if (res.accounts.length === 0) throw new Error("Wallet returned no account");
-  return res.accounts[0];
+  return connectWalletConnector(config, injected);
 }
 
 export async function connectDevnetAccount(config: Config, address: string): Promise<string> {

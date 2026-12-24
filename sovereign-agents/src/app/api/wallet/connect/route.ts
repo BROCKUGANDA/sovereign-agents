@@ -5,11 +5,48 @@ import { jsonProblem, requireAddress } from "@/lib/api-utils";
 import { parseWithSchema } from "@/lib/api-utils";
 import { walletConnectSchema } from "@/lib/schemas";
 import { buildSignInMessage, consumeNonceShared, createSessionToken, sessionCookie } from "@/lib/session";
+import { getPublicClient } from "@/lib/chain/server";
 
 export const dynamic = "force-dynamic";
 
-/** Wallets that can sign a message: injected browser wallets and the Anvil devnet account connector. */
-const PROVIDERS = ["browser", "devnet"] as const;
+/**
+ * Wallets that can sign a message: the wagmi browser connectors
+ * (MetaMask, Coinbase Wallet, Base Account, WalletConnect, EIP-6963 wallets,
+ * plain injected wallets) and the Anvil devnet account connector.
+ * EIP-6963 wallets are recorded as `eip6963:<reverse-dns>` (e.g. eip6963:io.rabby).
+ */
+const PROVIDERS = ["browser", "devnet", "metamask", "coinbase", "base-account", "walletconnect", "eip6963", "injected"] as const;
+
+function normalizeProvider(input: unknown): string {
+  if (typeof input !== "string") return "browser";
+  const raw = input.trim().toLowerCase();
+  const [family, ...rest] = raw.split(":");
+  if (!(PROVIDERS as readonly string[]).includes(family)) return "browser";
+  const scope = rest.join(":").replace(/[^a-z0-9.-]/g, "");
+  return scope && family === "eip6963" ? `${family}:${scope}` : family;
+}
+
+/**
+ * Verify an EIP-191 signature for an EOA or a smart contract account.
+ *  - Pure ECDSA recovery works for every EOA and needs no network.
+ *  - For smart accounts (Base Account / Coinbase Smart Wallet, ERC-1271 or an
+ *    undeployed ERC-6492 account) the signature is verified through
+ *    `publicClient.verifyMessage` when an RPC is configured.
+ */
+async function verifySignature(address: `0x${string}`, message: string, signature: `0x${string}`): Promise<boolean> {
+  try {
+    if (await verifyMessage({ address, message, signature })) return true;
+  } catch {
+    /* fall through to the on-chain verifier */
+  }
+  const client = getPublicClient();
+  if (!client) return false;
+  try {
+    return await client.verifyMessage({ address, message, signature });
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Create a wallet session.
@@ -31,7 +68,7 @@ export async function POST(req: Request) {
   if (!Number.isFinite(chainId) || chainId <= 0) {
     return jsonProblem(400, "Invalid chain", "chainId must be a positive integer");
   }
-  const provider = typeof body.provider === "string" && (PROVIDERS as readonly string[]).includes(body.provider) ? body.provider : "browser";
+  const provider = normalizeProvider(body.provider);
 
   const nonce = body.nonce;
   const signature = body.signature;
@@ -56,16 +93,8 @@ export async function POST(req: Request) {
   if (!message.includes(`Nonce: ${nonce}`)) {
     return jsonProblem(400, "Invalid message", "The signed message does not contain the issued nonce");
   }
-  try {
-    const valid = await verifyMessage({
-      address: addr.address as `0x${string}`,
-      message,
-      signature: signature as `0x${string}`,
-    });
-    if (!valid) return jsonProblem(401, "Invalid signature", "The wallet signature does not match the address");
-  } catch {
-    return jsonProblem(401, "Invalid signature", "The signature could not be verified");
-  }
+  const valid = await verifySignature(addr.address as `0x${string}`, message, signature as `0x${string}`);
+  if (!valid) return jsonProblem(401, "Invalid signature", "The wallet signature does not match the address");
 
   const legacySession = connectWallet(addr.address, chainId, provider, false);
   const { token } = createSessionToken({ address: addr.address, chainId, provider, simulated: false });

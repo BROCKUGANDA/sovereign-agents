@@ -1,50 +1,48 @@
 "use client";
 
-import { Wallet, FlaskConical, ChevronRight, ShieldCheck, Radio } from "lucide-react";
-import { useState } from "react";
+import { Wallet, FlaskConical, ChevronRight, ShieldCheck, Radio, ExternalLink, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useWallet } from "@/stores/wallet";
 import { Modal } from "@/components/ui/modal";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/components/ui/toast";
-import { getWagmiConfig, getDevnetAddress, setDevnetAddress } from "@/lib/chain/wagmi";
-import { connectBrowserWallet, connectDevnetAccount, disconnectWallet as wagmiDisconnect, signSiweMessage } from "@/lib/chain/client-tx";
-import { DEVNET_ACCOUNTS } from "@/lib/chain/devnet";
-import { PUBLIC_CHAIN, IS_DEVNET } from "@/lib/chain/public-config";
+import { ensureConnectorDiscovery, getWagmiConfig, getDevnetAddress, setDevnetAddress } from "@/lib/chain/wagmi";
+import {
+  connectDevnetAccount,
+  connectWalletConnector,
+  disconnectWallet as wagmiDisconnect,
+  signSiweMessage,
+} from "@/lib/chain/client-tx";
+import { IS_DEVNET, PUBLIC_CHAIN } from "@/lib/chain/public-config";
+import {
+  KNOWN_WALLETS,
+  resolveWalletOptions,
+  type ConnectorLike,
+  type WalletOption,
+} from "@/lib/chain/wallets";
 import type { Config } from "wagmi";
 
-const WALLETS = [
-  {
-    id: "browser",
-    name: "Browser Wallet",
-    desc: "Connect an injected EVM wallet (MetaMask, Rabby…) with a signed SIWE message",
-    icon: Wallet,
-    tone: "text-violet",
-    badge: "recommended",
-  },
-] as const;
-
-type WalletOption = {
-  id: string;
-  name: string;
-  desc: string;
-  icon: typeof Wallet;
-  tone: string;
-  badge?: string;
-  address?: string;
-};
-
-function devnetOptions(): WalletOption[] {
-  if (!IS_DEVNET) return [];
-  return DEVNET_ACCOUNTS.map((a) => ({
-    id: `devnet:${a.address}`,
-    name: a.label.split("·")[0].trim(),
-    desc: `${a.label.split("·")[1]?.trim() ?? "Test account"} · ${a.address.slice(0, 10)}…${a.address.slice(-4)}`,
-    icon: FlaskConical,
-    tone: "text-gold",
-    badge: "devnet",
-    address: a.address,
-  }));
+function WalletLogo({ opt, size = 28 }: { opt: WalletOption; size?: number }) {
+  const [broken, setBroken] = useState(false);
+  if (opt.logo && !broken) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={opt.logo}
+        alt=""
+        width={size}
+        height={size}
+        onError={() => setBroken(true)}
+        className="size-7 rounded-lg object-contain"
+        style={{ width: size, height: size }}
+      />
+    );
+  }
+  return opt.address ? <FlaskConical className="size-[18px]" aria-hidden /> : <Wallet className="size-[18px]" aria-hidden />;
 }
+
+const badgeTone = (b?: WalletOption["badge"]) =>
+  b === "devnet" ? "gold" : b === "qr" ? "cyan" : b === "detected" ? "accent" : "cyan";
 
 export function ConnectModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const connect = useWallet((s) => s.connect);
@@ -52,6 +50,39 @@ export function ConnectModal({ open, onClose }: { open: boolean; onClose: () => 
   const { toast } = useToast();
 
   const config = getWagmiConfig() as Config;
+
+  // EIP-6963 providers can announce asynchronously after page load; track the
+  // wagmi connector list and the announcement event through an external store.
+  const subscribe = useCallback(
+    (onChange: () => void) => {
+      if (typeof window === "undefined") return () => {};
+      const unsubscribe = config._internal.connectors.subscribe(() => onChange());
+      const onAnnounce = () => onChange();
+      window.addEventListener("eip6963:announceProvider", onAnnounce);
+      return () => {
+        unsubscribe();
+        window.removeEventListener("eip6963:announceProvider", onAnnounce);
+      };
+    },
+    [config]
+  );
+  const connectors = useSyncExternalStore(
+    subscribe,
+    () => config.connectors,
+    () => config.connectors
+  );
+  const options = useMemo(
+    () =>
+      resolveWalletOptions(connectors as unknown as ConnectorLike[], {
+        isDevnet: IS_DEVNET,
+        hasInjected: typeof window !== "undefined" && !!(window as unknown as { ethereum?: unknown }).ethereum,
+      }),
+    [connectors]
+  );
+
+  useEffect(() => {
+    if (open) ensureConnectorDiscovery(config);
+  }, [open, config]);
 
   /** Common: request a nonce, sign with the connected wagmi account, create session. */
   const completeSession = async (address: string, provider: string) => {
@@ -64,21 +95,22 @@ export function ConnectModal({ open, onClose }: { open: boolean; onClose: () => 
   };
 
   const handleConnect = async (opt: WalletOption) => {
-    setPending(opt.id);
+    if (opt.installUrl && !opt.connector) {
+      window.open(opt.installUrl, "_blank", "noopener,noreferrer");
+      return;
+    }
+    setPending(opt.key);
     try {
       let address: string;
-      let provider: string;
-      if (opt.id === "browser") {
-        address = await connectBrowserWallet(config);
-        provider = "browser";
-      } else if (opt.address) {
+      if (opt.address) {
         address = await connectDevnetAccount(config, opt.address);
         setDevnetAddress(opt.address);
-        provider = "devnet";
+      } else if (opt.connector) {
+        address = await connectWalletConnector(config, opt.connector as never);
       } else {
-        throw new Error("Unknown wallet option");
+        throw new Error(`${opt.name} is not detected in this browser`);
       }
-      await completeSession(address, provider);
+      await completeSession(address, opt.provider);
       onClose();
       toast({
         kind: "success",
@@ -97,8 +129,45 @@ export function ConnectModal({ open, onClose }: { open: boolean; onClose: () => 
     }
   };
 
-  const options: WalletOption[] = [...WALLETS, ...devnetOptions()];
   const activeDevnet = IS_DEVNET ? getDevnetAddress() : null;
+  const available = options.filter((o) => o.detected);
+  const installable = options.filter((o) => !o.detected && o.installUrl);
+
+  const renderOption = (w: WalletOption) => {
+    const isPending = pending === w.key;
+    const notInstalled = !w.detected && !!w.installUrl;
+    return (
+      <button
+        key={w.key}
+        onClick={() => handleConnect(w)}
+        disabled={!!pending}
+        aria-label={`${w.name}${notInstalled ? " (not installed)" : ""}`}
+        className="group flex w-full items-center gap-4 rounded-xl border border-line bg-obsidian/50 px-4 py-3.5 text-left transition-all hover:border-accent/40 hover:bg-raised/60 disabled:opacity-50"
+      >
+        <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-line bg-raised/60">
+          {isPending ? (
+            <span className="block size-4 animate-spin rounded-full border-2 border-accent border-t-transparent" />
+          ) : (
+            <WalletLogo opt={w} />
+          )}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-2 text-sm font-semibold text-ink">
+            {w.name}
+            {w.badge && <Badge tone={badgeTone(w.badge)}>{w.badge}</Badge>}
+          </span>
+          <span className="mt-0.5 block truncate text-xs text-muted">{w.desc}</span>
+        </span>
+        {notInstalled ? (
+          <span className="flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.12em] text-faint transition-colors group-hover:text-accent">
+            Install <ExternalLink className="size-3" />
+          </span>
+        ) : (
+          <ChevronRight className="size-4 text-faint transition-transform group-hover:translate-x-0.5 group-hover:text-accent" />
+        )}
+      </button>
+    );
+  };
 
   return (
     <Modal open={open} onClose={onClose} eyebrow="Authentication" title="Connect your wallet">
@@ -109,36 +178,22 @@ export function ConnectModal({ open, onClose }: { open: boolean; onClose: () => 
           Transactions are signed by your wallet and verified on-chain before the platform records them.
         </p>
       </div>
-      <div className="space-y-2.5">
-        {options.map((w) => {
-          const Icon = w.icon;
-          const isPending = pending === w.id;
-          return (
-            <button
-              key={w.id}
-              onClick={() => handleConnect(w)}
-              disabled={!!pending}
-              className="group flex w-full items-center gap-4 rounded-xl border border-line bg-obsidian/50 px-4 py-4 text-left transition-all hover:border-accent/40 hover:bg-raised/60 disabled:opacity-50"
-            >
-              <span className={`flex size-10 items-center justify-center rounded-xl border border-line bg-raised/60 ${w.tone}`}>
-                {isPending ? (
-                  <span className="block size-4 animate-spin rounded-full border-2 border-accent border-t-transparent" />
-                ) : (
-                  <Icon className="size-[18px]" />
-                )}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-2 text-sm font-semibold text-ink">
-                  {w.name}
-                  {w.badge && <Badge tone={w.badge === "devnet" ? "gold" : "accent"}>{w.badge}</Badge>}
-                </span>
-                <span className="mt-0.5 block truncate text-xs text-muted">{w.desc}</span>
-              </span>
-              <ChevronRight className="size-4 text-faint transition-transform group-hover:translate-x-0.5 group-hover:text-accent" />
-            </button>
-          );
-        })}
-      </div>
+      {options.length === 0 ? (
+        <div className="flex items-center gap-3 rounded-xl border border-line bg-obsidian/50 px-4 py-6 text-xs text-muted">
+          <RefreshCw className="size-4 animate-spin text-accent" />
+          Detecting wallets in this browser…
+        </div>
+      ) : (
+        <>
+          <div className="space-y-2.5">{available.map(renderOption)}</div>
+          {installable.length > 0 && (
+            <div className="mt-5">
+              <p className="micro mb-2.5">Available to install</p>
+              <div className="space-y-2.5">{installable.map(renderOption)}</div>
+            </div>
+          )}
+        </>
+      )}
       {IS_DEVNET && activeDevnet && (
         <p className="mt-4 flex items-center justify-center gap-2 font-mono text-[10px] leading-relaxed text-faint">
           <Radio className="size-3 text-gold" aria-hidden />
@@ -171,4 +226,6 @@ export function ConnectButton({ className }: { className?: string }) {
   );
 }
 
+/** Catalog of known wallets (exported for docs/tests). */
+const WALLETS = KNOWN_WALLETS;
 export { WALLETS };

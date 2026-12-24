@@ -9,18 +9,62 @@ const isDev = process.env.NODE_ENV !== "production";
  *   always embed the app regardless of its parent origin; production keeps
  *   a strict allowlist.
  */
+// Wallet connector SDKs (only loaded when the Connect modal opens) talk to their own services:
+//  - MetaMask Connect EVM: relay websocket + analytics + mobile deeplink forwarder
+//  - Coinbase Wallet / Base Account: keys popup, RPC, bundler/paymaster and analytics hosts
+//  - WalletConnect / Reown AppKit: relay websocket, explorer, modal assets, secure-site frame
+// Origins match the SDK sources in node_modules and Reown's published CSP guide
+// (https://docs.reown.com/advanced/security/content-security-policy).
+const WALLET_CONNECT_SRC = [
+  "https://mm-sdk-relay.api.cx.metamask.io",
+  "wss://mm-sdk-relay.api.cx.metamask.io",
+  "https://mm-sdk-analytics.api.cx.metamask.io",
+  "https://fwd.metamask.io",
+  "https://metamask.app.link",
+  "https://keys.coinbase.com",
+  "https://rpc.wallet.coinbase.com",
+  "https://chain-proxy.wallet.coinbase.com",
+  "https://cca-lite.coinbase.com",
+  "https://as.coinbase.com",
+  "https://api.web3modal.com",
+  "https://api.web3modal.org",
+  "https://rpc.walletconnect.com",
+  "https://rpc.walletconnect.org",
+  "https://relay.walletconnect.com",
+  "https://relay.walletconnect.org",
+  "wss://relay.walletconnect.com",
+  "wss://relay.walletconnect.org",
+  "https://pulse.walletconnect.com",
+  "https://pulse.walletconnect.org",
+  "https://echo.walletconnect.com",
+  "https://echo.walletconnect.org",
+  "https://verify.walletconnect.com",
+  "https://verify.walletconnect.org",
+  "https://secure.walletconnect.com",
+  "https://secure.walletconnect.org",
+  "https://secure-mobile.walletconnect.com",
+  "https://secure-mobile.walletconnect.org",
+  "https://keys.walletconnect.com",
+  "https://keys.walletconnect.org",
+  "https://notify.walletconnect.com",
+  "https://notify.walletconnect.org",
+  "https://push.walletconnect.com",
+  "https://push.walletconnect.org",
+  "wss://www.walletlink.org",
+].join(" ");
+
 const csp = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
-  "font-src 'self' data:",
-  `connect-src 'self' blob:${isDev ? " ws: wss:" : ""}`,
+  "img-src 'self' data: blob: https://walletconnect.org https://walletconnect.com https://secure.walletconnect.com https://secure.walletconnect.org https://tokens-data.1inch.io https://tokens.1inch.io https://ipfs.io https://cdn.zerion.io",
+  "font-src 'self' data: https://fonts.reown.com",
+  `connect-src 'self' blob:${isDev ? " ws: wss:" : ""} ${WALLET_CONNECT_SRC}`,
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
-  "frame-src 'self'",
+  "frame-src 'self' https://verify.walletconnect.com https://verify.walletconnect.org https://secure.walletconnect.com https://secure.walletconnect.org",
   "manifest-src 'self'",
   "media-src 'self' blob:",
   isDev ? "frame-ancestors *" : "frame-ancestors 'self'",
@@ -62,7 +106,10 @@ const securityHeaders = [
       "interest-cohort=()",
     ].join(", "),
   },
-  { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+  // Wallet popups (Coinbase Wallet / Base Account keys.coinbase.com, WalletConnect
+  // secure site) need the opener reference to survive; the SDKs reject
+  // `same-origin`. Reown's CSP guide recommends `same-origin-allow-popups`.
+  { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
   { key: "Cross-Origin-Resource-Policy", value: "same-origin" },
   { key: "X-DNS-Prefetch-Control", value: "on" },
   { key: "X-Permitted-Cross-Domain-Policies", value: "none" },

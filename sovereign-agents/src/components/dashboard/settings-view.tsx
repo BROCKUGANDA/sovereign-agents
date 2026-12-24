@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea, Toggle } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { AddressChip, Identicon } from "@/components/ui/address";
+import { providerLabel } from "@/lib/chain/wallets";
 import { A11yPanel } from "@/components/dashboard/a11y-panel";
 import { ApiKeysPanel } from "@/components/dashboard/api-keys";
 
@@ -178,7 +179,11 @@ export function SettingsView() {
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-mono text-sm text-ink">{address ?? "No wallet connected"}</span>
                 <Badge tone="accent">primary</Badge>
-                {provider && <Badge tone="neutral">{provider}</Badge>}
+                {provider && (
+                  <Badge tone="neutral" title={provider}>
+                    {providerLabel(provider)}
+                  </Badge>
+                )}
               </div>
               <p className="mt-1 text-xs text-faint">
                 {address ? "Signs transactions, holds agents and receives royalties." : "Connect a wallet from the top bar to link your on-chain identity."}
@@ -217,7 +222,7 @@ export function SettingsView() {
                 Current session
               </div>
               <p className="mt-1.5 font-mono text-xs text-faint">
-                {provider ? provider : "no provider"} · chain {chainId} · started this visit
+                {provider ? providerLabel(provider) : "no provider"} · chain {chainId} · started this visit
               </p>
             </div>
             <Badge tone="accent" dot>active</Badge>
