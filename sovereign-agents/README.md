@@ -66,7 +66,9 @@ All routes under `/api` (JSON, `Cache-Control: no-store`):
 
 The platform runs against a real EVM chain. On boot (`src/lib/chain/init.ts`) it deploys the seven contracts if no deployment is recorded, mints the seeded identities, and creates EIP-712 signed orders for active fixed-price listings. Every state-changing chain action is broadcast by the user's wallet (wagmi, `src/lib/chain/wagmi.ts`) and verified server-side from the on-chain receipt (sender, target, decoded event) — no hashes are fabricated. Events are indexed by `src/lib/chain/indexer.ts` (`eth_getLogs`) into Postgres.
 
-The app's UI and contracts are the same for any EVM network; the default is a local Anvil devnet (chain ID 31337) launched by `scripts/start-prod.sh`. To target a public chain, set `CHAIN_MODE=external` plus the `RPC_URL`, `CHAIN_ID`, `CHAIN_NAME` and `DEPLOYER_PRIVATE_KEY` variables below (Sepolia, chain ID 11155111, is already in the chain registry).
+The app's UI and contracts are the same for any EVM network; the default is a local Anvil devnet (chain ID 31337) launched by `scripts/start-prod.sh`. To target a public chain, set `CHAIN_MODE=external` plus the `RPC_URL`, `CHAIN_ID`, `CHAIN_NAME` and `DEPLOYER_PRIVATE_KEY` variables below (Sepolia 11155111, Base Sepolia 84532, Base Vibenet 84538453 and Polygon Amoy 80002 are already in the chain registry).
+
+**Base Vibenet** (Base's experimental preview network, chain ID `84538453`) is registered as `base-vibenet` with its public RPC `https://rpc.vibes.base.org`, WebSocket `wss://rpc.vibes.base.org/ws`, explorer `https://chain.base.org/vibenet/explorer` and faucet `https://chain.base.org/vibenet/faucet`. No Alchemy key is needed for it; the registry resolves `publicRpc` directly (override with `RPC_URL_BASE_VIBENET`). Vibenet state may be reset without notice; it is a testnet preview, not a production chain.
 
 Public read-only RPC is exposed at `/api/rpc` (allowlist: `eth_chainId`, `eth_blockNumber`, `eth_getBalance`, `eth_getCode`, `eth_getLogs`, `eth_call`, `eth_estimateGas`, `eth_gasPrice`, `eth_getTransactionReceipt`, `eth_getTransactionByHash`, `eth_sendRawTransaction`; `eth_accounts`/`eth_requestAccounts` return `[]`; signing/admin methods are rejected with 403).
 
@@ -139,6 +141,8 @@ Roles: `owner` (default for `SOVEREIGN_ADMIN_ADDRESS`), `admin`, `operator`, `vi
 | `ALCHEMY_API_KEY` | optional | Powers the multichain registry RPC probes (EVM Alchemy endpoints + Starknet `starknet-mainnet`/`starknet-sepolia` at `starknet/version/rpc/v0_10`). |
 | `STARKNET_RPC_VERSION` | optional | Alchemy Starknet RPC version segment (default `v0_10`). |
 | `RPC_URL_STARKNET` / `RPC_URL_STARKNET_SEPOLIA` | optional | Override the derived Alchemy Starknet JSON-RPC URLs. |
+| `RPC_URL_BASE_VIBENET` | optional | Override the Base Vibenet public RPC (`https://rpc.vibes.base.org`). |
+| `DEPLOYER_PRIVATE_KEY_BASE_VIBENET` | optional | Funded deployer key for deploying the contract suite to Base Vibenet (fund it from the Vibenet faucet). |
 
 ### Local development
 

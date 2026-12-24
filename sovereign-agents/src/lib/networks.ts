@@ -1,11 +1,14 @@
 /**
  * Network registry — every EVM network the platform can talk to.
  *
- * Eight EVM public networks are served through Alchemy (keyed by ALCHEMY_API_KEY),
- * plus two Starknet (Cairo VM) networks tracked read-only and one self-hosted
- * devnet (Anvil, chain 31337) launched alongside the app. Each network entry
- * describes its chain, currency, explorer, logo, Alchemy host and CoinGecko
- * native-token id.
+ * Nine EVM public networks: eight served through Alchemy (keyed by
+ * ALCHEMY_API_KEY) — Ethereum, Sepolia, Base, Base Sepolia, Arbitrum One,
+ * Arbitrum Sepolia, Polygon, Polygon Amoy — plus Base Vibenet (Base's
+ * experimental preview network, public RPC https://rpc.vibes.base.org,
+ * chain 84538453). Two Starknet (Cairo VM) networks are tracked read-only and
+ * one self-hosted devnet (Anvil, chain 31337) is launched alongside the app.
+ * Each network entry describes its chain, currency, explorer, logo, RPC host
+ * and CoinGecko native-token id.
  *
  * This module is imported by both server and client code, so it reads only
  * NEXT_PUBLIC_* values at build time; the server-side key is resolved in
@@ -28,6 +31,10 @@ export interface NetworkDef {
   coingeckoId: string;
   /** Alchemy subdomain (e.g. eth-sepolia) or null for the local devnet. */
   alchemyHost: string | null;
+  /** Public JSON-RPC URL used when a network has no Alchemy endpoint (e.g. Base Vibenet). */
+  publicRpc?: string;
+  /** Public WebSocket JSON-RPC endpoint (eth_subscribe), when the network exposes one. */
+  wsUrl?: string;
   /** Public explorer base URL (no trailing slash) when one exists. */
   explorerUrl: string;
   /** Logo served from /public/logos. */
@@ -37,6 +44,8 @@ export interface NetworkDef {
   testnet: boolean;
   /** Default active networks for on-chain deployment / settlement. */
   deployTarget: boolean;
+  /** Testnet/devnet faucet URL, when one exists. */
+  faucetUrl?: string;
 }
 
 export const DEVNET_KEY = "devnet";
@@ -111,6 +120,23 @@ export const NETWORKS: NetworkDef[] = [
     color: "#0052ff",
     testnet: true,
     deployTarget: true,
+  },
+  {
+    key: "base-vibenet",
+    chainId: 84538453,
+    name: "Base Vibenet",
+    shortName: "Vibenet",
+    symbol: "ETH",
+    coingeckoId: "ethereum",
+    alchemyHost: null,
+    publicRpc: "https://rpc.vibes.base.org",
+    wsUrl: "wss://rpc.vibes.base.org/ws",
+    explorerUrl: "https://chain.base.org/vibenet/explorer",
+    logo: "/logos/base.svg",
+    color: "#0052ff",
+    testnet: true,
+    deployTarget: true,
+    faucetUrl: "https://chain.base.org/vibenet/faucet",
   },
   {
     key: "arbitrum",

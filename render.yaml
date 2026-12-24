@@ -73,6 +73,10 @@ services:
         value: https://peer-testing.decentraland.org/content
       - key: DECENTRALAND_CATALYST_URL
         value: https://peer-testing.decentraland.org
+      - key: SOMNIUM_API_KEY
+        sync: false
+      - key: DEPLOYER_PRIVATE_KEY_BASE_VIBENET
+        sync: false
       - key: OTEL_SERVICE_NAME
         value: sovereign-agents
       - key: OTEL_EXPORTER_OTLP_ENDPOINT

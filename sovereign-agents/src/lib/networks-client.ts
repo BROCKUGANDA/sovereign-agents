@@ -22,11 +22,14 @@ export interface NetworkRow {
   explorerUrl: string;
   testnet: boolean;
   deployTarget: boolean;
-  rpcSource: string;
+  rpcSource: "alchemy" | "public" | "local" | "unconfigured";
+  wsUrl?: string | null;
+  faucetUrl?: string | null;
   rpcUrl: string;
   status: { ok: boolean; blockNumber: number | null; gasGwei: number | null; latencyMs: number | null; error: string | null; checkedAt: string | null };
   deployment: { deployed: boolean; deployedAt: string | null; deployer: string | null; contracts: Record<string, string> | null };
   price: number | null;
+  publicRpc?: string | null;
 }
 
 export interface NetworksPayload {

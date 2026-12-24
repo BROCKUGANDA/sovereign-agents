@@ -34,7 +34,7 @@ export function rpcOverrideVar(key: string): string {
   return `RPC_URL_${key.toUpperCase().replace(/-/g, "_")}`;
 }
 
-/** JSON-RPC URL for a network: explicit override, local devnet, or Alchemy host. */
+/** JSON-RPC URL for a network: explicit override, public RPC, local devnet, or Alchemy host. */
 export function rpcUrlForNetwork(key: string): string | null {
   const net = networkByKey(key);
   if (!net) return null;
@@ -46,6 +46,7 @@ export function rpcUrlForNetwork(key: string): string | null {
     const version = process.env.STARKNET_RPC_VERSION?.trim() || "v0_10";
     return `https://${net.alchemyHost}.g.alchemy.com/starknet/version/rpc/${version}/${k}`;
   }
+  if (net.publicRpc) return net.publicRpc;
   if (!net.alchemyHost) {
     const url = process.env.RPC_URL || process.env.NEXT_PUBLIC_RPC_URL;
     // The browser-facing default `/api/rpc` is not a node URL; server code needs the real RPC.
@@ -56,8 +57,9 @@ export function rpcUrlForNetwork(key: string): string | null {
   return k ? `https://${net.alchemyHost}.g.alchemy.com/v2/${k}` : null;
 }
 
-export function networkRpcSource(net: NetworkDef): "alchemy" | "local" | "unconfigured" {
+export function networkRpcSource(net: NetworkDef): "alchemy" | "public" | "local" | "unconfigured" {
   if (process.env[rpcOverrideVar(net.key)]?.trim()) return "local";
+  if (net.publicRpc) return "public";
   if (net.alchemyHost) return alchemyKey() ? "alchemy" : "unconfigured";
   return rpcUrlForNetwork(net.key) ? "local" : "unconfigured";
 }
@@ -194,7 +196,7 @@ export interface NetworkStatus {
   blockNumber: number | null;
   gasGwei: number | null;
   latencyMs: number | null;
-  source: "alchemy" | "local" | "unconfigured";
+  source: "alchemy" | "public" | "local" | "unconfigured";
   error?: string;
   checkedAt: string;
 }

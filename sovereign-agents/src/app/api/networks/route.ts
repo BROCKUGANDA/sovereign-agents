@@ -35,6 +35,9 @@ export async function GET() {
       deployTarget: n.deployTarget,
       rpcSource: networkRpcSource(n),
       rpcUrl: n.key === "devnet" ? "/api/rpc" : `/api/rpc/${n.key}`,
+      publicRpc: n.publicRpc ?? null,
+      wsUrl: n.wsUrl ?? null,
+      faucetUrl: n.faucetUrl ?? null,
       status: st
         ? { ok: st.ok, blockNumber: st.blockNumber, gasGwei: st.gasGwei, latencyMs: st.latencyMs, error: st.error ?? null, checkedAt: st.checkedAt }
         : { ok: false, blockNumber: null, gasGwei: null, latencyMs: null, error: "not checked", checkedAt: null },

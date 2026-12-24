@@ -35,8 +35,14 @@ async function anvilRpc<T = unknown>(method: string, params: unknown[] = []): Pr
   return json.result as T;
 }
 
+function isExternalChainMode(): boolean {
+  const mode = (process.env.CHAIN_MODE || "devnet").trim().toLowerCase();
+  return mode === "external";
+}
+
 /** Restore the last snapshot (if any) into the running Anvil node. */
 export async function restoreAnvilSnapshot(): Promise<{ restored: boolean; blockNumber?: number; error?: string }> {
+  if (isExternalChainMode()) return { restored: false };
   if (!isPostgresEnabled() || !rpcUrl()) return { restored: false };
   if (g.__SA_SNAPSHOT_RESTORED__) return { restored: true };
   try {
@@ -60,6 +66,7 @@ export async function restoreAnvilSnapshot(): Promise<{ restored: boolean; block
 
 /** Dump the current chain state and upsert it into Postgres. */
 export async function saveAnvilSnapshot(): Promise<boolean> {
+  if (isExternalChainMode()) return false;
   if (!isPostgresEnabled() || !rpcUrl()) return false;
   if (g.__SA_SNAPSHOT_BUSY__) return false;
   g.__SA_SNAPSHOT_BUSY__ = true;
@@ -86,6 +93,7 @@ export async function saveAnvilSnapshot(): Promise<boolean> {
 /** Start the periodic snapshot loop (no-op if already started). */
 export function startSnapshotLoop(): void {
   if (g.__SA_SNAPSHOT_TIMER__) return;
+  if (isExternalChainMode()) return;
   if (!isPostgresEnabled() || !rpcUrl()) return;
   const intervalMs = Number(process.env.ANVIL_SNAPSHOT_INTERVAL_MS ?? 45_000);
   g.__SA_SNAPSHOT_TIMER__ = setInterval(() => {

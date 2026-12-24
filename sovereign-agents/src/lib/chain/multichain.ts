@@ -10,6 +10,7 @@
  *
  *   DEPLOYER_PRIVATE_KEY_SEPOLIA
  *   DEPLOYER_PRIVATE_KEY_BASE_SEPOLIA
+ *   DEPLOYER_PRIVATE_KEY_BASE_VIBENET
  *   DEPLOYER_PRIVATE_KEY_POLYGON_AMOY
  *   DEPLOYER_PRIVATE_KEY_ARBITRUM_SEPOLIA
  *
@@ -92,6 +93,12 @@ export async function ensureMultichainDeployments(): Promise<MultichainDeployRes
 async function runMultichainDeployments(): Promise<MultichainDeployResult[]> {
   const results: MultichainDeployResult[] = [];
   for (const net of DEPLOY_TARGETS) {
+    // The devnet is only deployed when it is the primary chain; in external
+    // mode RPC_URL points at another chain and must not be misread as Anvil.
+    if (net.chainId === 31337 && db.chain?.chainId !== 31337) {
+      results.push({ key: net.key, status: "skipped", detail: "devnet is not the primary chain" });
+      continue;
+    }
     // The primary chain is handled by ensureChainReady/bootSovereign.
     if (db.chain && db.chain.chainId === net.chainId) {
       results.push({ key: net.key, status: "existing", detail: "primary chain" });

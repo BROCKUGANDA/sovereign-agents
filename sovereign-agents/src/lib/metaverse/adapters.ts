@@ -206,9 +206,17 @@ export const decentralandAdapter: MetaverseAdapter = {
 /** Public community world used only for read-only reachability probes. */
 const HYPERFY_PUBLIC_URL = "https://play.hyperfy.xyz";
 
-/** Operator-configured Hyperfy world (required for publishing/uploading assets). */
+/**
+ * Operator-configured Hyperfy world (required for publishing/uploading assets).
+ * Accepts either the world origin (`https://world.example.com`) or the
+ * `/api` base that Hyperfy exposes as `PUBLIC_API_URL`
+ * (`https://world.example.com/api`) — the suffix is stripped so the adapter can
+ * call `/health`, `/api/world` and `/api/upload` on the world itself.
+ */
 function hyperfyWorldUrl(): string {
-  return trimSlash(readEnv("HYPERFY_API_URL") || readEnv("HYPERFY_WORLD_URL"));
+  const raw = trimSlash(readEnv("HYPERFY_API_URL") || readEnv("HYPERFY_WORLD_URL"));
+  if (!raw) return "";
+  return raw.replace(/\/api$/i, "");
 }
 function hyperfyBaseUrl(): string {
   return hyperfyWorldUrl() || HYPERFY_PUBLIC_URL;
@@ -603,7 +611,7 @@ export function adapterInfo(platformId: string): {
       note:
         "Open-source metaverse server (github.com/hyperfy-xyz/hyperfy): reachability uses GET /health and /api/world on the configured world (default " +
         HYPERFY_PUBLIC_URL +
-        " for read-only probes). Publishing uploads the asset via POST /api/upload to your own world configured with HYPERFY_API_URL (served at /assets/<sha256>.<ext>).",
+        " for read-only probes). Publishing uploads the asset via POST /api/upload to your own world configured with HYPERFY_API_URL (world origin, or its /api base such as PUBLIC_API_URL; served at /assets/<sha256>.<ext>).",
     };
   }
   if (platformId === "pf-somnium") {

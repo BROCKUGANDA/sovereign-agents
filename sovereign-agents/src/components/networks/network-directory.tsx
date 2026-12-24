@@ -96,7 +96,7 @@ export function NetworkDirectory() {
             One identity, <span className="text-spectrum">{NETWORKS.length} networks</span>
           </>
         }
-        description="Sovereign Agents speaks to Ethereum, Base, Arbitrum and Polygon (mainnet + testnets) through Alchemy, plus the self-hosted devnet. Starknet (mainnet + Sepolia) is tracked read-only as a Cairo VM network with its own live RPC status. Deployed EVM contract addresses and native-token prices below — read straight from the networks."
+        description="Sovereign Agents speaks to Ethereum, Base, Arbitrum and Polygon (mainnet + testnets) through Alchemy, Base Vibenet over its public RPC, plus the self-hosted devnet. Starknet (mainnet + Sepolia) is tracked read-only as a Cairo VM network with its own live RPC status. Deployed EVM contract addresses and native-token prices below — read straight from the networks."
         actions={
           <>
             <Button variant="secondary" href="/docs#contracts">
@@ -111,7 +111,7 @@ export function NetworkDirectory() {
 
       <div className="mt-10 grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Stat label="Networks in registry" value={NETWORKS.length} sub={`${NETWORKS.filter((n) => !n.testnet).length} mainnet Â· ${NETWORKS.filter((n) => n.testnet).length} testnet/devnet`} />
-        <Stat label="RPC live" value={payload ? `${okCount}/${networks.length}` : "â€¦"} sub="Alchemy + devnet" />
+        <Stat label="RPC live" value={payload ? `${okCount}/${networks.length}` : "â€¦"} sub="Alchemy + public RPC + devnet" />
         <Stat label="Contract suites deployed" value={payload ? deployedCount : "â€¦"} sub="7 contracts each" />
         <Stat
           label="ETH / USD"
@@ -247,8 +247,18 @@ export function NetworkDirectory() {
                     Explorer <ExternalLink className="size-3" aria-hidden="true" />
                   </a>
                 )}
+                {n.faucetUrl && (
+                  <a
+                    href={n.faucetUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-cyanx hover:underline"
+                  >
+                    Faucet <ExternalLink className="size-3" aria-hidden="true" />
+                  </a>
+                )}
                 <span className="ml-auto font-mono text-[9px] uppercase tracking-wider text-faint">
-                  {n.rpcSource === "alchemy" ? "Alchemy" : n.rpcSource === "local" ? "local node" : "unconfigured"}
+                  {n.rpcSource === "alchemy" ? "Alchemy" : n.rpcSource === "public" ? "public RPC" : n.rpcSource === "local" ? "local node" : "unconfigured"}
                 </span>
               </div>
             </Panel>
@@ -333,7 +343,7 @@ export function NetworkDirectory() {
           <Activity className="size-5 text-accent" aria-hidden="true" />
           <h2 className="mt-3 font-display text-base font-semibold text-ink">Live RPC status</h2>
           <p className="mt-1.5 text-xs leading-relaxed text-muted">
-            Block height, gas price and latency are read from each network every 20 seconds through Alchemy (server-side key, never sent to the browser).
+            Block height, gas price and latency are read from each network every 20 seconds — through Alchemy (server-side key, never sent to the browser) or the network's public RPC where one is published (Base Vibenet).
           </p>
         </Panel>
         <Panel className="p-5">

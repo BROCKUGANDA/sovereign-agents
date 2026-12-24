@@ -36,7 +36,7 @@ describe("Starknet network registry", () => {
     expect(sep!.deployTarget).toBe(false);
     expect(CAIRO_NETWORKS.map((n) => n.key)).toEqual(["starknet", "starknet-sepolia"]);
     expect(EVM_NETWORKS.some((n) => n.vm === "cairo")).toBe(false);
-    expect(NETWORKS.length).toBe(11);
+    expect(NETWORKS.length).toBe(12);
   });
 
   test("builds Alchemy Starknet RPC URLs and honors per-network overrides", () => {

@@ -27,11 +27,7 @@ import { db, setChainDeployment, isAdminAddress } from "@/lib/db";
 import type { ChainDeployment } from "@/lib/db";
 import artifacts from "./artifacts.json";
 import { NETWORKS, networkByChainId } from "@/lib/networks";
-
-function alchemyRpcUrl(host: string): string | null {
-  const key = process.env.ALCHEMY_API_KEY?.trim();
-  return key ? `https://${host}.g.alchemy.com/v2/${key}` : null;
-}
+import { rpcUrlForNetwork } from "@/lib/markets";
 
 /** Runtime deployment context for a network: rpc, chain id, name, explorer, symbol. */
 export interface ChainCtx {
@@ -54,18 +50,24 @@ export function getChainCtx(): ChainCtx {
   };
 }
 
-/** Context for a registry network (key) — uses Alchemy when ALCHEMY_API_KEY is set. */
+/** Context for a registry network (key) — uses the registry RPC resolution (Alchemy, public RPC or local node). */
 export function getNetworkCtx(key: string): ChainCtx | null {
   const net = NETWORKS.find((n) => n.key === key);
   if (!net || net.vm === "cairo") return null;
-  if (net.alchemyHost) {
-    const url = alchemyRpcUrl(net.alchemyHost);
-    if (!url) return null;
-    return { chainId: net.chainId as number, name: net.name, rpcUrl: url, explorerUrl: net.explorerUrl, symbol: net.symbol };
+  if (net.key === "devnet") {
+    // The devnet is the primary chain only when the deployment targets chain 31337.
+    const ctx = getChainCtx();
+    return ctx.chainId === net.chainId ? ctx : null;
   }
-  const ctx = getChainCtx();
-  if (ctx.chainId !== net.chainId) return null;
-  return ctx;
+  const url = rpcUrlForNetwork(net.key);
+  if (!url) return null;
+  return {
+    chainId: net.chainId as number,
+    name: net.name,
+    rpcUrl: url,
+    explorerUrl: net.explorerUrl,
+    symbol: net.symbol,
+  };
 }
 
 export type ContractName =
